@@ -17,6 +17,34 @@ export interface ToolDeps {
   onStepLog?: (label: string) => void;
 }
 
+const COMMON_CN_APPS_HINT = [
+  "常见中文应用包名参考（若 Portal 尚未升级到 v0.2 支持 /apps，可直接传 packageName）：",
+  "- 微信: com.tencent.mm",
+  "- QQ: com.tencent.mobileqq",
+  "- 网易云音乐: com.netease.cloudmusic",
+  "- QQ音乐: com.tencent.qqmusic",
+  "- 汽水音乐: com.luna.music",
+  "- 酷狗音乐: com.kugou.android",
+  "- 哔哩哔哩: tv.danmaku.bili",
+  "- 抖音: com.ss.android.ugc.aweme",
+  "- 小红书: com.xingin.xhs",
+  "- 飞书: com.ss.android.lark",
+  "- 语雀: com.yuque.mobile.android.app",
+  "- Obsidian: md.obsidian",
+  "- 小米笔记: com.miui.notes",
+].join("\n");
+
+function formatPortalError(action: string, err: any): string {
+  const msg = err?.message ?? String(err);
+  if (/404/.test(msg) && action.includes("apps")) {
+    return `Portal 返回 404（当前手机安装的可能是旧版 v0.1 APK，尚未包含 /apps 接口；请安装最新 v0.2 app-debug.apk）。\n${COMMON_CN_APPS_HINT}`;
+  }
+  if (/ECONNREFUSED|fetch failed|Timeout/i.test(msg)) {
+    return `无法连接到手机 Portal 服务 (${msg})。请打开手机上的「CodePlant Portal」App 启动服务，并确认已开启「无障碍服务」与「后台弹出界面」。`;
+  }
+  return `${action} 失败: ${msg}`;
+}
+
 export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
   const log = (s: string) => deps.onStepLog?.(s);
 
@@ -31,25 +59,33 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
       }),
       execute: async (_id, args: { keyword?: string }) => {
         log(`查询手机应用列表 (${args.keyword || "全部"})`);
-        const apps = await deps.portal.listApps();
-        const kw = (args.keyword || "").trim().toLowerCase();
-        const filtered = kw
-          ? apps.filter(
-              (a) => a.label.toLowerCase().includes(kw) || a.packageName.toLowerCase().includes(kw),
-            )
-          : apps.slice(0, 60);
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                filtered.length > 0
-                  ? filtered.map((a) => `- ${a.label} => ${a.packageName}`).join("\n")
-                  : `未找到包含 "${args.keyword}" 的应用（共扫描到 ${apps.length} 个应用）。`,
-            },
-          ],
-          details: {},
-        };
+        try {
+          const apps = await deps.portal.listApps();
+          const kw = (args.keyword || "").trim().toLowerCase();
+          const filtered = kw
+            ? apps.filter(
+                (a) => a.label.toLowerCase().includes(kw) || a.packageName.toLowerCase().includes(kw),
+              )
+            : apps.slice(0, 60);
+          return {
+            content: [
+              {
+                type: "text",
+                text:
+                  filtered.length > 0
+                    ? filtered.map((a) => `- ${a.label} => ${a.packageName}`).join("\n")
+                    : `未找到包含 "${args.keyword}" 的应用（共扫描到 ${apps.length} 个应用）。\n${COMMON_CN_APPS_HINT}`,
+              },
+            ],
+            details: {},
+          };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError("查询应用列表 /apps", err) }],
+            details: {},
+            isError: true,
+          };
+        }
       },
     },
     {
@@ -62,21 +98,29 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
       }),
       execute: async (_id, args: { includeImage?: boolean }) => {
         log("读取当前屏幕控件树...");
-        const screen = await deps.portal.getScreen(Boolean(args.includeImage), true);
-        const content: any[] = [
-          {
-            type: "text",
-            text: `前台应用: ${screen.foregroundPackage} (${screen.width}x${screen.height})\n\nScreen now:\n${screen.formattedTree}`,
-          },
-        ];
-        if (screen.imageBase64) {
-          content.push({
-            type: "image",
-            data: screen.imageBase64,
-            mimeType: screen.imageMimeType || "image/jpeg",
-          });
+        try {
+          const screen = await deps.portal.getScreen(Boolean(args.includeImage), true);
+          const content: any[] = [
+            {
+              type: "text",
+              text: `前台应用: ${screen.foregroundPackage} (${screen.width}x${screen.height})\n\nScreen now:\n${screen.formattedTree}`,
+            },
+          ];
+          if (screen.imageBase64) {
+            content.push({
+              type: "image",
+              data: screen.imageBase64,
+              mimeType: screen.imageMimeType || "image/jpeg",
+            });
+          }
+          return { content, details: {} };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError("读取屏幕控件树", err) }],
+            details: {},
+            isError: true,
+          };
         }
-        return { content, details: {} };
       },
     },
     {
@@ -105,8 +149,16 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
           }
         }
         log(`点击控件 [${args.index}] ${purpose}`);
-        const res = await deps.portal.performAction({ type: "tap_element", index: args.index });
-        return { content: [{ type: "text", text: res.message }], details: {} };
+        try {
+          const res = await deps.portal.performAction({ type: "tap_element", index: args.index });
+          return { content: [{ type: "text", text: res.message }], details: {}, isError: !res.ok };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError(`点击控件 [${args.index}]`, err) }],
+            details: {},
+            isError: true,
+          };
+        }
       },
     },
     {
@@ -135,8 +187,16 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
           }
         }
         log(`点击坐标 (${args.x}, ${args.y}) ${purpose}`);
-        const res = await deps.portal.performAction({ type: "tap", x: args.x, y: args.y });
-        return { content: [{ type: "text", text: res.message }], details: {} };
+        try {
+          const res = await deps.portal.performAction({ type: "tap", x: args.x, y: args.y });
+          return { content: [{ type: "text", text: res.message }], details: {}, isError: !res.ok };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError(`点击坐标 (${args.x},${args.y})`, err) }],
+            details: {},
+            isError: true,
+          };
+        }
       },
     },
     {
@@ -152,15 +212,23 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
       }),
       execute: async (_id, args: { x1: number; y1: number; x2: number; y2: number; durationMs?: number }) => {
         log(`滑动 (${args.x1},${args.y1}) -> (${args.x2},${args.y2})`);
-        const res = await deps.portal.performAction({
-          type: "swipe",
-          x: args.x1,
-          y: args.y1,
-          x2: args.x2,
-          y2: args.y2,
-          durationMs: args.durationMs ?? 320,
-        });
-        return { content: [{ type: "text", text: res.message }], details: {} };
+        try {
+          const res = await deps.portal.performAction({
+            type: "swipe",
+            x: args.x1,
+            y: args.y1,
+            x2: args.x2,
+            y2: args.y2,
+            durationMs: args.durationMs ?? 320,
+          });
+          return { content: [{ type: "text", text: res.message }], details: {}, isError: !res.ok };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError("滑动屏幕", err) }],
+            details: {},
+            isError: true,
+          };
+        }
       },
     },
     {
@@ -176,14 +244,22 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
       }),
       execute: async (_id, args: { text: string; index?: number; x?: number; y?: number }) => {
         log(`输入文本 (${args.text.slice(0, 20)})`);
-        const res = await deps.portal.performAction({
-          type: "input",
-          text: args.text,
-          index: args.index,
-          x: args.x,
-          y: args.y,
-        });
-        return { content: [{ type: "text", text: res.message }], details: {} };
+        try {
+          const res = await deps.portal.performAction({
+            type: "input",
+            text: args.text,
+            index: args.index,
+            x: args.x,
+            y: args.y,
+          });
+          return { content: [{ type: "text", text: res.message }], details: {}, isError: !res.ok };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError("输入文本", err) }],
+            details: {},
+            isError: true,
+          };
+        }
       },
     },
     {
@@ -204,17 +280,24 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
       label: "系统按键",
       description: "触发系统全局按键：back / home / recents / notifications。",
       parameters: Type.Object({
-        key: Type.Union([
-          Type.Literal("back"),
-          Type.Literal("home"),
-          Type.Literal("recents"),
-          Type.Literal("notifications"),
-        ]),
+        key: Type.Unsafe<"back" | "home" | "recents" | "notifications">({
+          type: "string",
+          enum: ["back", "home", "recents", "notifications"],
+          description: "按键名: back / home / recents / notifications",
+        }),
       }),
       execute: async (_id, args: { key: string }) => {
         log(`按键 ${args.key}`);
-        const res = await deps.portal.performAction({ type: "key", key: args.key });
-        return { content: [{ type: "text", text: res.message }], details: {} };
+        try {
+          const res = await deps.portal.performAction({ type: "key", key: args.key });
+          return { content: [{ type: "text", text: res.message }], details: {}, isError: !res.ok };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError(`按键 ${args.key}`, err) }],
+            details: {},
+            isError: true,
+          };
+        }
       },
     },
     {
@@ -228,12 +311,20 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
       execute: async (_id, args: { appName?: string; packageName?: string }) => {
         const label = args.appName || args.packageName || "";
         log(`打开应用 ${label}`);
-        const res = await deps.portal.performAction({
-          type: "open_app",
-          appName: args.appName,
-          packageName: args.packageName,
-        });
-        return { content: [{ type: "text", text: res.message }], details: {} };
+        try {
+          const res = await deps.portal.performAction({
+            type: "open_app",
+            appName: args.appName,
+            packageName: args.packageName,
+          });
+          return { content: [{ type: "text", text: res.message }], details: {}, isError: !res.ok };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError(`打开应用 ${label}`, err) }],
+            details: {},
+            isError: true,
+          };
+        }
       },
     },
     {
@@ -244,11 +335,19 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
         packageName: Type.Optional(Type.String({ description: "过滤包名，例如 com.tencent.mm" })),
       }),
       execute: async (_id, args: { packageName?: string }) => {
-        const list = await deps.portal.getNotifications(args.packageName ?? "");
-        return {
-          content: [{ type: "text", text: JSON.stringify(list, null, 2) }],
-          details: {},
-        };
+        try {
+          const list = await deps.portal.getNotifications(args.packageName ?? "");
+          return {
+            content: [{ type: "text", text: JSON.stringify(list, null, 2) }],
+            details: {},
+          };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError("读取通知栏", err) }],
+            details: {},
+            isError: true,
+          };
+        }
       },
     },
     {
@@ -275,7 +374,11 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
       parameters: Type.Object({
         query: Type.String(),
         scope: Type.Optional(
-          Type.Union([Type.Literal("webpage"), Type.Literal("document"), Type.Literal("scholar")]),
+          Type.Unsafe<MetasoScope>({
+            type: "string",
+            enum: ["webpage", "document", "scholar"],
+            description: "检索范围: webpage / document / scholar",
+          }),
         ),
       }),
       execute: async (_id, args: { query: string; scope?: MetasoScope }) => {
@@ -333,7 +436,13 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
       description: "根据用户对话需求创建结构化待办事项。",
       parameters: Type.Object({
         title: Type.String(),
-        priority: Type.Optional(Type.Union([Type.Literal("P0"), Type.Literal("P1"), Type.Literal("P2")])),
+        priority: Type.Optional(
+          Type.Unsafe<"P0" | "P1" | "P2">({
+            type: "string",
+            enum: ["P0", "P1", "P2"],
+            description: "优先级: P0 / P1 / P2",
+          }),
+        ),
         estMinutes: Type.Optional(Type.Number()),
         notes: Type.Optional(Type.String()),
       }),

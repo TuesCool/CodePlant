@@ -186,6 +186,7 @@ async function runAgentTurn(userText: string) {
     streamFn: (model, context, options) =>
       modelManager.models.streamSimple(model, context, {
         ...options,
+        maxTokens: Math.min(model.maxTokens || 4096, 4096),
         cacheRetention: cacheManager.toPiCacheRetention(),
         sessionId,
       }),
@@ -193,6 +194,9 @@ async function runAgentTurn(userText: string) {
 
   activeAgent = agent;
   let assistantText = "";
+  let lastAssistantError = "";
+  let lastStopReason = "";
+  let toolExecCount = 0;
 
   agent.subscribe((ev: any) => {
     if (ev.type === "message_update" && ev.assistantMessageEvent?.type === "text_delta") {
@@ -200,17 +204,51 @@ async function runAgentTurn(userText: string) {
       assistantText += delta;
       broadcastEvent("delta", { delta });
     }
-    if (ev.type === "message_end" && ev.message?.role === "assistant" && ev.message.usage) {
-      cacheManager.recordUsage(ev.message.usage);
-      broadcastEvent("cache_updated", {
-        stats: cacheManager.getStats(),
-        config: cacheManager.getConfig(),
+    if (ev.type === "tool_execution_end") {
+      toolExecCount++;
+      const parts = Array.isArray(ev.result?.content) ? ev.result.content : [];
+      const textOut = parts
+        .filter((p: any) => p?.type === "text")
+        .map((p: any) => String(p.text ?? ""))
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .slice(0, 220);
+      broadcastEvent("tool_end", {
+        tool: ev.toolName,
+        isError: Boolean(ev.isError),
+        preview: textOut || (ev.isError ? "工具执行出错" : "完成"),
       });
+    }
+    if (ev.type === "message_end" && ev.message?.role === "assistant") {
+      lastStopReason = String(ev.message.stopReason || "");
+      if (ev.message.usage) {
+        cacheManager.recordUsage(ev.message.usage);
+        broadcastEvent("cache_updated", {
+          stats: cacheManager.getStats(),
+          config: cacheManager.getConfig(),
+        });
+      }
+      if (ev.message.stopReason === "error" || ev.message.stopReason === "aborted") {
+        lastAssistantError = String(
+          ev.message.errorMessage || `模型调用异常 (stopReason=${ev.message.stopReason})`,
+        );
+      }
     }
   });
 
   try {
     await agent.prompt(effectiveInput);
+    const errMsg = lastAssistantError || String(agent.state.errorMessage || "").trim();
+    if (errMsg) {
+      broadcastEvent("agent_error", { error: errMsg });
+      throw new Error(`模型调用失败 (${primaryModel.provider}/${primaryModel.id}): ${errMsg}`);
+    }
+    if (!assistantText.trim() && toolExecCount === 0) {
+      const emptyErr = `模型未返回内容或工具调用 (${primaryModel.provider}/${primaryModel.id}, stopReason=${lastStopReason || "unknown"})，请在「04 配置」点击「测试当前模型连通」排查。`;
+      broadcastEvent("agent_error", { error: emptyErr });
+      throw new Error(emptyErr);
+    }
+
     sessionMessages = agent.state.messages;
     const status = compactor.estimateStatus(sessionMessages, systemPrompt, primaryModel.contextWindow);
     const cacheStats = cacheManager.getStats();
@@ -415,6 +453,48 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (method === "POST" && url.pathname === "/api/models/test") {
+      const started = Date.now();
+      const m = modelManager.resolveModel("primary");
+      let reply = "";
+      let errMsg = "";
+      const stream = await modelManager.models.streamSimple(
+        m,
+        {
+          systemPrompt: "You are a connectivity probe. Reply with OK.",
+          messages: [
+            {
+              role: "user",
+              content: [{ type: "text", text: "请回复 OK" }],
+              timestamp: Date.now(),
+            },
+          ],
+        },
+        { maxTokens: 64, cacheRetention: "none" },
+      );
+      for await (const ev of stream) {
+        if (ev.type === "text_delta" && ev.delta) reply += ev.delta;
+        if (ev.type === "error") errMsg = ev.error?.errorMessage || "上游返回 error 事件";
+        if (ev.type === "done" && ev.message?.errorMessage) errMsg = ev.message.errorMessage;
+      }
+      const latencyMs = Date.now() - started;
+      if (errMsg) {
+        return sendJson(
+          res,
+          400,
+          { ok: false, provider: m.provider, model: m.id, latencyMs, error: errMsg },
+          corsOrigin,
+        );
+      }
+      sendJson(
+        res,
+        200,
+        { ok: true, provider: m.provider, model: m.id, latencyMs, reply: reply.trim() || "(empty)" },
+        corsOrigin,
+      );
+      return;
+    }
+
     if (method === "POST" && url.pathname === "/api/cache") {
       const body = await readJsonBody(req);
       const updated = cacheManager.updateConfig(body);
@@ -447,6 +527,13 @@ const server = http.createServer(async (req, res) => {
 
     if (method === "POST" && url.pathname === "/api/chat/abort") {
       activeAgent?.abort();
+      sendJson(res, 200, { ok: true }, corsOrigin);
+      return;
+    }
+
+    if (method === "POST" && url.pathname === "/api/chat/reset") {
+      activeAgent?.abort();
+      sessionMessages = [];
       sendJson(res, 200, { ok: true }, corsOrigin);
       return;
     }

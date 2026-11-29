@@ -684,6 +684,7 @@
 
     <!-- TAB 2: Phone Control + Search (Metaso & Chongbuluo) -->
     <section id="view-control" class="view">
+      <div id="portalDiagNotice"></div>
       <div id="modelCapNoticeControl"></div>
 
       <div class="panel">
@@ -692,6 +693,7 @@
           <div class="row">
             <button class="btn sm" onclick="loadInstalledApps()">📦 扫描本机 App</button>
             <button class="btn sm" onclick="compactNow()">🗜️ 滚动压缩</button>
+            <button class="btn sm" onclick="resetChat()">🧹 清空会话</button>
             <button class="btn sm danger" onclick="abortChat()">🛑 中止</button>
           </div>
         </div>
@@ -849,6 +851,10 @@
               <span class="picker-caret">▼ 切换</span>
             </button>
           </div>
+          <div class="row" style="margin-top:9px">
+            <button class="btn sky" style="flex:1" onclick="testActiveModel()">⚡ 测试当前模型连通</button>
+          </div>
+          <div id="modelTestOut" class="muted-xs" style="margin-top:6px"></div>
         </div>
 
         <!-- Pi Prompt Cache Savings Module -->
@@ -1181,6 +1187,14 @@
       const d = JSON.parse(e.data);
       appendLog(`\n→ 调用工具 ${d.tool}`);
     });
+    es.addEventListener("tool_end", (e) => {
+      const d = JSON.parse(e.data);
+      appendLog(`\n${d.isError ? "⚠️" : "✓"} ${d.tool}: ${d.preview || ""}\n`);
+    });
+    es.addEventListener("agent_error", (e) => {
+      const d = JSON.parse(e.data);
+      setLiveBar(`❌ ${d.error || "执行失败"}`, true);
+    });
     es.addEventListener("delta", (e) => {
       const d = JSON.parse(e.data);
       appendLog(d.delta || "");
@@ -1204,10 +1218,20 @@
     function renderStatus() {
       if (!state) return;
 
-      // LEDs
+      // LEDs & Portal diagnostics
       const p = state.portal || {};
       setLed("ledPortal", p.portalReachable);
       setLed("ledA11y", p.accessibilityEnabled);
+      const diagBox = document.getElementById("portalDiagNotice");
+      if (diagBox) {
+        if (!p.portalReachable) {
+          diagBox.innerHTML = `<div class="notice-banner amber"><strong>手机 Portal 服务未连接（红灯）：</strong> 当前 <code>127.0.0.1:18788</code> 不可达，控屏与 <code>phone_list_apps</code> 将无法执行。请打开手机上的 <strong>CodePlant Portal (v0.2)</strong> App 并确保后台常驻。</div>`;
+        } else if (!p.accessibilityEnabled) {
+          diagBox.innerHTML = `<div class="notice-banner amber"><strong>无障碍服务未开启（红灯）：</strong> 请在小米设置 → 更多设置 → 无障碍 → 已下载的应用中开启 <strong>CodePlant Portal</strong>，并到应用权限中开启<strong>后台弹出界面：始终允许</strong>。</div>`;
+        } else {
+          diagBox.innerHTML = "";
+        }
+      }
       setLed("ledNotify", p.notificationListenerEnabled);
       const sz = document.getElementById("ledShizuku");
       sz.classList.toggle("on", Boolean(p.shizukuAvailable));
@@ -1873,6 +1897,29 @@
     async function abortChat() {
       await api("/api/chat/abort", {});
       setLiveBar("🛑 已发送中止信号", false);
+    }
+
+    async function resetChat() {
+      await api("/api/chat/reset", {});
+      document.getElementById("agentLog").textContent = "会话已清空，可直接下发新指令...";
+      setLiveBar("🧹 已清空上下文会话", false);
+      showToast("已清空对话上下文");
+      refreshStatus();
+    }
+
+    async function testActiveModel() {
+      const out = document.getElementById("modelTestOut");
+      out.textContent = "⏳ 正在向当前主模型发送连通测试...";
+      try {
+        const res = await api("/api/models/test", {});
+        out.style.color = "var(--mint)";
+        out.textContent = `✅ 连通成功 (${res.provider}/${res.model}, ${res.latencyMs}ms): ${res.reply}`;
+        showToast(`✅ 模型连通成功 (${res.latencyMs}ms)`);
+      } catch (e) {
+        out.style.color = "#ff7b72";
+        out.textContent = `❌ 模型调用失败: ${e.message}`;
+        showToast(e.message, true);
+      }
     }
 
     async function compactNow() {

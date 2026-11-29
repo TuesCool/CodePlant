@@ -338,10 +338,19 @@ export class ModelManager {
           input: m.images ? (["text", "image"] as const) : (["text"] as const),
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           contextWindow: m.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-          maxTokens: 16_384,
+          maxTokens: 4_096,
           compat:
             api === "openai-completions"
-              ? { supportsStore: false, supportsDeveloperRole: false }
+              ? {
+                  supportsStore: false,
+                  supportsDeveloperRole: false,
+                  maxTokensField: "max_tokens",
+                  supportsLongCacheRetention: false,
+                  promptCacheKeyMode: cleanBase.includes("api.openai.com") ? "auto" : "disabled",
+                  supportsUsageInStreaming: true,
+                  requiresReasoningContentOnAssistantMessages:
+                    cleanBase.toLowerCase().includes("deepseek") || entry.id.toLowerCase().includes("deepseek"),
+                }
               : undefined,
         };
       }),
