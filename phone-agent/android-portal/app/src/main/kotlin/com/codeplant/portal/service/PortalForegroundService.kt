@@ -8,9 +8,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Base64
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import com.codeplant.portal.MainActivity
 import com.codeplant.portal.accessibility.PortalAccessibilityService
@@ -155,8 +158,11 @@ class PortalForegroundService : Service() {
         if (method == "GET" && path == "/health") {
             val shizuku = ShizukuBridge.state.value
             return 200 to JSONObject().apply {
-                put("version", "0.3.0")
-                put("capabilities", JSONArray(listOf("apps", "tap_element", "take_screenshot", "multi_window_tree")))
+                put("version", "0.4.0")
+                put(
+                    "capabilities",
+                    JSONArray(listOf("apps", "tap_element", "take_screenshot", "multi_window_tree", "macro", "wechat_send", "media_control")),
+                )
                 put("accessibilityConnected", a11y != null)
                 put("shizukuReady", shizuku.isReady)
                 put("shizukuUid", shizuku.uid)
@@ -306,6 +312,98 @@ class PortalForegroundService : Service() {
             return (if (ok) 200 else 500) to JSONObject().put("ok", ok).put("message", msg)
         }
 
+        if (method == "POST" && path == "/macro") {
+            val req = if (bodyStr.isBlank()) JSONObject() else JSONObject(bodyStr)
+            val type = req.optString("type")
+
+            if (type == "media_control") {
+                val action = req.optString("action", "play").lowercase()
+                val appName = req.optString("appName").trim()
+                val started = System.currentTimeMillis()
+                val steps = mutableListOf<String>()
+
+                if (appName.isNotEmpty()) {
+                    val pkg = resolvePackageByName(appName)
+                    if (pkg != null) {
+                        launchPackage(pkg)
+                        steps.add("拉起音乐应用 $pkg")
+                        runBlocking { kotlinx.coroutines.delay(900L) }
+                    }
+                }
+
+                val keyCode = when (action) {
+                    "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                    "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                    "prev", "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    "toggle" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    else -> KeyEvent.KEYCODE_MEDIA_PLAY
+                }
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val now = SystemClock.uptimeMillis()
+                am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+                am.dispatchMediaKeyEvent(KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0))
+                steps.add("系统媒体键 $action")
+
+                if (action == "play" && a11y != null && appName.isNotEmpty()) {
+                    val playHit = runBlocking {
+                        a11y.findAndTapByText("播放", timeoutMs = 800L)
+                    }
+                    if (playHit.ok) steps.add(playHit.message)
+                }
+                val elapsed = System.currentTimeMillis() - started
+                return 200 to JSONObject().apply {
+                    put("ok", true)
+                    put("message", "已执行媒体控制 ($action${if (appName.isNotEmpty()) " · $appName" else ""})，耗时 ${elapsed}ms")
+                    put("steps", JSONArray(steps))
+                    put("elapsedMs", elapsed)
+                }
+            }
+
+            val service = a11y ?: return 503 to JSONObject()
+                .put("ok", false)
+                .put("message", "无障碍服务未连接，请在 MI14 设置中开启 CodePlant 手机控制服务")
+
+            val result = when (type) {
+                "wechat_send" -> {
+                    val contact = req.optString("contact").trim()
+                    val message = req.optString("message").trim()
+                    val autoSend = req.optBoolean("autoSend", true)
+                    if (contact.isEmpty() || message.isEmpty()) {
+                        return 400 to JSONObject().put("ok", false).put("message", "contact 与 message 不能为空")
+                    }
+                    runBlocking {
+                        service.wechatSendMacro(contact, message, autoSend) { launchPackage("com.tencent.mm") }
+                    }
+                }
+                "find_and_tap" -> {
+                    val text = req.optString("text").trim()
+                    val exclude = req.optString("excludeText").trim()
+                    val timeoutMs = req.optLong("timeoutMs", 2_500L)
+                    val exact = req.optBoolean("exact", false)
+                    runBlocking { service.findAndTapByText(text, exclude, timeoutMs, exact) }
+                }
+                "batch" -> {
+                    val appName = req.optString("appName").trim()
+                    var pkg = req.optString("packageName").trim()
+                    if (pkg.isEmpty() && appName.isNotEmpty()) pkg = resolvePackageByName(appName).orEmpty()
+                    if (pkg.isNotEmpty()) {
+                        launchPackage(pkg)
+                        runBlocking { kotlinx.coroutines.delay(800L) }
+                    }
+                    val stepsArr = req.optJSONArray("steps") ?: JSONArray()
+                    runBlocking { service.runBatchSteps(stepsArr) }
+                }
+                else -> return 400 to JSONObject().put("ok", false).put("message", "未知宏类型: $type")
+            }
+
+            return (if (result.ok) 200 else 500) to JSONObject().apply {
+                put("ok", result.ok)
+                put("message", result.message)
+                put("steps", JSONArray(result.steps))
+                put("elapsedMs", result.elapsedMs)
+            }
+        }
+
         if (method == "POST" && path == "/notify") {
             val req = if (bodyStr.isBlank()) JSONObject() else JSONObject(bodyStr)
             val title = req.optString("title", "CodePlant 提醒")
@@ -330,6 +428,16 @@ class PortalForegroundService : Service() {
         }
 
         return 404 to JSONObject().put("error", "Not found: $path")
+    }
+
+    private fun launchPackage(pkg: String): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        } ?: return false
+        return runCatching {
+            startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     private fun resolvePackageByName(appName: String): String? {

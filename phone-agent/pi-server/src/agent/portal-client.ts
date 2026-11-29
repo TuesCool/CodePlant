@@ -45,6 +45,13 @@ export interface InstalledAppEntry {
   packageName: string;
 }
 
+export interface MacroResponse {
+  ok: boolean;
+  message: string;
+  steps?: string[];
+  elapsedMs?: number;
+}
+
 export class PortalClient {
   constructor(
     private readonly baseUrl: string,
@@ -121,6 +128,17 @@ export class PortalClient {
         body: JSON.stringify(payload),
       },
       10_000,
+    );
+  }
+
+  async runMacro(payload: Record<string, unknown>): Promise<MacroResponse> {
+    return this.request<MacroResponse>(
+      "/macro",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      20_000,
     );
   }
 

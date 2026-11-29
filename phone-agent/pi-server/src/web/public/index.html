@@ -572,7 +572,7 @@
         <div class="brand">
           <div class="brand-mark"></div>
           <div>
-            <div class="brand-title">CODEPLANT // MI14 COMMANDER <span style="color:var(--accent)">v0.3</span></div>
+            <div class="brand-title">CODEPLANT // MI14 COMMANDER <span style="color:var(--accent)">v0.4 极速</span></div>
             <div class="brand-sub" id="ctxInlineText">CTX 0% · CACHE -- · KB --</div>
           </div>
         </div>
@@ -698,8 +698,8 @@
           </div>
         </div>
         <div class="row" style="margin-bottom:8px">
-          <button class="btn sm" onclick="useQuickPrompt('先调用 phone_list_apps 查看微信包名，再打开微信，点开文件传输助手并输入发送：CodePlant 控屏测试成功')">💬 一键微信发送测试</button>
-          <button class="btn sm" onclick="useQuickPrompt('查一下手机里装了哪些音乐 App，打开它并帮我点击播放推荐歌曲')">🎵 音乐 App 播控测试</button>
+          <button class="btn sm primary" onclick="useQuickPrompt('给文件传输助手发消息：CodePlant 极速测试成功')">⚡ 2秒极速发微信</button>
+          <button class="btn sm" onclick="useQuickPrompt('打开网易云音乐播放音乐')">🎵 1秒极速播音乐</button>
           <button class="btn sm" onclick="useQuickPrompt('读取当前手机屏幕控件树并告诉我页面上可以点击什么')">👁️ 读当前控件树</button>
         </div>
         <div id="agentLog" class="terminal-log">等待指令... 在下方聊天框下发指令（如「用微信给文件传输助手发消息说我在测试」「打开音乐App放首歌」「把明天复盘写进待办」）。</div>
@@ -1249,8 +1249,8 @@
           diagBox.innerHTML = `<div class="notice-banner amber"><strong>手机 Portal 服务未连接（红灯）：</strong> 当前 <code>127.0.0.1:18788</code> 不可达，控屏与 <code>phone_list_apps</code> 将无法执行。请打开手机上的 <strong>CodePlant Portal (v0.3)</strong> App 并确保后台常驻。</div>`;
         } else if (!a11yOk) {
           diagBox.innerHTML = `<div class="notice-banner amber"><strong>无障碍服务未开启（红灯）：</strong> 请在小米设置 → 更多设置 → 无障碍 → 已下载的应用中开启 <strong>CodePlant Portal</strong>，并到应用权限中开启<strong>后台弹出界面：始终允许</strong>。</div>`;
-        } else if (!p.version || p.version < "0.3.0") {
-          diagBox.innerHTML = `<div class="notice-banner amber"><strong>检测到旧版 Portal APK (${escHtml(p.version || "v0.1")})：</strong> 旧版缺少 <code>/apps</code>、<code>tap_element</code> 和微信多窗口防卡死读屏！请覆盖安装最新 <strong>v0.3.0 app-debug.apk</strong> 后重启 Portal。</div>`;
+        } else if (!p.version || p.version < "0.4.0") {
+          diagBox.innerHTML = `<div class="notice-banner amber"><strong>检测到旧版 Portal APK (${escHtml(p.version || "v0.1")})：</strong> 旧版缺少 <code>/macro</code> 原生极速微信/音乐宏与防卡死优化！请覆盖安装最新 <strong>v0.4.0 app-debug.apk</strong> 后重启 Portal。</div>`;
         } else {
           diagBox.innerHTML = "";
         }

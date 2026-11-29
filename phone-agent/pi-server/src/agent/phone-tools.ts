@@ -55,6 +55,144 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
 
   return [
     {
+      name: "phone_wechat_send",
+      label: "极速原生发微信消息（推荐，1.5~3秒直达）",
+      description:
+        "发微信消息时绝对优先调用此工具！在手机 Android Portal 本地以人类速度自动完成：打开微信 -> 识别当前页/直点或搜索联系人 -> 切键盘填中文 -> 点发送（全程约 2 秒，严禁再一步步截屏盲点坐标）。",
+      parameters: Type.Object({
+        contact: Type.String({ description: "联系人或群名，例如 文件传输助手" }),
+        message: Type.String({ description: "要发送的完整消息内容" }),
+        autoSend: Type.Optional(Type.Boolean({ description: "是否自动点击发送，默认 true" })),
+      }),
+      execute: async (_id, args: { contact: string; message: string; autoSend?: boolean }) => {
+        log(`极速原生宏：向微信「${args.contact}」发送消息...`);
+        try {
+          const res = await deps.portal.runMacro({
+            type: "wechat_send",
+            contact: args.contact,
+            message: args.message,
+            autoSend: args.autoSend !== false,
+          });
+          return {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            details: {},
+            isError: !res.ok,
+          };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError("微信极速宏 /macro", err) }],
+            details: {},
+            isError: true,
+          };
+        }
+      },
+    },
+    {
+      name: "phone_find_and_tap",
+      label: "按文字/描述精准查找并点击（毫秒级原生定位）",
+      description:
+        "在当前屏幕上用 Android 原生无障碍精准查找包含指定 text 或 contentDescription 的控件并直接点击（支持 excludeText 排除干扰如排除「更多」以免误点微信+号），比读屏再盲点坐标快 10 倍且更准。",
+      parameters: Type.Object({
+        text: Type.String({ description: "目标按钮或条目的文字或描述，如 搜索 / 发送 / 播放" }),
+        excludeText: Type.Optional(Type.String({ description: "可选：排除包含此关键词的干扰按钮，如 更多" })),
+        timeoutMs: Type.Optional(Type.Number({ description: "轮询等待出现的最大毫秒数，默认 2500" })),
+      }),
+      execute: async (_id, args: { text: string; excludeText?: string; timeoutMs?: number }) => {
+        log(`原生精准查找并点击「${args.text}」...`);
+        try {
+          const res = await deps.portal.runMacro({
+            type: "find_and_tap",
+            text: args.text,
+            excludeText: args.excludeText || "",
+            timeoutMs: args.timeoutMs ?? 2500,
+          });
+          return {
+            content: [{ type: "text", text: res.message }],
+            details: {},
+            isError: !res.ok,
+          };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError(`按文字点击「${args.text}」`, err) }],
+            details: {},
+            isError: true,
+          };
+        }
+      },
+    },
+    {
+      name: "phone_media_control",
+      label: "极速音乐/媒体播放控制",
+      description: "控制手机音乐播放（play / pause / next / prev），可选同时拉起指定音乐 App（如网易云音乐、QQ音乐），1 秒完成无需视觉模型。",
+      parameters: Type.Object({
+        action: Type.Unsafe<"play" | "pause" | "next" | "prev" | "toggle">({
+          type: "string",
+          enum: ["play", "pause", "next", "prev", "toggle"],
+          description: "媒体控制动作",
+        }),
+        appName: Type.Optional(Type.String({ description: "可选音乐应用名，如 网易云音乐 / QQ音乐" })),
+      }),
+      execute: async (_id, args: { action: string; appName?: string }) => {
+        log(`极速媒体控制 (${args.action} ${args.appName || ""})`);
+        try {
+          const res = await deps.portal.runMacro({
+            type: "media_control",
+            action: args.action,
+            appName: args.appName || "",
+          });
+          return { content: [{ type: "text", text: res.message }], details: {}, isError: !res.ok };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError("媒体控制 /macro", err) }],
+            details: {},
+            isError: true,
+          };
+        }
+      },
+    },
+    {
+      name: "phone_run_macro",
+      label: "一次性本地批量控屏宏（省去多轮 LLM 等待）",
+      description:
+        "把打开 App + 多次点击文字/输入文本/按键打包成一次本地极速宏，在手机本地毫秒级连续执行，避免每点一步都等待云端大模型。",
+      parameters: Type.Object({
+        appName: Type.Optional(Type.String({ description: "可选：先拉起的应用中文名" })),
+        packageName: Type.Optional(Type.String({ description: "可选：先拉起的精确包名" })),
+        steps: Type.Array(
+          Type.Object({
+            op: Type.Unsafe<"tap_text" | "input" | "tap" | "key" | "sleep">({
+              type: "string",
+              enum: ["tap_text", "input", "tap", "key", "sleep"],
+            }),
+            text: Type.Optional(Type.String()),
+            exclude: Type.Optional(Type.String()),
+            x: Type.Optional(Type.Number()),
+            y: Type.Optional(Type.Number()),
+            key: Type.Optional(Type.String()),
+            ms: Type.Optional(Type.Number()),
+            optional: Type.Optional(Type.Boolean()),
+          }),
+        ),
+      }),
+      execute: async (_id, args: any) => {
+        log(`执行本地批量控屏宏 (${args.steps?.length ?? 0} 步)...`);
+        try {
+          const res = await deps.portal.runMacro({ type: "batch", ...args });
+          return {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            details: {},
+            isError: !res.ok,
+          };
+        } catch (err: any) {
+          return {
+            content: [{ type: "text", text: formatPortalError("批量宏 /macro", err) }],
+            details: {},
+            isError: true,
+          };
+        }
+      },
+    },
+    {
       name: "phone_list_apps",
       label: "查询已安装应用与包名",
       description:

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Agent, type AgentMessage } from "@earendil-works/pi-agent-core";
 import { PromptCacheManager } from "./agent/cache-manager.ts";
 import { RollingCompactor } from "./agent/compaction.ts";
+import { tryFastRoute } from "./agent/fast-router.ts";
 import { createAllAgentTools } from "./agent/phone-tools.ts";
 import { PortalClient } from "./agent/portal-client.ts";
 import { SafetyGuard } from "./agent/safety-guard.ts";
@@ -99,13 +100,13 @@ function buildStaticSystemPrompt(): string {
   const skills = skillLoader.buildPromptSection();
   return [
     "你是运行在用户小米 14（HyperOS，无 Root）本地 Termux 上的私人手机管家与自动化 Agent。",
-    "工作原则：",
-    "1. 默认用 phone_get_screen 读取多窗口编号控件树（省 Token）；遇到微信/自绘页空树时，phone_get_screen 会自动截屏并由视觉辅助模型识别当前页面状态与精确像素坐标 (x,y)，严禁反问用户「你现在停在微信哪一页」。",
-    "2. 打开任意手机应用（如听歌软件、微信、备忘录等）时，若不确定包名，先调用 phone_list_apps(keyword) 查出准确包名，再用 phone_open_app 打开并 phone_wait(1000) 等待界面加载。",
-    "3. 手机点击与中文输入标准链路：phone_get_screen -> 若有编号控件 [idx] 优先 phone_tap_element(index) 或 phone_input_text(text, index)；若由视觉辅助定位返回了像素坐标 (x,y) 则直接 phone_tap(x,y) 或 phone_input_text(text, x, y) -> phone_wait -> 再次 phone_get_screen 验证结果。",
-    "4. 微信操作原则：用户主动下达指令“用微信给某人发消息”时，按标准链路自动识别当前微信页（首页/搜索/聊天窗）、搜索联系人、输入并发送；后台被动收到微信通知自动回复时，仍须遵守白名单与安全守则；发起视频通话前须经用户确认。",
-    "5. 信息检索与跨平台推送：虫部落检索优先 chongbuluo_search_background（输出直达可点击链接）；深度研究导出用 metaso_search_export；用户要求更新/推送到飞书、Obsidian 或个人知识库时，直接调用 push_to_platform。",
-    "6. 需求拆解与待办管理：调用 butler_add_todo / butler_generate_daily_plan / butler_weekly_review 落盘并触发原生通知督促。",
+    "工作原则（以人类操作反应速度为第一优先）：",
+    "1. 【极速优先】发微信消息必须直接调用 1 次 phone_wechat_send(contact, message)；播控音乐直接调用 phone_media_control；按文字点击直接用 phone_find_and_tap(text)；多步固定操作打包进 phone_run_macro 一次性在手机本地毫秒级完成！严禁对常见操作反复截屏、调视觉模型一步步猜坐标。",
+    "2. 仅当上述原生语义宏确实不适用时，再用 phone_get_screen 读取多窗口编号控件树并优先 phone_tap_element(index)；严禁反问用户「你现在停在哪个页面」。",
+    "3. 打开陌生 App 时若不确定包名，先 phone_list_apps(keyword) 或直接用 phone_open_app(appName)。",
+    "4. 微信风控：用户主动发指令给某人发消息时，直接用 phone_wechat_send 完成；被动收到通知自动回复仍须遵守白名单；视频通话必须经用户确认。",
+    "5. 信息检索与跨平台推送：虫部落检索优先 chongbuluo_search_background（带可点击直达链接）；秘塔导出用 metaso_search_export；推到飞书/Obsidian/知识库用 push_to_platform。",
+    "6. 待办与复盘：调用 butler_add_todo / butler_generate_daily_plan / butler_weekly_review 落盘并触发原生通知督促。",
     prefs ? `\n## 个人偏好与周复盘迭代规则\n${prefs}` : "",
     skills,
   ]
@@ -120,6 +121,25 @@ function enrichPromptWithKb(userText: string): string {
 }
 
 async function runAgentTurn(userText: string) {
+  if (activeAgent) {
+    throw new Error("当前已有指令正在执行中，请等待完成或先点击中止。");
+  }
+
+  // Human-speed Fast-Path: execute deterministic phone/todo/music/wechat commands in ~0.2s - 2.5s without LLM round-trips!
+  const fast = await tryFastRoute(userText, {
+    portal,
+    butler,
+    connectors: connectorHub,
+    chongbuluoDir: CHONGBULUO_DIR,
+    onStep: (label) => broadcastEvent("step", { label, ts: Date.now() }),
+    onButlerUpdated: () => broadcastEvent("butler_updated", {}),
+  });
+  if (fast) {
+    broadcastEvent("delta", { delta: fast.text });
+    broadcastEvent("done", { text: fast.text, fastPath: fast.intent, elapsedMs: fast.elapsedMs });
+    return { text: fast.text, fastPath: fast.intent, elapsedMs: fast.elapsedMs };
+  }
+
   const primaryModel = modelManager.resolveModel("primary");
   const summaryModel = modelManager.resolveModel("compaction");
   const systemPrompt = buildStaticSystemPrompt();
@@ -137,10 +157,6 @@ async function runAgentTurn(userText: string) {
     chongbuluoDir: CHONGBULUO_DIR,
     onStepLog: (label) => broadcastEvent("step", { label, ts: Date.now() }),
   });
-
-  if (activeAgent) {
-    throw new Error("当前已有指令正在执行中，请等待完成或先点击中止。");
-  }
 
   const cacheCfg = cacheManager.getConfig();
   const agent = new Agent({
