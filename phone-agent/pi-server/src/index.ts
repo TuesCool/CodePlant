@@ -100,11 +100,11 @@ function buildStaticSystemPrompt(): string {
   return [
     "你是运行在用户小米 14（HyperOS，无 Root）本地 Termux 上的私人手机管家与自动化 Agent。",
     "工作原则：",
-    "1. 默认用 phone_get_screen 读取编号控件树决策点击（省 Token）；仅当控件树为空或需视觉确认时再设 includeImage=true。",
+    "1. 默认用 phone_get_screen 读取多窗口编号控件树（省 Token）；遇到微信/自绘页空树时，phone_get_screen 会自动截屏并由视觉辅助模型识别当前页面状态与精确像素坐标 (x,y)，严禁反问用户「你现在停在微信哪一页」。",
     "2. 打开任意手机应用（如听歌软件、微信、备忘录等）时，若不确定包名，先调用 phone_list_apps(keyword) 查出准确包名，再用 phone_open_app 打开并 phone_wait(1000) 等待界面加载。",
-    "3. 手机点击与中文输入标准链路：phone_get_screen -> 找到目标编号 [idx] -> phone_tap_element(index) 点击或 phone_input_text(text, index) 定位输入 -> phone_wait -> 再次 phone_get_screen 验证结果。",
-    "4. 微信操作原则：用户主动下达指令“用微信给某人发消息”时，按标准链路搜索联系人、输入并发送；后台被动收到微信通知自动回复时，仍须遵守白名单与安全守则；发起视频通话前须经用户确认。",
-    "5. 信息检索与知识沉淀：虫部落检索优先 chongbuluo_search_background；深度研究与导出下载用 metaso_search_export；涉及用户已有资料或“写进知识库/查知识库”时调用 kb_search / kb_save_note。",
+    "3. 手机点击与中文输入标准链路：phone_get_screen -> 若有编号控件 [idx] 优先 phone_tap_element(index) 或 phone_input_text(text, index)；若由视觉辅助定位返回了像素坐标 (x,y) 则直接 phone_tap(x,y) 或 phone_input_text(text, x, y) -> phone_wait -> 再次 phone_get_screen 验证结果。",
+    "4. 微信操作原则：用户主动下达指令“用微信给某人发消息”时，按标准链路自动识别当前微信页（首页/搜索/聊天窗）、搜索联系人、输入并发送；后台被动收到微信通知自动回复时，仍须遵守白名单与安全守则；发起视频通话前须经用户确认。",
+    "5. 信息检索与跨平台推送：虫部落检索优先 chongbuluo_search_background（输出直达可点击链接）；深度研究导出用 metaso_search_export；用户要求更新/推送到飞书、Obsidian 或个人知识库时，直接调用 push_to_platform。",
     "6. 需求拆解与待办管理：调用 butler_add_todo / butler_generate_daily_plan / butler_weekly_review 落盘并触发原生通知督促。",
     prefs ? `\n## 个人偏好与周复盘迭代规则\n${prefs}` : "",
     skills,
@@ -132,6 +132,8 @@ async function runAgentTurn(userText: string) {
     butler,
     kb: kbStore,
     metaso: metasoClient,
+    connectors: connectorHub,
+    modelManager,
     chongbuluoDir: CHONGBULUO_DIR,
     onStepLog: (label) => broadcastEvent("step", { label, ts: Date.now() }),
   });
@@ -236,6 +238,14 @@ async function runAgentTurn(userText: string) {
     }
   });
 
+  const turnWatchdog = setTimeout(() => {
+    if (activeAgent === agent) {
+      agent.abort();
+      activeAgent = null;
+      broadcastEvent("agent_error", { error: "单轮执行超时（90s），已自动熔断释放会话锁" });
+    }
+  }, 90_000);
+
   try {
     await agent.prompt(effectiveInput);
     const errMsg = lastAssistantError || String(agent.state.errorMessage || "").trim();
@@ -260,7 +270,8 @@ async function runAgentTurn(userText: string) {
     });
     return { text: assistantText, contextUsage: status, cacheStats };
   } finally {
-    activeAgent = null;
+    clearTimeout(turnWatchdog);
+    if (activeAgent === agent) activeAgent = null;
   }
 }
 
@@ -527,12 +538,14 @@ const server = http.createServer(async (req, res) => {
 
     if (method === "POST" && url.pathname === "/api/chat/abort") {
       activeAgent?.abort();
+      activeAgent = null;
       sendJson(res, 200, { ok: true }, corsOrigin);
       return;
     }
 
     if (method === "POST" && url.pathname === "/api/chat/reset") {
       activeAgent?.abort();
+      activeAgent = null;
       sessionMessages = [];
       sendJson(res, 200, { ok: true }, corsOrigin);
       return;
@@ -697,6 +710,23 @@ const server = http.createServer(async (req, res) => {
       const out = await connectorHub.syncToLocalKb(platform);
       broadcastEvent("kb_updated", {});
       sendJson(res, 200, { ok: true, ...out }, corsOrigin);
+      return;
+    }
+
+    if (method === "POST" && url.pathname === "/api/connectors/push") {
+      const body = await readJsonBody(req);
+      const platform = String(body.platform || "feishu") as "feishu" | "obsidian" | "kb";
+      if (!["feishu", "obsidian", "kb"].includes(platform)) {
+        return sendJson(res, 400, { error: "仅支持推送到 feishu / obsidian / kb" }, corsOrigin);
+      }
+      const out = await connectorHub.pushContent(platform, {
+        title: String(body.title || "CodePlant 检索整理"),
+        markdown: String(body.markdown || ""),
+        tags: Array.isArray(body.tags) ? body.tags.map(String) : undefined,
+        links: Array.isArray(body.links) ? body.links : undefined,
+      });
+      if (platform === "kb" && out.ok) broadcastEvent("kb_updated", {});
+      sendJson(res, out.ok ? 200 : 400, out, corsOrigin);
       return;
     }
 

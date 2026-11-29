@@ -402,6 +402,36 @@ export class ModelManager {
     throw new Error("当前没有可用模型，请先配置免费平台 Key、自定义 Base URL 或登录 ChatGPT。");
   }
 
+  async resolveVisionModel(): Promise<Model<any> | null> {
+    const creds = await this.credentials.list();
+    const authedIds = new Set(creds.map((c) => c.providerId));
+    const r = this.routing;
+
+    // 1. Explicit vision model configured by user
+    if (r.visionProvider && r.visionModel && authedIds.has(r.visionProvider)) {
+      const m = this.models.getModel(r.visionProvider, r.visionModel);
+      if (m && m.input.includes("image")) return m;
+    }
+
+    // 2. Primary model already supports images
+    try {
+      const primary = this.resolveModel("primary");
+      if (authedIds.has(primary.provider) && primary.input.includes("image")) {
+        return primary;
+      }
+    } catch {
+      // ignore
+    }
+
+    // 3. Auto-discover any authenticated provider's vision-capable model (e.g. glm-4.6v-flash / Qwen2.5-VL)
+    for (const providerId of authedIds) {
+      const candidates = this.models.getModels(providerId);
+      const hit = candidates.find((m) => m.input.includes("image"));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
   async getStatus() {
     const creds = await this.credentials.list();
     const providers = this.models.getProviders().map((p) => {

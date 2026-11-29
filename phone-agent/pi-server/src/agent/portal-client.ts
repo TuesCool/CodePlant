@@ -1,5 +1,7 @@
 export interface PortalHealth {
   ok: boolean;
+  version?: string;
+  capabilities?: string[];
   accessibilityConnected: boolean;
   shizukuReady: boolean;
   notificationListenerConnected: boolean;
@@ -95,7 +97,7 @@ export class PortalClient {
     return this.request<ScreenPerception>(
       `/screen?includeImage=${includeImage ? 1 : 0}&annotate=${annotate ? 1 : 0}`,
       { method: "GET" },
-      18_000,
+      12_000,
     );
   }
 
@@ -112,10 +114,14 @@ export class PortalClient {
     packageName?: string;
     appName?: string;
   }): Promise<{ ok: boolean; message: string }> {
-    return this.request("/action", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    return this.request(
+      "/action",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      10_000,
+    );
   }
 
   async notify(payload: {

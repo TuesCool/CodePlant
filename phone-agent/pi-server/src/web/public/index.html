@@ -572,7 +572,7 @@
         <div class="brand">
           <div class="brand-mark"></div>
           <div>
-            <div class="brand-title">CODEPLANT // MI14 COMMANDER <span style="color:var(--accent)">v0.2</span></div>
+            <div class="brand-title">CODEPLANT // MI14 COMMANDER <span style="color:var(--accent)">v0.3</span></div>
             <div class="brand-sub" id="ctxInlineText">CTX 0% · CACHE -- · KB --</div>
           </div>
         </div>
@@ -741,14 +741,23 @@
         <div>
           <div class="panel">
             <div class="panel-head">
-              <div class="panel-title">🔍 虫部落后台检索</div>
-              <span class="tag-mono">Termux-first</span>
+              <div class="panel-title">🔍 虫部落检索（直达链接 + 推飞书/KB）</div>
+              <span class="tag-mono">点击直达</span>
             </div>
             <div class="row">
-              <input id="cblQuery" placeholder="输入检索词..." style="flex:1" />
-              <button class="btn primary" onclick="searchChongbuluo()">抓取</button>
+              <input id="cblQuery" placeholder="输入检索词..." style="flex:1" onkeydown="if(event.key==='Enter') searchChongbuluo()" />
+              <button class="btn primary" onclick="searchChongbuluo()">抓取直链</button>
             </div>
-            <pre id="cblOut" class="terminal-log" style="height:110px;margin-top:8px">后台优先直接抓取虫部落结果；受限则切换手机控屏。</pre>
+            <div id="cblPushBar" class="row" style="margin-top:8px;display:none">
+              <button class="btn sm sky" onclick="pushChongbuluo('feishu')">🚀 推送到飞书</button>
+              <button class="btn sm mint" onclick="pushChongbuluo('kb')">📥 存知识库</button>
+              <button class="btn sm" onclick="pushChongbuluo('obsidian')">📝 写 Obsidian</button>
+            </div>
+            <div id="cblLinks" style="margin-top:8px;max-height:220px;overflow-y:auto"></div>
+            <details style="margin-top:6px">
+              <summary>查看 Markdown 原文摘要</summary>
+              <pre id="cblOut" class="terminal-log" style="height:100px;margin-top:6px">后台优先直接抓取虫部落直达链接，支持一键推送飞书或存入知识库。</pre>
+            </details>
           </div>
 
           <div class="panel">
@@ -841,6 +850,13 @@
             <div class="muted-xs" style="margin-bottom:4px">主对话 / 手机控屏模型：</div>
             <button class="picker-trigger" onclick="openModelPicker('primary')">
               <span class="picker-label" id="primaryModelLabel">未配置</span>
+              <span class="picker-caret">▼ 切换</span>
+            </button>
+          </div>
+          <div style="margin-bottom:8px">
+            <div class="muted-xs" style="margin-bottom:4px">视觉识屏辅助模型（微信/自绘页自动识图定位，推荐免费 glm-4.6v-flash / Qwen2.5-VL）：</div>
+            <button class="picker-trigger" onclick="openModelPicker('vision')">
+              <span class="picker-label" id="visionModelLabel">自动匹配已鉴权看图模型</span>
               <span class="picker-caret">▼ 切换</span>
             </button>
           </div>
@@ -1218,23 +1234,29 @@
     function renderStatus() {
       if (!state) return;
 
-      // LEDs & Portal diagnostics
+      // LEDs & Portal diagnostics (exact PortalHealth keys: ok, accessibilityConnected, notificationListenerConnected, shizukuReady)
       const p = state.portal || {};
-      setLed("ledPortal", p.portalReachable);
-      setLed("ledA11y", p.accessibilityEnabled);
+      const portalOk = Boolean(p.ok);
+      const a11yOk = Boolean(p.accessibilityConnected);
+      const notifyOk = Boolean(p.notificationListenerConnected);
+      const shizukuOk = Boolean(p.shizukuReady);
+      setLed("ledPortal", portalOk);
+      setLed("ledA11y", a11yOk);
+      setLed("ledNotify", notifyOk);
       const diagBox = document.getElementById("portalDiagNotice");
       if (diagBox) {
-        if (!p.portalReachable) {
-          diagBox.innerHTML = `<div class="notice-banner amber"><strong>手机 Portal 服务未连接（红灯）：</strong> 当前 <code>127.0.0.1:18788</code> 不可达，控屏与 <code>phone_list_apps</code> 将无法执行。请打开手机上的 <strong>CodePlant Portal (v0.2)</strong> App 并确保后台常驻。</div>`;
-        } else if (!p.accessibilityEnabled) {
+        if (!portalOk) {
+          diagBox.innerHTML = `<div class="notice-banner amber"><strong>手机 Portal 服务未连接（红灯）：</strong> 当前 <code>127.0.0.1:18788</code> 不可达，控屏与 <code>phone_list_apps</code> 将无法执行。请打开手机上的 <strong>CodePlant Portal (v0.3)</strong> App 并确保后台常驻。</div>`;
+        } else if (!a11yOk) {
           diagBox.innerHTML = `<div class="notice-banner amber"><strong>无障碍服务未开启（红灯）：</strong> 请在小米设置 → 更多设置 → 无障碍 → 已下载的应用中开启 <strong>CodePlant Portal</strong>，并到应用权限中开启<strong>后台弹出界面：始终允许</strong>。</div>`;
+        } else if (!p.version || p.version < "0.3.0") {
+          diagBox.innerHTML = `<div class="notice-banner amber"><strong>检测到旧版 Portal APK (${escHtml(p.version || "v0.1")})：</strong> 旧版缺少 <code>/apps</code>、<code>tap_element</code> 和微信多窗口防卡死读屏！请覆盖安装最新 <strong>v0.3.0 app-debug.apk</strong> 后重启 Portal。</div>`;
         } else {
           diagBox.innerHTML = "";
         }
       }
-      setLed("ledNotify", p.notificationListenerEnabled);
       const sz = document.getElementById("ledShizuku");
-      sz.classList.toggle("on", Boolean(p.shizukuAvailable));
+      sz.classList.toggle("on", shizukuOk);
       sz.classList.toggle("off", false);
 
       // Header inline
@@ -1297,6 +1319,7 @@
       // Models & Capability Notice
       const r = state.models?.routing || {};
       document.getElementById("primaryModelLabel").textContent = r.primaryProvider ? `${r.primaryProvider} / ${r.primaryModel}` : "点击选择主模型";
+      document.getElementById("visionModelLabel").textContent = r.visionProvider ? `${r.visionProvider} / ${r.visionModel}` : "自动匹配已鉴权看图模型";
       document.getElementById("compactionModelLabel").textContent = r.compactionProvider ? `${r.compactionProvider} / ${r.compactionModel}` : "跟随主模型";
       renderCapabilityNotices();
       renderFreePresets();
@@ -1548,9 +1571,10 @@
           fields = `<input id="conn-yuque-token" type="password" value="${escHtml(cur.token || "")}" placeholder="语雀 Personal Access Token" style="font-size:12px" />`;
         } else if (c.id === "feishu") {
           fields = `
-            <input id="conn-feishu-appid" value="${escHtml(cur.appId || "")}" placeholder="飞书 App ID" style="margin-bottom:5px;font-size:12px" />
-            <input id="conn-feishu-secret" type="password" value="${escHtml(cur.appSecret || "")}" placeholder="飞书 App Secret" style="margin-bottom:5px;font-size:12px" />
-            <input id="conn-feishu-webhook" value="${escHtml(cur.webhookUrl || "")}" placeholder="或群机器人 Webhook URL" style="font-size:12px" />`;
+            <input id="conn-feishu-webhook" value="${escHtml(cur.webhookUrl || "")}" placeholder="推荐：飞书群机器人 Webhook URL（免审一键推卡片）" style="margin-bottom:5px;font-size:12px" />
+            <input id="conn-feishu-appid" value="${escHtml(cur.appId || "")}" placeholder="可选：飞书 App ID" style="margin-bottom:5px;font-size:12px" />
+            <input id="conn-feishu-secret" type="password" value="${escHtml(cur.appSecret || "")}" placeholder="可选：飞书 App Secret" style="margin-bottom:5px;font-size:12px" />
+            <input id="conn-feishu-receive" value="${escHtml(cur.receiveId || "")}" placeholder="可选：OpenAPI 接收者 chat_id 或 open_id" style="font-size:12px" />`;
         } else if (c.id === "notion") {
           fields = `<input id="conn-notion-token" type="password" value="${escHtml(cur.token || "")}" placeholder="Notion Integration Token (secret_...)" style="font-size:12px" />`;
         } else if (c.id === "notebooklm") {
@@ -1601,6 +1625,7 @@
           appId: document.getElementById("conn-feishu-appid").value.trim(),
           appSecret: document.getElementById("conn-feishu-secret").value.trim(),
           webhookUrl: document.getElementById("conn-feishu-webhook").value.trim(),
+          receiveId: document.getElementById("conn-feishu-receive").value.trim(),
         };
       } else if (platform === "notion") {
         patch = { enabled: true, token: document.getElementById("conn-notion-token").value.trim() };
@@ -1646,15 +1671,19 @@
       const r = state?.models?.routing || {};
       const curKey = role === "primary"
         ? `${r.primaryProvider}:${r.primaryModel}`
-        : `${r.compactionProvider || r.primaryProvider}:${r.compactionModel || r.primaryModel}`;
+        : role === "vision"
+          ? `${r.visionProvider || ""}:${r.visionModel || ""}`
+          : `${r.compactionProvider || r.primaryProvider}:${r.compactionModel || r.primaryModel}`;
 
-      document.getElementById("sheetTitle").textContent = role === "primary" ? "选择主对话 / 控屏模型" : "选择压缩摘要模型";
+      document.getElementById("sheetTitle").textContent =
+        role === "primary" ? "选择主对话 / 控屏模型" : role === "vision" ? "选择视觉识屏辅助模型（仅显示识图模型）" : "选择压缩摘要模型";
       const providers = state?.models?.providers || [];
       let html = "";
       for (const p of providers) {
-        if (!p.models?.length) continue;
+        const list = role === "vision" ? (p.models || []).filter((m) => m.images) : (p.models || []);
+        if (!list.length) continue;
         html += `<div class="sheet-group-title">${escHtml(p.name)} ${p.authenticated ? "· ✅ 已鉴权" : "· 未填Key"}</div>`;
-        for (const m of p.models) {
+        for (const m of list) {
           const val = `${p.id}:${m.id}`;
           const active = val === curKey ? "active" : "";
           const caps = `${m.images ? "👁️识图 " : ""}${m.reasoning ? "🧠推理 " : ""}· ${Math.round((m.contextWindow || 0) / 1000)}k`;
@@ -1664,7 +1693,7 @@
           </button>`;
         }
       }
-      document.getElementById("sheetBody").innerHTML = html || `<div class="muted-xs">请先启用一个预设或自定义模型端点</div>`;
+      document.getElementById("sheetBody").innerHTML = html || `<div class="muted-xs">暂无可选模型，请先在上方激活一个模型预设（看图推荐智谱免费 glm-4.6v-flash 或魔搭 Qwen2.5-VL）</div>`;
       document.getElementById("sheetBackdrop").classList.add("open");
     }
 
@@ -1673,6 +1702,7 @@
     async function pickModel(provider, model) {
       closePicker();
       if (activePickerRole === "primary") await api("/api/models/routing", { primaryProvider: provider, primaryModel: model });
+      else if (activePickerRole === "vision") await api("/api/models/routing", { visionProvider: provider, visionModel: model });
       else await api("/api/models/routing", { compactionProvider: provider, compactionModel: model });
       showToast(`✅ 已切换为 ${model}`);
       await refreshStatus();
@@ -1770,12 +1800,43 @@
       } catch (e) { showToast(e.message, true); }
     }
 
+    let lastChongbuluoResult = null;
     async function searchChongbuluo() {
       const q = document.getElementById("cblQuery").value.trim();
       if (!q) return showToast("请输入搜索词", true);
-      const res = await api("/api/chongbuluo/search", { query: q });
-      document.getElementById("cblOut").textContent = res.markdownSummary;
-      showToast(res.mode === "needs_phone_control" ? "后台受限，可转底部聊天框控屏" : "✅ 虫部落抓取完成");
+      try {
+        showToast("🔍 正在后台抓取虫部落直达链接...");
+        const res = await api("/api/chongbuluo/search", { query: q });
+        lastChongbuluoResult = res;
+        document.getElementById("cblOut").textContent = res.markdownSummary;
+        document.getElementById("cblPushBar").style.display = "flex";
+        const links = res.links || [];
+        document.getElementById("cblLinks").innerHTML = links.length
+          ? links.map((l) => `<div class="subcard" style="margin-bottom:7px">
+              <div class="subcard-head">
+                <a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--sky);font-size:13px;font-weight:700;text-decoration:none;word-break:break-all">${escHtml(l.title)}</a>
+                <span class="badge P2" style="flex-shrink:0">${escHtml(l.source || "直达")}</span>
+              </div>
+              <div class="muted-xs" style="margin-bottom:5px">${escHtml(l.snippet || l.url)}</div>
+              <a class="btn sm sky" href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">🔗 点击直达原页面</a>
+            </div>`).join("")
+          : `<div class="muted-xs">暂无匹配链接</div>`;
+        showToast(`✅ 已抓到 ${links.length} 条可点击直达链接`);
+      } catch (e) { showToast(e.message, true); }
+    }
+
+    async function pushChongbuluo(platform) {
+      if (!lastChongbuluoResult) return showToast("请先执行一次虫部落检索", true);
+      try {
+        const res = await api("/api/connectors/push", {
+          platform,
+          title: `虫部落检索：${lastChongbuluoResult.query}`,
+          markdown: lastChongbuluoResult.markdownSummary,
+          tags: ["虫部落", "直达链接"],
+          links: lastChongbuluoResult.links || [],
+        });
+        showToast(`✅ ${res.message}`);
+      } catch (e) { showToast(e.message, true); }
     }
 
     async function saveWeChatPolicy() {
@@ -1868,10 +1929,14 @@
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
     });
 
+    let activeChatController = null;
     async function sendChat() {
       const msg = chatInput.value.trim();
       if (!msg) { showToast("请先输入指令", true); chatInput.focus(); return; }
-      if (isRunningChat) return showToast("当前指令正在执行中", true);
+      if (isRunningChat) {
+        showToast("上一条正在执行中，点击「🛑 中止」可立即强制解锁", true);
+        return;
+      }
       chatInput.value = "";
       autoResizeInput();
       isRunningChat = true;
@@ -1879,27 +1944,49 @@
       setLiveBar(`🤖 正在执行: ${msg.slice(0, 40)}...`, true);
       showToast("🤖 已下发指令执行");
       appendLog(`\n🧑 你: ${msg}\n🤖 Agent: `);
+
+      activeChatController = new AbortController();
+      const clientTimer = setTimeout(() => activeChatController?.abort(), 95_000);
       try {
-        const res = await api("/api/chat", { message: msg });
+        const resp = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: msg }),
+          signal: activeChatController.signal,
+        });
+        const res = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(res.error || `HTTP ${resp.status}`);
         const preview = (res.text || "完成").replace(/\s+/g, " ").slice(0, 90);
         setLiveBar(`✅ ${preview}`, false);
         await refreshStatus();
       } catch (e) {
-        appendLog(`\n❌ ${e.message}`);
-        setLiveBar(`❌ ${e.message}`, false);
-        showToast(e.message, true);
+        const msgErr = e?.name === "AbortError" ? "已中止或超过 95s 自动释放，可立即发送下一条指令" : e.message;
+        appendLog(`\n❌ ${msgErr}`);
+        setLiveBar(`❌ ${msgErr}`, false);
+        showToast(msgErr, true);
       } finally {
+        clearTimeout(clientTimer);
+        activeChatController = null;
         isRunningChat = false;
         document.getElementById("sendBtn").disabled = false;
       }
     }
 
     async function abortChat() {
-      await api("/api/chat/abort", {});
-      setLiveBar("🛑 已发送中止信号", false);
+      activeChatController?.abort();
+      activeChatController = null;
+      isRunningChat = false;
+      document.getElementById("sendBtn").disabled = false;
+      try { await api("/api/chat/abort", {}); } catch {}
+      setLiveBar("🛑 已强制中止并解锁输入框", false);
+      showToast("🛑 已中止并解锁，可发新指令");
     }
 
     async function resetChat() {
+      activeChatController?.abort();
+      activeChatController = null;
+      isRunningChat = false;
+      document.getElementById("sendBtn").disabled = false;
       await api("/api/chat/reset", {});
       document.getElementById("agentLog").textContent = "会话已清空，可直接下发新指令...";
       setLiveBar("🧹 已清空上下文会话", false);

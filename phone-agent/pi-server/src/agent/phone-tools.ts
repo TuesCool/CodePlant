@@ -2,10 +2,13 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { fetchChongbuluoBackground } from "../butler/chongbuluo-fetcher.ts";
 import type { ButlerStore } from "../butler/butler-store.ts";
+import type { ModelManager } from "../config/model-discovery.ts";
+import type { ConnectorHub } from "../integrations/connectors.ts";
 import type { MetasoClient, MetasoScope } from "../integrations/metaso-client.ts";
 import type { KbStore } from "../knowledge/kb-store.ts";
 import type { PortalClient } from "./portal-client.ts";
 import type { SafetyGuard } from "./safety-guard.ts";
+import { analyzeScreenshotWithVisionModel } from "./vision-grounder.ts";
 
 export interface ToolDeps {
   portal: PortalClient;
@@ -13,6 +16,8 @@ export interface ToolDeps {
   butler: ButlerStore;
   kb: KbStore;
   metaso: MetasoClient;
+  connectors?: ConnectorHub;
+  modelManager?: ModelManager;
   chongbuluoDir: string;
   onStepLog?: (label: string) => void;
 }
@@ -90,29 +95,64 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
     },
     {
       name: "phone_get_screen",
-      label: "读取屏幕控件树",
+      label: "读取屏幕感知（控件树 + 自动视觉识屏）",
       description:
-        "获取当前小米手机屏幕的精简编号控件树（例如 [12] 输入框、(x,y)）。默认不截屏省 Token；遇到游戏/自定义画布再传 includeImage=true。",
+        "获取当前小米手机屏幕的编号控件树。当控件树稀疏/为空（如微信自绘页）或指定 includeImage=true 时，自动截屏并由多模态视觉辅助模型识别当前页面状态和像素坐标 (x,y)，无需询问用户停在哪个页面。",
       parameters: Type.Object({
-        includeImage: Type.Optional(Type.Boolean({ description: "是否附带截图（默认 false）" })),
+        includeImage: Type.Optional(Type.Boolean({ description: "是否强制附带截屏视觉分析（默认 false，空树自动触发）" })),
+        focusHint: Type.Optional(Type.String({ description: "可选：需要视觉定位的目标，如 文件传输助手 / 搜索图标 / 发送按钮" })),
       }),
-      execute: async (_id, args: { includeImage?: boolean }) => {
+      execute: async (_id, args: { includeImage?: boolean; focusHint?: string }) => {
         log("读取当前屏幕控件树...");
         try {
-          const screen = await deps.portal.getScreen(Boolean(args.includeImage), true);
-          const content: any[] = [
-            {
-              type: "text",
-              text: `前台应用: ${screen.foregroundPackage} (${screen.width}x${screen.height})\n\nScreen now:\n${screen.formattedTree}`,
-            },
-          ];
-          if (screen.imageBase64) {
-            content.push({
-              type: "image",
-              data: screen.imageBase64,
-              mimeType: screen.imageMimeType || "image/jpeg",
-            });
+          let screen = await deps.portal.getScreen(Boolean(args.includeImage), true);
+          const sparseTree = !screen.elements || screen.elements.length < 5;
+
+          // Layer-2 auto-escalation: if tree is empty/sparse (e.g. WeChat canvas), fetch annotated screenshot automatically!
+          if (sparseTree && !screen.imageBase64) {
+            log("无障碍控件树稀疏，自动触发零 Shizuku 截屏 + 坐标网格...");
+            screen = await deps.portal.getScreen(true, true);
           }
+
+          let textOutput = `前台应用: ${screen.foregroundPackage || "未知"} (${screen.width}x${screen.height})\n控件数: ${screen.elements?.length ?? 0}\n\nScreen now:\n${screen.formattedTree}`;
+          const content: any[] = [];
+
+          if (screen.imageBase64) {
+            let primarySupportsImages = false;
+            try {
+              primarySupportsImages = Boolean(deps.modelManager?.resolveModel("primary").input.includes("image"));
+            } catch {
+              primarySupportsImages = false;
+            }
+
+            if (primarySupportsImages) {
+              content.push({ type: "text", text: textOutput });
+              content.push({
+                type: "image",
+                data: screen.imageBase64,
+                mimeType: screen.imageMimeType || "image/jpeg",
+              });
+              return { content, details: {} };
+            }
+
+            // Primary model is text-only (e.g. DeepSeek): automatically invoke Vision Grounding Sidecar!
+            const visionModel = deps.modelManager ? await deps.modelManager.resolveVisionModel() : null;
+            if (visionModel && deps.modelManager) {
+              log(`主模型为纯文本，已自动调用视觉辅助模型 (${visionModel.id}) 识屏定位...`);
+              const visionReport = await analyzeScreenshotWithVisionModel(
+                deps.modelManager.models,
+                visionModel,
+                screen,
+                args.focusHint || "",
+              );
+              textOutput += `\n\n## 👁️ 视觉识屏定位结果 (${visionModel.provider}/${visionModel.id})\n${visionReport}`;
+            } else {
+              textOutput +=
+                "\n\n[视觉辅助未就绪] 已成功截获手机屏幕，但当前主模型不支持看图且未配置视觉辅助模型。请在「04 配置」启用免费视觉模型（如智谱 glm-4.6v-flash 或魔搭 Qwen2.5-VL）即可让 DeepSeek 自动看懂微信等自绘页面并精准点击。";
+            }
+          }
+
+          content.push({ type: "text", text: textOutput });
           return { content, details: {} };
         } catch (err: any) {
           return {
@@ -427,6 +467,42 @@ export function createAllAgentTools(deps: ToolDeps): AgentTool<any>[] {
         return {
           content: [{ type: "text", text: `已保存知识库笔记《${note.title}》(id: ${note.id})` }],
           details: {},
+        };
+      },
+    },
+    {
+      name: "push_to_platform",
+      label: "推送整理结果到飞书/Obsidian/知识库",
+      description:
+        "将虫部落检索链接、秘塔研究摘要或整理好的 Markdown 推送到飞书（支持可点击直达链接卡片）、Obsidian Vault 或个人知识库。",
+      parameters: Type.Object({
+        platform: Type.Unsafe<"feishu" | "obsidian" | "kb">({
+          type: "string",
+          enum: ["feishu", "obsidian", "kb"],
+          description: "目标平台: feishu / obsidian / kb",
+        }),
+        title: Type.String(),
+        markdown: Type.String(),
+        links: Type.Optional(
+          Type.Array(
+            Type.Object({
+              title: Type.String(),
+              url: Type.String(),
+              snippet: Type.Optional(Type.String()),
+            }),
+          ),
+        ),
+      }),
+      execute: async (_id, args: any) => {
+        if (!deps.connectors) {
+          return { content: [{ type: "text", text: "连接器中心未初始化" }], details: {}, isError: true };
+        }
+        log(`推送《${args.title}》到 ${args.platform}...`);
+        const res = await deps.connectors.pushContent(args.platform, args);
+        return {
+          content: [{ type: "text", text: res.message }],
+          details: {},
+          isError: !res.ok,
         };
       },
     },

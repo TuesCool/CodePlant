@@ -96,6 +96,7 @@ class PortalForegroundService : Service() {
 
     private fun handleClient(socket: Socket) {
         socket.use { sock ->
+            runCatching { sock.soTimeout = 10_000 }
             val input = BufferedInputStream(sock.getInputStream())
             val reqLine = readAsciiLine(input) ?: return
             val parts = reqLine.split(" ")
@@ -154,6 +155,8 @@ class PortalForegroundService : Service() {
         if (method == "GET" && path == "/health") {
             val shizuku = ShizukuBridge.state.value
             return 200 to JSONObject().apply {
+                put("version", "0.3.0")
+                put("capabilities", JSONArray(listOf("apps", "tap_element", "take_screenshot", "multi_window_tree")))
                 put("accessibilityConnected", a11y != null)
                 put("shizukuReady", shizuku.isReady)
                 put("shizukuUid", shizuku.uid)
@@ -190,7 +193,11 @@ class PortalForegroundService : Service() {
                     a11y?.takeScreenshotBitmap() ?: ShizukuBridge.screencapBitmap()
                 }
                 if (bmp != null) {
-                    val prepared = if (annotate && nodes.isNotEmpty()) drawSomBoxes(bmp, nodes) else bmp
+                    val prepared = when {
+                        annotate && nodes.isNotEmpty() -> drawSomBoxes(bmp, nodes)
+                        annotate -> drawCoordinateGrid(bmp)
+                        else -> bmp
+                    }
                     imageB64 = bitmapToJpegBase64(prepared)
                     if (prepared !== bmp) prepared.recycle()
                     bmp.recycle()
@@ -367,6 +374,35 @@ class PortalForegroundService : Service() {
             val ty = n.bounds.top.toFloat().coerceAtLeast(28f)
             canvas.drawRect(tx, ty - 28f, tx + tw, ty, tagBg)
             canvas.drawText(tag, tx + 5f, ty - 6f, textPaint)
+        }
+        return copy
+    }
+
+    private fun drawCoordinateGrid(src: Bitmap): Bitmap {
+        val copy = src.copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = Canvas(copy)
+        val linePaint = Paint().apply {
+            color = Color.argb(72, 255, 110, 48)
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        val labelPaint = Paint().apply {
+            color = Color.argb(215, 255, 130, 60)
+            textSize = 24f
+            isAntiAlias = true
+        }
+        val step = 200
+        var x = step
+        while (x < copy.width) {
+            canvas.drawLine(x.toFloat(), 0f, x.toFloat(), copy.height.toFloat(), linePaint)
+            canvas.drawText("x=$x", x + 4f, 44f, labelPaint)
+            x += step
+        }
+        var y = step
+        while (y < copy.height) {
+            canvas.drawLine(0f, y.toFloat(), copy.width.toFloat(), y.toFloat(), linePaint)
+            canvas.drawText("y=$y", 8f, y - 6f, labelPaint)
+            y += step
         }
         return copy
     }

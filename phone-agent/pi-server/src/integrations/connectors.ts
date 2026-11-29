@@ -19,6 +19,7 @@ export interface ConnectorsConfig {
     appId: string;
     appSecret: string;
     webhookUrl: string;
+    receiveId?: string;
   };
   notion: {
     enabled: boolean;
@@ -426,5 +427,122 @@ export class ConnectorHub {
       imported++;
     }
     return { imported, message: `已从 Notion 同步 ${imported} 个页面索引到本地 KB。` };
+  }
+
+  async pushContent(
+    platform: "feishu" | "obsidian" | "kb",
+    payload: {
+      title: string;
+      markdown: string;
+      tags?: string[];
+      links?: Array<{ title: string; url: string; snippet?: string }>;
+    },
+  ): Promise<{ ok: boolean; message: string }> {
+    const title = (payload.title || "CodePlant 资料同步").trim();
+    const linkLines = (payload.links ?? [])
+      .slice(0, 10)
+      .map((l, i) => `${i + 1}. [${l.title}](${l.url})${l.snippet ? ` — ${l.snippet.slice(0, 80)}` : ""}`)
+      .join("\n");
+    const fullMarkdown = [payload.markdown?.trim(), linkLines ? `\n## 直达链接\n${linkLines}` : ""]
+      .filter(Boolean)
+      .join("\n");
+
+    if (platform === "kb") {
+      const note = this.kb.saveNote({
+        title,
+        content: fullMarkdown || title,
+        tags: payload.tags ?? ["虫部落", "采集"],
+        source: "push",
+      });
+      return { ok: true, message: `已写入个人知识库《${note.title}》` };
+    }
+
+    if (platform === "obsidian") {
+      const vp = this.config.obsidian.vaultPath;
+      if (!vp || !fs.existsSync(vp)) {
+        return { ok: false, message: `Obsidian Vault 路径不存在 (${vp || "未配置"})，请先在 03 知识库配置 Vault 路径。` };
+      }
+      const safeName = title.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 60) || `note_${Date.now()}`;
+      const fp = path.join(vp, `${safeName}.md`);
+      fs.writeFileSync(fp, `# ${title}\n\n${fullMarkdown}\n`, "utf-8");
+      return { ok: true, message: `已写入 Obsidian Vault: ${safeName}.md` };
+    }
+
+    // Feishu push (supports Custom Group Bot Webhook OR OpenAPI appId+appSecret+receiveId)
+    const webhook = this.config.feishu.webhookUrl?.trim();
+    if (webhook) {
+      try {
+        const cardMd = (linkLines || payload.markdown || title).slice(0, 3800);
+        const r = await fetch(webhook, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            msg_type: "interactive",
+            card: {
+              header: {
+                title: { tag: "plain_text", content: `📌 ${title}` },
+                template: "orange",
+              },
+              elements: [
+                { tag: "markdown", content: cardMd },
+              ],
+            },
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        const j: any = await r.json().catch(() => ({}));
+        if (!r.ok || (j.code !== undefined && j.code !== 0) || (j.StatusCode !== undefined && j.StatusCode !== 0)) {
+          return { ok: false, message: `飞书 Webhook 推送失败: ${j.msg || j.StatusMessage || `HTTP ${r.status}`}` };
+        }
+        return { ok: true, message: "已推送至飞书群机器人卡片（支持直接点击链接）" };
+      } catch (e: any) {
+        return { ok: false, message: `飞书 Webhook 异常: ${e?.message}` };
+      }
+    }
+
+    const { appId, appSecret, receiveId } = this.config.feishu;
+    if (appId && appSecret && receiveId) {
+      try {
+        const tokRes = await fetch("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+          signal: AbortSignal.timeout(8_000),
+        });
+        const tokJson: any = await tokRes.json().catch(() => ({}));
+        if (tokJson.code !== 0 || !tokJson.tenant_access_token) {
+          return { ok: false, message: `飞书鉴权失败: ${tokJson.msg || tokRes.status}` };
+        }
+        const idType = receiveId.startsWith("oc_") ? "chat_id" : "open_id";
+        const sendRes = await fetch(
+          `https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=${idType}`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${tokJson.tenant_access_token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              receive_id: receiveId,
+              msg_type: "text",
+              content: JSON.stringify({ text: `${title}\n\n${(linkLines || payload.markdown).slice(0, 3500)}` }),
+            }),
+            signal: AbortSignal.timeout(8_000),
+          },
+        );
+        const sendJson: any = await sendRes.json().catch(() => ({}));
+        if (sendJson.code !== 0) {
+          return { ok: false, message: `飞书 OpenAPI 发送失败 (${sendJson.code}): ${sendJson.msg}` };
+        }
+        return { ok: true, message: `已通过飞书 OpenAPI 推送至 ${receiveId}` };
+      } catch (e: any) {
+        return { ok: false, message: `飞书 OpenAPI 异常: ${e?.message}` };
+      }
+    }
+
+    return {
+      ok: false,
+      message: "请先在「03 知识库 → 飞书」填入群机器人 Webhook URL（推荐，10 秒即可免审推送）或 App ID/Secret/接收者 ID。",
+    };
   }
 }
