@@ -6,19 +6,27 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.codeplant.portal.ui.OverlayController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 data class PrunedUiNode(
     val index: Int,
@@ -29,6 +37,7 @@ data class PrunedUiNode(
     val clickable: Boolean,
     val editable: Boolean,
     val scrollable: Boolean,
+    val isPassword: Boolean,
     val bounds: Rect,
 ) {
     fun centerX(): Int = bounds.centerX()
@@ -43,6 +52,7 @@ data class PrunedUiNode(
         put("clickable", clickable)
         put("editable", editable)
         put("scrollable", scrollable)
+        put("isPassword", isPassword)
         put("bounds", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
         put("center", JSONArray(listOf(centerX(), centerY())))
     }
@@ -52,17 +62,32 @@ data class PrunedUiNode(
             if (clickable) add("click")
             if (editable) add("edit")
             if (scrollable) add("scroll")
+            if (isPassword) add("password")
         }.joinToString(",")
         val shortClass = className.substringAfterLast('.')
-        val label = listOfNotNull(
-            text.takeIf { it.isNotBlank() },
-            desc.takeIf { it.isNotBlank() && it != text }?.let { "($it)" },
-        ).joinToString(" ").ifBlank {
-            resourceId.substringAfterLast('/').ifBlank { shortClass }
+        val label = if (isPassword) {
+            "[密码框]"
+        } else {
+            listOfNotNull(
+                text.takeIf { it.isNotBlank() },
+                desc.takeIf { it.isNotBlank() && it != text }?.let { "($it)" },
+            ).joinToString(" ").ifBlank {
+                resourceId.substringAfterLast('/').ifBlank { shortClass }
+            }
         }
         return "[$index] $label {$flags} @(${centerX()},${centerY()})"
     }
 }
+
+data class ScreenSnapshot(
+    val snapshotId: Int,
+    val foregroundPackage: String,
+    val width: Int,
+    val height: Int,
+    val nodes: List<PrunedUiNode>,
+    val formattedTree: String,
+    val screenHash: String,
+)
 
 data class MacroResult(
     val ok: Boolean,
@@ -73,29 +98,55 @@ data class MacroResult(
 
 class PortalAccessibilityService : AccessibilityService() {
 
+    private val snapshotCounter = AtomicInteger(0)
+
+    @Volatile
+    private var lastEventAtMs: Long = 0L
+
+    @Volatile
+    var lastSnapshotId: Int = 0
+        private set
+
+    @Volatile
+    var lastNodes: List<PrunedUiNode> = emptyList()
+        private set
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        event?.packageName?.toString()?.takeIf { it.isNotBlank() }?.let {
-            if (it != "com.android.systemui") {
-                lastForegroundPackage = it
-            }
+        val pkg = event?.packageName?.toString().orEmpty()
+        if (pkg.isNotBlank() && pkg != packageName && pkg != "com.android.systemui") {
+            lastForegroundPackage = pkg
+            lastEventAtMs = SystemClock.uptimeMillis()
         }
     }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        OverlayController.hide()
         if (instance === this) instance = null
         super.onDestroy()
     }
 
-    private fun screenDims(): Pair<Int, Int> {
+    fun screenDims(): Pair<Int, Int> {
         val dm = resources.displayMetrics
         return dm.widthPixels.coerceAtLeast(1) to dm.heightPixels.coerceAtLeast(1)
+    }
+
+    /**
+     * Event-driven settle wait (replaces fixed blind delays; reacts immediately once UI stops mutating).
+     */
+    suspend fun awaitSettled(quietMs: Long = 300L, timeoutMs: Long = 2_400L) {
+        val start = SystemClock.uptimeMillis()
+        delay(120L)
+        while (SystemClock.uptimeMillis() - start < timeoutMs) {
+            if (SystemClock.uptimeMillis() - lastEventAtMs >= quietMs) return
+            delay(50L)
+        }
     }
 
     private fun collectCandidateRoots(preferPackage: String? = null): List<AccessibilityNodeInfo> {
@@ -104,6 +155,9 @@ class PortalAccessibilityService : AccessibilityService() {
 
         fun addRoot(node: AccessibilityNodeInfo?) {
             if (node == null) return
+            val pkg = runCatching { node.packageName?.toString() }.getOrNull().orEmpty()
+            // Never read/click our own app window or floating overlay!
+            if (pkg == packageName) return
             val key = System.identityHashCode(node)
             if (seenHashes.add(key)) roots.add(node)
         }
@@ -146,21 +200,28 @@ class PortalAccessibilityService : AccessibilityService() {
         val activeAppPkg = winList
             .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isActive || it.isFocused) }
             ?.let { runCatching { it.root?.packageName?.toString() }.getOrNull() }
-            ?.takeIf { it.isNotBlank() && it != "com.android.systemui" }
+            ?.takeIf { it.isNotBlank() && it != "com.android.systemui" && it != packageName }
         if (!activeAppPkg.isNullOrBlank()) return activeAppPkg
 
         val rootPkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-        return rootPkg?.takeIf { it.isNotBlank() && it != "com.android.systemui" } ?: lastForegroundPackage
+        return rootPkg?.takeIf { it.isNotBlank() && it != "com.android.systemui" && it != packageName }
+            ?: lastForegroundPackage
     }
 
-    @Volatile
-    var lastNodes: List<PrunedUiNode> = emptyList()
-        private set
+    fun captureSnapshot(): ScreenSnapshot {
+        val (w, h) = screenDims()
+        val (nodes, formatted) = capturePrunedTree(w, h)
+        val snapId = snapshotCounter.incrementAndGet()
+        lastSnapshotId = snapId
+        val pkg = currentPackageName()
+        val hash = "$pkg|${nodes.size}|${nodes.take(15).joinToString("|") { "${it.text}:${it.desc}:${it.centerX() / 20}" }}"
+        return ScreenSnapshot(snapId, pkg, w, h, nodes, formatted, hash)
+    }
 
     fun capturePrunedTree(screenWidth: Int, screenHeight: Int): Pair<List<PrunedUiNode>, String> {
         val roots = collectCandidateRoots()
         if (roots.isEmpty()) {
-            return emptyList<PrunedUiNode>() to "(无法读取当前窗口节点，请附带 screenshot 视觉识屏)"
+            return emptyList<PrunedUiNode>() to "(无法读取当前窗口节点，请附带视觉识屏)"
         }
 
         val out = mutableListOf<PrunedUiNode>()
@@ -170,7 +231,7 @@ class PortalAccessibilityService : AccessibilityService() {
 
         try {
             for (root in roots) {
-                if (out.size >= 140 || visited[0] >= 1_200 || System.currentTimeMillis() > deadlineMs) break
+                if (out.size >= 120 || visited[0] >= 1_200 || System.currentTimeMillis() > deadlineMs) break
                 collectNodes(root, screenWidth, screenHeight, out, 0, visited, deadlineMs, dedup)
             }
         } finally {
@@ -179,14 +240,18 @@ class PortalAccessibilityService : AccessibilityService() {
 
         lastNodes = out.toList()
         val formatted = if (out.isEmpty()) {
-            "(当前界面无障碍树为空，疑似自绘页面，已建议启用视觉识屏)"
+            "(当前界面无障碍树为空，疑似自绘页面)"
         } else {
-            out.joinToString("\n") { it.formatLine() }
+            val truncatedNote = if (out.size >= 120) "\n[列表已截断，最多展示 120 个控件]" else ""
+            out.joinToString("\n") { it.formatLine() } + truncatedNote
         }
         return out to formatted
     }
 
-    fun findCachedNode(index: Int): PrunedUiNode? = lastNodes.firstOrNull { it.index == index }
+    fun findCachedNode(index: Int, expectedSnapshotId: Int = 0): PrunedUiNode? {
+        if (expectedSnapshotId > 0 && expectedSnapshotId != lastSnapshotId) return null
+        return lastNodes.firstOrNull { it.index == index }
+    }
 
     private fun collectNodes(
         node: AccessibilityNodeInfo?,
@@ -198,13 +263,11 @@ class PortalAccessibilityService : AccessibilityService() {
         deadlineMs: Long,
         dedup: HashSet<String>,
     ) {
-        if (node == null || depth > 24 || out.size >= 140) return
+        if (node == null || depth > 24 || out.size >= 120) return
         if (visited[0]++ >= 1_200 || System.currentTimeMillis() > deadlineMs) return
 
         val rect = Rect()
         runCatching { node.getBoundsInScreen(rect) }
-
-        // Prune completely offscreen subtrees (CRITICAL for WeChat ViewPager holding 4 tabs simultaneously!)
         if (depth >= 2 && rect.width() > 0 && rect.height() > 0 &&
             (rect.right <= 0 || rect.left >= w || rect.bottom <= 0 || rect.top >= h)
         ) {
@@ -214,14 +277,15 @@ class PortalAccessibilityService : AccessibilityService() {
         val inBounds = rect.width() > 2 && rect.height() > 2 &&
             rect.right > 0 && rect.bottom > 0 && rect.left < w && rect.top < h
 
-        val text = node.text?.toString()?.trim().orEmpty().take(80)
-        val desc = node.contentDescription?.toString()?.trim().orEmpty().take(80)
+        val isPwd = node.isPassword
+        val text = if (isPwd) "[密码框]" else node.text?.toString()?.trim().orEmpty().take(80)
+        val desc = if (isPwd) "" else node.contentDescription?.toString()?.trim().orEmpty().take(80)
         val resId = node.viewIdResourceName.orEmpty()
         val cls = node.className?.toString().orEmpty()
         val isEdit = node.isEditable || cls.endsWith("EditText")
-        val meaningful = node.isClickable || isEdit || node.isScrollable || text.isNotEmpty() || desc.isNotEmpty()
+        val meaningful = node.isClickable || isEdit || node.isScrollable || isPwd || text.isNotEmpty() || desc.isNotEmpty()
 
-        if (inBounds && meaningful && (node.isVisibleToUser || text.isNotEmpty() || desc.isNotEmpty() || isEdit)) {
+        if (inBounds && meaningful && (node.isVisibleToUser || text.isNotEmpty() || desc.isNotEmpty() || isEdit || isPwd)) {
             val sig = "$text|$desc|${rect.centerX() / 8},${rect.centerY() / 8}|${node.isClickable}|$isEdit"
             if (dedup.add(sig)) {
                 out.add(
@@ -234,6 +298,7 @@ class PortalAccessibilityService : AccessibilityService() {
                         clickable = node.isClickable,
                         editable = isEdit,
                         scrollable = node.isScrollable,
+                        isPassword = isPwd,
                         bounds = rect,
                     ),
                 )
@@ -242,7 +307,7 @@ class PortalAccessibilityService : AccessibilityService() {
 
         val count = node.childCount.coerceAtMost(60)
         for (i in 0 until count) {
-            if (out.size >= 140 || visited[0] >= 1_200 || System.currentTimeMillis() > deadlineMs) break
+            if (out.size >= 120 || visited[0] >= 1_200 || System.currentTimeMillis() > deadlineMs) break
             val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
             collectNodes(child, w, h, out, depth + 1, visited, deadlineMs, dedup)
             @Suppress("DEPRECATION")
@@ -273,75 +338,69 @@ class PortalAccessibilityService : AccessibilityService() {
         if (qLower.isEmpty()) return null
 
         val roots = collectCandidateRoots(preferPackage)
-        try {
-            // Pass 1: Android native C++ Binder search (fast ~5ms, bypasses BFS limits!)
-            for (root in roots) {
-                val hits = runCatching { root.findAccessibilityNodeInfosByText(query) }.getOrNull().orEmpty()
-                for (n in hits) {
-                    val rect = Rect()
-                    runCatching { n.getBoundsInScreen(rect) }
-                    if (!isOnScreen(rect, w, h)) continue
-                    if (rect.centerY() < minY || rect.centerY() > maxY || rect.centerX() > maxX) continue
-                    val cls = n.className?.toString().orEmpty()
-                    if (skipEditText && (n.isEditable || cls.endsWith("EditText"))) continue
-                    val t = n.text?.toString()?.trim().orEmpty()
-                    val d = n.contentDescription?.toString()?.trim().orEmpty()
-                    val combined = "$t $d".lowercase()
-                    if (exLower.isNotEmpty() && combined.contains(exLower)) continue
-                    val matched = if (exact) {
-                        t.equals(query, true) || d.equals(query, true)
-                    } else {
-                        t.lowercase().contains(qLower) || d.lowercase().contains(qLower)
-                    }
-                    if (matched) return n to rect
-                }
-            }
-
-            // Pass 2: On-screen pruned DFS fallback (catches contentDescription-only icons like WeChat "搜索")
-            val deadline = System.currentTimeMillis() + 500L
-            val visited = IntArray(1) { 0 }
-            fun dfs(node: AccessibilityNodeInfo?, depth: Int): Pair<AccessibilityNodeInfo, Rect>? {
-                if (node == null || depth > 24 || visited[0]++ > 1_200 || System.currentTimeMillis() > deadline) return null
+        for (root in roots) {
+            val hits = runCatching { root.findAccessibilityNodeInfosByText(query) }.getOrNull().orEmpty()
+            for (n in hits) {
                 val rect = Rect()
-                runCatching { node.getBoundsInScreen(rect) }
-                if (depth >= 2 && rect.width() > 0 && rect.height() > 0 &&
-                    (rect.right <= 0 || rect.left >= w || rect.bottom <= 0 || rect.top >= h)
-                ) {
-                    return null
+                runCatching { n.getBoundsInScreen(rect) }
+                if (!isOnScreen(rect, w, h)) continue
+                if (rect.centerY() < minY || rect.centerY() > maxY || rect.centerX() > maxX) continue
+                val cls = n.className?.toString().orEmpty()
+                if (skipEditText && (n.isEditable || cls.endsWith("EditText"))) continue
+                val t = n.text?.toString()?.trim().orEmpty()
+                val d = n.contentDescription?.toString()?.trim().orEmpty()
+                val combined = "$t $d".lowercase()
+                if (exLower.isNotEmpty() && combined.contains(exLower)) continue
+                val matched = if (exact) {
+                    t.equals(query, true) || d.equals(query, true)
+                } else {
+                    t.lowercase().contains(qLower) || d.lowercase().contains(qLower)
                 }
-                if (isOnScreen(rect, w, h) && rect.centerY() in minY..maxY && rect.centerX() <= maxX) {
-                    val cls = node.className?.toString().orEmpty()
-                    val isEdit = node.isEditable || cls.endsWith("EditText")
-                    if (!skipEditText || !isEdit) {
-                        val t = node.text?.toString()?.trim().orEmpty()
-                        val d = node.contentDescription?.toString()?.trim().orEmpty()
-                        val combined = "$t $d".lowercase()
-                        if (exLower.isEmpty() || !combined.contains(exLower)) {
-                            val matched = if (exact) {
-                                t.equals(query, true) || d.equals(query, true)
-                            } else {
-                                t.lowercase().contains(qLower) || d.lowercase().contains(qLower)
-                            }
-                            if (matched) return node to rect
-                        }
-                    }
-                }
-                for (i in 0 until node.childCount.coerceAtMost(50)) {
-                    val c = runCatching { node.getChild(i) }.getOrNull() ?: continue
-                    val found = dfs(c, depth + 1)
-                    if (found != null) return found
-                }
+                if (matched) return n to rect
+            }
+        }
+
+        val deadline = System.currentTimeMillis() + 500L
+        val visited = IntArray(1) { 0 }
+        fun dfs(node: AccessibilityNodeInfo?, depth: Int): Pair<AccessibilityNodeInfo, Rect>? {
+            if (node == null || depth > 24 || visited[0]++ > 1_200 || System.currentTimeMillis() > deadline) return null
+            val rect = Rect()
+            runCatching { node.getBoundsInScreen(rect) }
+            if (depth >= 2 && rect.width() > 0 && rect.height() > 0 &&
+                (rect.right <= 0 || rect.left >= w || rect.bottom <= 0 || rect.top >= h)
+            ) {
                 return null
             }
-
-            for (root in roots) {
-                val found = dfs(root, 0)
+            if (isOnScreen(rect, w, h) && rect.centerY() in minY..maxY && rect.centerX() <= maxX) {
+                val cls = node.className?.toString().orEmpty()
+                val isEdit = node.isEditable || cls.endsWith("EditText")
+                if (!skipEditText || !isEdit) {
+                    val t = node.text?.toString()?.trim().orEmpty()
+                    val d = node.contentDescription?.toString()?.trim().orEmpty()
+                    val combined = "$t $d".lowercase()
+                    if (exLower.isEmpty() || !combined.contains(exLower)) {
+                        val matched = if (exact) {
+                            t.equals(query, true) || d.equals(query, true)
+                        } else {
+                            t.lowercase().contains(qLower) || d.lowercase().contains(qLower)
+                        }
+                        if (matched) return node to rect
+                    }
+                }
+            }
+            for (i in 0 until node.childCount.coerceAtMost(50)) {
+                val c = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                val found = dfs(c, depth + 1)
                 if (found != null) return found
             }
             return null
-        } finally {
-            // Do not recycle matched node's root prematurely; let GC reclaim short-lived handles safely
         }
+
+        for (root in roots) {
+            val found = dfs(root, 0)
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun findVisibleEditText(minY: Int = 0, preferPackage: String? = null): Pair<AccessibilityNodeInfo, Rect>? {
@@ -379,7 +438,6 @@ class PortalAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun clickNodeSurgically(node: AccessibilityNodeInfo, rect: Rect): Boolean {
-        // Walk up to 4 ancestors to trigger native ACTION_CLICK on clickable container (zero misclick!)
         var cur: AccessibilityNodeInfo? = node
         for (step in 0..4) {
             if (cur == null) break
@@ -391,7 +449,6 @@ class PortalAccessibilityService : AccessibilityService() {
             }
             cur = runCatching { cur.parent }.getOrNull()
         }
-        // Fallback: tap exact center of this node's bounding box
         return tap(rect.centerX().toFloat(), rect.centerY().toFloat(), 55L)
     }
 
@@ -404,7 +461,7 @@ class PortalAccessibilityService : AccessibilityService() {
             return true
         }
         tap(rect.centerX().toFloat(), rect.centerY().toFloat(), 50L)
-        delay(180L)
+        delay(160L)
         if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)) {
             return true
         }
@@ -429,24 +486,37 @@ class PortalAccessibilityService : AccessibilityService() {
                 return MacroResult(
                     ok = ok,
                     message = if (ok) "已精准点击「$query」@(${hit.second.centerX()},${hit.second.centerY()}) (${elapsed}ms)" else "点击「$query」失败",
-                    steps = listOf("match($query) -> click @(${hit.second.centerX()},${hit.second.centerY()})"),
+                    steps = listOf("match($query) -> click"),
                     elapsedMs = elapsed,
                 )
             }
-            delay(120L)
+            delay(100L)
         }
         val elapsed = System.currentTimeMillis() - started
-        return MacroResult(
-            ok = false,
-            message = "在 ${elapsed}ms 内未找到包含「$query」的可见控件",
-            steps = listOf("timeout waiting for $query"),
-            elapsedMs = elapsed,
-        )
+        return MacroResult(false, "在 ${elapsed}ms 内未找到「$query」", listOf("timeout:$query"), elapsed)
     }
 
-    /**
-     * Human-speed native WeChat message sender (~1.5s - 3.0s end-to-end, zero VLM guessing!).
-     */
+    suspend fun scrollFindAndTap(query: String, maxScrolls: Int = 4): MacroResult {
+        val started = System.currentTimeMillis()
+        val (w, h) = screenDims()
+        var prevHash = ""
+        for (attempt in 0..maxScrolls.coerceIn(1, 8)) {
+            val hit = findMatchingNode(query)
+            if (hit != null) {
+                val ok = clickNodeSurgically(hit.first, hit.second)
+                val elapsed = System.currentTimeMillis() - started
+                return MacroResult(ok, "滚动第 $attempt 次找到并点击「$query」(${elapsed}ms)", listOf("scroll=$attempt"), elapsed)
+            }
+            val snap = captureSnapshot()
+            if (snap.screenHash == prevHash && attempt > 0) break
+            prevHash = snap.screenHash
+            swipe(w * 0.5f, h * 0.72f, w * 0.5f, h * 0.28f, 300L)
+            awaitSettled(260L, 1_500L)
+        }
+        val elapsed = System.currentTimeMillis() - started
+        return MacroResult(false, "滚动 $maxScrolls 次到底仍未找到「$query」", listOf("not_found"), elapsed)
+    }
+
     suspend fun wechatSendMacro(
         contact: String,
         message: String,
@@ -458,100 +528,78 @@ class PortalAccessibilityService : AccessibilityService() {
         val (w, h) = screenDims()
         val wechatPkg = "com.tencent.mm"
 
-        // Step 1: Ensure WeChat is in foreground
         if (currentPackageName() != wechatPkg) {
+            OverlayController.updateStatus("拉起微信...")
             if (!launchWeChat()) {
-                return MacroResult(false, "拉起微信失败，请检查「后台弹出界面：始终允许」权限", trace, System.currentTimeMillis() - started)
+                return MacroResult(false, "拉起微信失败，请开启「后台弹出界面：始终允许」", trace, System.currentTimeMillis() - started)
             }
             trace.add("拉起微信")
             val launchDeadline = System.currentTimeMillis() + 3_500L
             while (currentPackageName() != wechatPkg && System.currentTimeMillis() < launchDeadline) {
-                delay(120L)
+                delay(100L)
             }
-            delay(280L)
+            awaitSettled(280L, 1_500L)
         }
 
-        // Step 2: Check if ALREADY inside chat with target contact
-        suspend fun isInsideTargetChat(): Boolean {
+        fun isInsideTargetChat(): Boolean {
             val headerHit = findMatchingNode(contact, minY = 0, maxY = 340, skipEditText = true, preferPackage = wechatPkg)
             if (headerHit == null) return false
-            val hasInput = findVisibleEditText(minY = (h * 0.45f).toInt(), preferPackage = wechatPkg) != null ||
+            return findVisibleEditText(minY = (h * 0.45f).toInt(), preferPackage = wechatPkg) != null ||
                 findMatchingNode("按住 说话", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg) != null ||
                 findMatchingNode("切换到键盘", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg) != null
-            return hasInput
         }
 
         if (!isInsideTargetChat()) {
-            // Step 3A: Fast-path — is target contact already visible in the chat list?
             var enteredChat = false
-            val directRow = findMatchingNode(
-                query = contact,
-                minY = 230,
-                maxY = h - 200,
-                skipEditText = true,
-                preferPackage = wechatPkg,
-            )
+            OverlayController.updateStatus("定位「$contact」...")
+            val directRow = findMatchingNode(contact, minY = 230, maxY = h - 200, skipEditText = true, preferPackage = wechatPkg)
             if (directRow != null) {
                 clickNodeSurgically(directRow.first, directRow.second)
-                trace.add("首页列表直点「$contact」@(${directRow.second.centerX()},${directRow.second.centerY()})")
-                val waitChat = System.currentTimeMillis() + 1_800L
-                while (System.currentTimeMillis() < waitChat) {
-                    if (isInsideTargetChat()) {
-                        enteredChat = true
-                        break
-                    }
-                    delay(120L)
-                }
+                trace.add("列表直点「$contact」")
+                awaitSettled(260L, 1_500L)
+                enteredChat = isInsideTargetChat()
             }
 
-            // Step 3B: Otherwise use WeChat Search (strictly excluding "+" / "更多" button!)
             if (!enteredChat) {
                 var searchBtn: Pair<AccessibilityNodeInfo, Rect>? = null
                 for (attempt in 0..2) {
-                    // Search icon sits left of "+" button (maxX = w - 125 avoids the far-right "+" button!)
                     searchBtn = findMatchingNode(
                         query = "搜索",
+                        exact = true,
                         exclude = "更多",
                         minY = 40,
                         maxY = 340,
-                        maxX = w - 125,
+                        maxX = w - 140,
                         skipEditText = true,
                         preferPackage = wechatPkg,
                     )
                     if (searchBtn != null) break
                     pressSystemKey("back")
-                    trace.add("返回上一页以定位搜索入口")
-                    delay(320L)
+                    trace.add("返回定位搜索栏")
+                    awaitSettled(260L, 1_200L)
                 }
 
                 if (searchBtn == null) {
-                    return MacroResult(
-                        false,
-                        "未能定位微信顶部「搜索」图标（可能处于登录页、锁定页或弹窗遮挡）",
-                        trace,
-                        System.currentTimeMillis() - started,
-                    )
+                    return MacroResult(false, "未找到微信顶部「搜索」按钮（已严格避开+号），请确认微信已登录并在消息页", trace, System.currentTimeMillis() - started)
                 }
 
                 clickNodeSurgically(searchBtn.first, searchBtn.second)
-                trace.add("点击微信搜索 @(${searchBtn.second.centerX()},${searchBtn.second.centerY()})")
+                trace.add("点击搜索 @(${searchBtn.second.centerX()},${searchBtn.second.centerY()})")
 
-                // Wait for search EditText
                 var searchEdit: Pair<AccessibilityNodeInfo, Rect>? = null
                 val editDeadline = System.currentTimeMillis() + 2_000L
                 while (System.currentTimeMillis() < editDeadline) {
                     searchEdit = findVisibleEditText(minY = 0, preferPackage = wechatPkg)
                     if (searchEdit != null) break
-                    delay(100L)
+                    delay(90L)
                 }
                 if (searchEdit == null) {
-                    return MacroResult(false, "打开微信搜索页后未检测到搜索输入框", trace, System.currentTimeMillis() - started)
+                    return MacroResult(false, "打开搜索页后未检测到搜索输入框", trace, System.currentTimeMillis() - started)
                 }
 
                 writeToEditNode(searchEdit.first, searchEdit.second, contact)
-                trace.add("搜索联系人「$contact」")
+                trace.add("搜索「$contact」")
 
-                // Wait for search result row
                 var resultRow: Pair<AccessibilityNodeInfo, Rect>? = null
                 val resDeadline = System.currentTimeMillis() + 2_400L
                 while (System.currentTimeMillis() < resDeadline) {
@@ -564,20 +612,20 @@ class PortalAccessibilityService : AccessibilityService() {
                         preferPackage = wechatPkg,
                     )
                     if (resultRow != null) break
-                    delay(140L)
+                    delay(120L)
                 }
                 if (resultRow == null) {
-                    return MacroResult(false, "微信搜索结果中未找到联系人「$contact」", trace, System.currentTimeMillis() - started)
+                    return MacroResult(false, "搜索结果中未找到「$contact」", trace, System.currentTimeMillis() - started)
                 }
                 clickNodeSurgically(resultRow.first, resultRow.second)
-                trace.add("点击搜索结果「$contact」@(${resultRow.second.centerX()},${resultRow.second.centerY()})")
-                delay(320L)
+                trace.add("进入「$contact」聊天页")
+                awaitSettled(260L, 1_400L)
             }
         } else {
-            trace.add("已在「$contact」聊天窗口")
+            trace.add("已在「$contact」窗口")
         }
 
-        // Step 4: Locate bottom EditText (switch from voice mode if needed!)
+        OverlayController.updateStatus("输入并发送消息...")
         var chatInput: Pair<AccessibilityNodeInfo, Rect>? = null
         val inputDeadline = System.currentTimeMillis() + 2_200L
         while (System.currentTimeMillis() < inputDeadline) {
@@ -587,60 +635,50 @@ class PortalAccessibilityService : AccessibilityService() {
                 ?: findMatchingNode("键盘", minY = (h * 0.6f).toInt(), maxX = 240, preferPackage = wechatPkg)
             if (kbSwitch != null) {
                 clickNodeSurgically(kbSwitch.first, kbSwitch.second)
-                trace.add("从语音模式切换到键盘输入")
-                delay(240L)
+                trace.add("语音切回键盘")
+                delay(200L)
             } else {
-                delay(120L)
+                delay(100L)
             }
         }
-
         if (chatInput == null) {
-            return MacroResult(false, "进入「$contact」后未找到底部聊天输入框", trace, System.currentTimeMillis() - started)
+            return MacroResult(false, "未找到微信底部聊天输入框", trace, System.currentTimeMillis() - started)
         }
 
-        val wrote = writeToEditNode(chatInput.first, chatInput.second, message)
-        if (!wrote) {
-            return MacroResult(false, "向微信聊天输入框写入文本失败", trace, System.currentTimeMillis() - started)
+        if (!writeToEditNode(chatInput.first, chatInput.second, message)) {
+            return MacroResult(false, "向聊天输入框写入消息失败", trace, System.currentTimeMillis() - started)
         }
-        trace.add("已填入消息 (${message.take(24)})")
+        trace.add("已填入文本")
 
         if (!autoSend) {
             val elapsed = System.currentTimeMillis() - started
-            return MacroResult(true, "已为「$contact」填好草稿（未自动发送，耗时 ${elapsed}ms）", trace, elapsed)
+            return MacroResult(true, "已为「$contact」填好草稿（耗时 ${elapsed}ms）", trace, elapsed)
         }
 
-        // Step 5: Poll & click "发送"
         var sendBtn: Pair<AccessibilityNodeInfo, Rect>? = null
         val sendDeadline = System.currentTimeMillis() + 1_600L
         while (System.currentTimeMillis() < sendDeadline) {
-            sendBtn = findMatchingNode(
-                query = "发送",
-                exact = true,
-                minY = (h * 0.35f).toInt(),
-                skipEditText = true,
-                preferPackage = wechatPkg,
-            )
+            sendBtn = findMatchingNode("发送", exact = true, minY = (h * 0.35f).toInt(), skipEditText = true, preferPackage = wechatPkg)
             if (sendBtn != null) break
-            delay(100L)
+            delay(90L)
         }
-        if (sendBtn == null) {
-            return MacroResult(false, "消息已填入，但未检测到微信「发送」按钮", trace, System.currentTimeMillis() - started)
+        val sent = if (sendBtn != null) {
+            clickNodeSurgically(sendBtn.first, sendBtn.second)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { chatInput.first.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }.getOrDefault(false)
+        } else {
+            false
         }
-
-        val clicked = clickNodeSurgically(sendBtn.first, sendBtn.second)
         val elapsed = System.currentTimeMillis() - started
-        trace.add("点击「发送」(${elapsed}ms)")
+        trace.add(if (sent) "已发送(${elapsed}ms)" else "未触发发送")
         return MacroResult(
-            ok = clicked,
-            message = if (clicked) "已向微信「$contact」发送：${message.take(40)}（耗时 ${elapsed}ms）" else "点击「发送」按钮失败",
+            ok = sent,
+            message = if (sent) "已向微信「$contact」发送：${message.take(40)}（耗时 ${elapsed}ms）" else "消息已填入但未触发发送按钮",
             steps = trace,
             elapsedMs = elapsed,
         )
     }
 
-    /**
-     * Executes a batch of UI steps natively at human speed in one single HTTP round-trip.
-     */
     suspend fun runBatchSteps(stepsJson: JSONArray): MacroResult {
         val started = System.currentTimeMillis()
         val trace = mutableListOf<String>()
@@ -654,10 +692,14 @@ class PortalAccessibilityService : AccessibilityService() {
                     trace.add("sleep(${ms}ms)")
                 }
                 "tap_text" -> {
-                    val text = st.optString("text")
-                    val exclude = st.optString("exclude", "")
-                    val timeout = st.optLong("timeoutMs", 2_500L)
-                    val r = findAndTapByText(text, exclude, timeout)
+                    val r = findAndTapByText(st.optString("text"), st.optString("exclude", ""), st.optLong("timeoutMs", 2_500L))
+                    trace.add(r.message)
+                    if (!r.ok && !st.optBoolean("optional", false)) {
+                        return MacroResult(false, "步骤 #${i + 1} 失败: ${r.message}", trace, System.currentTimeMillis() - started)
+                    }
+                }
+                "scroll_tap" -> {
+                    val r = scrollFindAndTap(st.optString("text"), st.optInt("maxScrolls", 4))
                     trace.add(r.message)
                     if (!r.ok && !st.optBoolean("optional", false)) {
                         return MacroResult(false, "步骤 #${i + 1} 失败: ${r.message}", trace, System.currentTimeMillis() - started)
@@ -666,43 +708,32 @@ class PortalAccessibilityService : AccessibilityService() {
                 "input" -> {
                     val text = st.optString("text")
                     val edit = findVisibleEditText()
-                    val ok = if (edit != null) {
-                        writeToEditNode(edit.first, edit.second, text)
-                    } else {
-                        inputText(text)
-                    }
-                    trace.add("input(${text.take(18)}): $ok")
-                    if (!ok) {
-                        return MacroResult(false, "步骤 #${i + 1} 输入文本失败", trace, System.currentTimeMillis() - started)
-                    }
+                    val ok = if (edit != null) writeToEditNode(edit.first, edit.second, text) else inputText(text)
+                    trace.add("input: $ok")
+                    if (!ok) return MacroResult(false, "步骤 #${i + 1} 输入失败", trace, System.currentTimeMillis() - started)
                 }
                 "tap" -> {
-                    val x = st.optDouble("x").toFloat()
-                    val y = st.optDouble("y").toFloat()
-                    val ok = tap(x, y, 55L)
-                    trace.add("tap($x,$y): $ok")
+                    val ok = tap(st.optDouble("x").toFloat(), st.optDouble("y").toFloat(), 55L)
+                    trace.add("tap: $ok")
                 }
                 "key" -> {
-                    val k = st.optString("key")
-                    pressSystemKey(k)
-                    trace.add("key($k)")
+                    pressSystemKey(st.optString("key"))
+                    trace.add("key(${st.optString("key")})")
                 }
             }
-            delay(150L)
+            awaitSettled(220L, 1_000L)
         }
         val elapsed = System.currentTimeMillis() - started
-        return MacroResult(true, "批量宏执行完成（${stepsJson.length()} 步，耗时 ${elapsed}ms）", trace, elapsed)
+        return MacroResult(true, "批量宏完成（${stepsJson.length()} 步，耗时 ${elapsed}ms）", trace, elapsed)
     }
 
-    // ==================== Core Gesture & Input Helpers ====================
-
-    suspend fun tap(x: Float, y: Float, durationMs: Long = 60L): Boolean {
+    suspend fun tap(x: Float, y: Float, durationMs: Long = 55L): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(20L, 2_000L))
         return dispatch(GestureDescription.Builder().addStroke(stroke).build())
     }
 
-    suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 320L): Boolean {
+    suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 300L): Boolean {
         val path = Path().apply {
             moveTo(x1, y1)
             lineTo(x2, y2)
@@ -733,7 +764,7 @@ class PortalAccessibilityService : AccessibilityService() {
     suspend fun inputText(text: String, targetX: Float? = null, targetY: Float? = null): Boolean {
         if (targetX != null && targetY != null) {
             tap(targetX, targetY, 55L)
-            delay(220L)
+            delay(200L)
         }
         val roots = collectCandidateRoots()
         try {
@@ -762,14 +793,10 @@ class PortalAccessibilityService : AccessibilityService() {
                 val args = Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
                 }
-                if (focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-                    return true
-                }
+                if (focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return true
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("codeplant", text))
-                if (focused.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
-                    return true
-                }
+                if (focused.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return true
             }
             return false
         } finally {
@@ -816,28 +843,75 @@ class PortalAccessibilityService : AccessibilityService() {
 
     suspend fun takeScreenshotBitmap(): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val deferred = CompletableDeferred<Bitmap?>()
-        takeScreenshot(
-            Display.DEFAULT_DISPLAY,
-            mainExecutor,
-            object : TakeScreenshotCallback {
-                override fun onSuccess(screenshot: ScreenshotResult) {
-                    val bmp = runCatching {
-                        val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
-                        val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                        hw?.recycle()
-                        soft
-                    }.getOrNull()
-                    runCatching { screenshot.hardwareBuffer.close() }
-                    deferred.complete(bmp)
-                }
+        OverlayController.setTemporarilyHidden(true)
+        delay(60L)
+        try {
+            val deferred = CompletableDeferred<Bitmap?>()
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        val bmp = runCatching {
+                            val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                            val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                            hw?.recycle()
+                            soft
+                        }.getOrNull()
+                        runCatching { screenshot.hardwareBuffer.close() }
+                        deferred.complete(bmp)
+                    }
 
-                override fun onFailure(errorCode: Int) {
-                    deferred.complete(null)
-                }
-            },
-        )
-        return withTimeoutOrNull(4_000L) { deferred.await() }
+                    override fun onFailure(errorCode: Int) {
+                        deferred.complete(null)
+                    }
+                },
+            )
+            return withTimeoutOrNull(4_000L) { deferred.await() }
+        } finally {
+            OverlayController.setTemporarilyHidden(false)
+        }
+    }
+
+    suspend fun captureAnnotatedScreenshotBase64(): String? {
+        val bmp = takeScreenshotBitmap() ?: return null
+        return try {
+            val copy = bmp.copy(Bitmap.Config.ARGB_8888, true)
+            val canvas = Canvas(copy)
+            val linePaint = Paint().apply {
+                color = Color.argb(72, 255, 110, 48)
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+            }
+            val labelPaint = Paint().apply {
+                color = Color.argb(215, 255, 130, 60)
+                textSize = 24f
+                isAntiAlias = true
+            }
+            for (step in 200 until copy.width step 200) {
+                canvas.drawLine(step.toFloat(), 0f, step.toFloat(), copy.height.toFloat(), linePaint)
+                canvas.drawText("x=$step", step + 4f, 44f, labelPaint)
+            }
+            for (step in 200 until copy.height step 200) {
+                canvas.drawLine(0f, step.toFloat(), copy.width.toFloat(), step.toFloat(), linePaint)
+                canvas.drawText("y=$step", 8f, step - 6f, labelPaint)
+            }
+            // Zai v0.2.7 optimal compression: maxSide = 840, JPEG Q = 62 (~45% faster transfer!)
+            val maxSide = 840
+            val scale = minOf(1f, maxSide.toFloat() / maxOf(copy.width, copy.height))
+            val small = if (scale < 1f) {
+                Bitmap.createScaledBitmap(copy, (copy.width * scale).toInt(), (copy.height * scale).toInt(), true)
+            } else {
+                copy
+            }
+            val out = ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.JPEG, 62, out)
+            if (small !== copy) small.recycle()
+            copy.recycle()
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            bmp.recycle()
+        }
     }
 
     companion object {

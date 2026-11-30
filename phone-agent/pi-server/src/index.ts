@@ -32,7 +32,7 @@ const CHONGBULUO_DIR = path.join(DATA_DIR, "chongbuluo");
 const WEB_INDEX_PATH = path.resolve(__dirname, "./web/public/index.html");
 
 const PORTAL_BASE_URL = process.env.PORTAL_BASE_URL || "http://127.0.0.1:18788";
-const PORTAL_TOKEN = process.env.PORTAL_TOKEN || "codeplant-dev-token";
+const PORTAL_TOKEN = process.env.PORTAL_TOKEN || "";
 const COMPACTION_THRESHOLD = Number(process.env.COMPACTION_THRESHOLD_PERCENT || 75);
 const COMPACTION_KEEP_RECENT = Number(process.env.COMPACTION_KEEP_RECENT_MESSAGES || 6);
 

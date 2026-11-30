@@ -4,20 +4,13 @@ import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import com.codeplant.portal.engine.NativeAgentRuntime
 import org.json.JSONObject
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
+/**
+ * Resolves sensitive action confirmations directly in-process inside NativePolicyEngine.
+ */
 class ConfirmActionReceiver : BroadcastReceiver() {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(2, TimeUnit.SECONDS)
-        .readTimeout(3, TimeUnit.SECONDS)
-        .build()
-
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_CONFIRM) return
         val confirmId = intent.getStringExtra("confirmId") ?: return
@@ -29,30 +22,14 @@ class ConfirmActionReceiver : BroadcastReceiver() {
             nm.cancel(notifId)
         }
 
-        val pending = goAsync()
-        executor.execute {
-            try {
-                val body = JSONObject().apply {
-                    put("confirmId", confirmId)
-                    put("allow", allow)
-                }.toString()
-                val req = Request.Builder()
-                    .url(piConfirmWebhookUrl)
-                    .post(body.toRequestBody("application/json".toMediaType()))
-                    .build()
-                runCatching { client.newCall(req).execute().close() }
-            } finally {
-                pending.finish()
-            }
+        runCatching {
+            val rt = NativeAgentRuntime.get(context.applicationContext)
+            rt.policy.resolve(confirmId, allow)
+            rt.emitEvent("status_changed", JSONObject().put("confirmId", confirmId).put("allow", allow))
         }
     }
 
     companion object {
         const val ACTION_CONFIRM = "com.codeplant.portal.ACTION_CONFIRM"
-
-        @Volatile
-        var piConfirmWebhookUrl: String = "http://127.0.0.1:8787/webhook/confirm"
-
-        private val executor = Executors.newSingleThreadExecutor()
     }
 }

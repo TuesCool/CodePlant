@@ -21,10 +21,10 @@ export interface NetworkBridgeConfig {
 }
 
 const DEFAULT_BRIDGE_CONFIG: NetworkBridgeConfig = {
-  listenHost: (process.env.SERVER_HOST === "0.0.0.0" ? "0.0.0.0" : "127.0.0.1"),
+  listenHost: "127.0.0.1",
   listenPort: Number(process.env.SERVER_PORT || 8787),
   publicBaseUrl: "",
-  corsOrigins: ["*"],
+  corsOrigins: [],
   bridgeBearerToken: process.env.BRIDGE_BEARER_TOKEN || "",
   outboundWebhookUrl: "",
   sharedPorts: [

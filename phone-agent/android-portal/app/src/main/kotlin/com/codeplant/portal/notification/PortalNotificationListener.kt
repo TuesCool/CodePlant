@@ -3,14 +3,9 @@ package com.codeplant.portal.notification
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import com.codeplant.portal.engine.NativeAgentRuntime
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 data class CapturedNotification(
     val packageName: String,
@@ -26,13 +21,11 @@ data class CapturedNotification(
     }
 }
 
+/**
+ * In-process Notification Listener (zero external webhook server required).
+ * Captures WeChat messages directly into CodePlantDb for standalone review & policy checks.
+ */
 class PortalNotificationListener : NotificationListenerService() {
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(2, TimeUnit.SECONDS)
-        .readTimeout(3, TimeUnit.SECONDS)
-        .build()
-    private val executor = Executors.newSingleThreadExecutor()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -67,14 +60,16 @@ class PortalNotificationListener : NotificationListenerService() {
             recentBuffer.removeAt(recentBuffer.size - 1)
         }
 
-        // Push to local Termux pi-server webhook
-        executor.execute {
+        if (item.packageName == "com.tencent.mm") {
             runCatching {
-                val req = Request.Builder()
-                    .url(piWebhookUrl)
-                    .post(item.toJson().toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-                client.newCall(req).execute().close()
+                val rt = NativeAgentRuntime.get(applicationContext)
+                val whitelisted = rt.policy.isWeChatWhitelisted(item.title)
+                rt.db.recordWeChatEvent(
+                    item.title,
+                    item.text,
+                    if (whitelisted) "命中回复白名单" else "仅监听记录",
+                )
+                rt.emitEvent("status_changed", JSONObject().put("source", "wechat_notify"))
             }
         }
     }
@@ -87,9 +82,6 @@ class PortalNotificationListener : NotificationListenerService() {
         @Volatile
         var isConnected: Boolean = false
             private set
-
-        @Volatile
-        var piWebhookUrl: String = "http://127.0.0.1:8787/webhook/notification"
 
         private val recentBuffer = CopyOnWriteArrayList<CapturedNotification>()
 

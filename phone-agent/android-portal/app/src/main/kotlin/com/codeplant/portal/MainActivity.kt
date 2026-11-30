@@ -1,80 +1,337 @@
 package com.codeplant.portal
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.codeplant.portal.accessibility.PortalAccessibilityService
-import com.codeplant.portal.notification.PortalNotificationListener
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewAssetLoader
+import com.codeplant.portal.engine.NativeAgentRuntime
+import com.codeplant.portal.notification.NativeNotifier
 import com.codeplant.portal.service.PortalForegroundService
 import com.codeplant.portal.shell.ShizukuBridge
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 
+/**
+ * CodePlant Standalone Desktop APK Host.
+ * - Loads embedded precision dark UI via official Android WebViewAssetLoader (zero file://, zero external server!).
+ * - Uses native Android WindowInsets (adjustResize) so keyboard lifts bottom dock smoothly with zero hacks.
+ * - Exposes a strictly typed, fixed-action NativeBridge (zero arbitrary command execution).
+ * - Opens external URLs (Chongbuluo links, docs) directly in system browser.
+ */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var statusView: TextView
+    private lateinit var webView: WebView
+    private lateinit var runtime: NativeAgentRuntime
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.parseColor("#0B0C0F")
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.parseColor("#0B0C0F")
+
         ShizukuBridge.init(this)
         PortalForegroundService.start(this)
+        runtime = NativeAgentRuntime.get(this)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(42, 36, 42, 36)
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#0B0C0F"))
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.setSupportZoom(false)
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest,
+                ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val url = request.url.toString()
+                    if (url.startsWith("https://appassets.androidplatform.net/")) return false
+                    // Open external clickable links (Chongbuluo / Notion / Feishu) in system browser!
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                    }
+                    return true
+                }
+            }
+            addJavascriptInterface(NativeJsBridge(), "CodePlantNative")
         }
 
-        val title = TextView(this).apply {
-            text = "CodePlant Portal (MI14 执行壳 · M0)"
-            textSize = 20f
-        }
-        statusView = TextView(this).apply {
-            textSize = 14f
-            setPadding(0, 20, 0, 28)
+        // Apply system bar + IME insets cleanly so bottom command bar tracks MI14 keyboard pixel-perfectly!
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
 
-        root.addView(title)
-        root.addView(statusView)
-        root.addView(actionButton("1. 请求通知权限 (督促提醒必须)") { requestPostNotifications() })
-        root.addView(actionButton("2. 打开应用详情页 (解锁「允许受限设置」)") { openAppDetails() })
-        root.addView(actionButton("3. 开启无障碍服务 (MI14 主控制通道)") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
-        root.addView(actionButton("4. 开启通知使用权 (监听微信消息)") {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        })
-        root.addView(actionButton("5. 授权 Shizuku (静默截屏增强)") {
-            ShizukuBridge.requestPermission()
-            refreshStatus()
-        })
-        root.addView(actionButton("6. 申请忽略电池优化 (HyperOS 防杀后台)") { requestIgnoreBattery() })
-        root.addView(actionButton("刷新状态") { refreshStatus() })
+        setContentView(webView)
 
-        val scroll = ScrollView(this).apply { addView(root) }
-        setContentView(scroll)
-        refreshStatus()
+        runtime.setEventSink { event, data ->
+            pushEventToWeb(event, data)
+        }
+
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    webView.evaluateJavascript("window.__onAndroidBack && window.__onAndroidBack()") { res ->
+                        if (res != "true") {
+                            moveTaskToBack(true)
+                        }
+                    }
+                }
+            },
+        )
+
+        webView.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
     }
 
     override fun onResume() {
         super.onResume()
         ShizukuBridge.refresh()
-        refreshStatus()
+        pushEventToWeb("status_changed", JSONObject().put("resumed", true))
     }
 
-    private fun actionButton(label: String, onClick: () -> Unit): Button {
-        return Button(this).apply {
-            text = label
-            setOnClickListener { onClick() }
+    override fun onDestroy() {
+        runtime.setEventSink(null)
+        uiScope.cancel()
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    private fun pushEventToWeb(event: String, data: JSONObject) {
+        val js = "window.__onNativeEvent && window.__onNativeEvent(${JSONObject.quote(event)}, ${data});"
+        runOnUiThread {
+            runCatching { webView.evaluateJavascript(js, null) }
+        }
+    }
+
+    private fun resolveRpc(callId: String, ok: Boolean, payload: Any) {
+        val wrapped = JSONObject()
+            .put("callId", callId)
+            .put("ok", ok)
+            .put("data", payload)
+        val js = "window.__onNativeResult && window.__onNativeResult(${wrapped});"
+        runOnUiThread {
+            runCatching { webView.evaluateJavascript(js, null) }
+        }
+    }
+
+    private inner class NativeJsBridge {
+        @JavascriptInterface
+        fun invoke(callId: String, action: String, payloadJson: String) {
+            uiScope.launch {
+                try {
+                    val p = if (payloadJson.isBlank()) JSONObject() else JSONObject(payloadJson)
+                    val res: Any = handleAction(action, p)
+                    resolveRpc(callId, true, res)
+                } catch (e: Exception) {
+                    resolveRpc(callId, false, JSONObject().put("error", e.message ?: e.javaClass.simpleName))
+                }
+            }
+        }
+    }
+
+    private suspend fun handleAction(action: String, p: JSONObject): Any {
+        return when (action) {
+            "status" -> runtime.getFullStatusJson()
+            "chat.send" -> {
+                runtime.startUserInstruction(p.optString("message"))
+                JSONObject().put("ok", true)
+            }
+            "chat.abort" -> {
+                runtime.abortCurrentTask("界面急停")
+                JSONObject().put("ok", true)
+            }
+            "chat.reset" -> {
+                runtime.resetConversation()
+                JSONObject().put("ok", true)
+            }
+            "confirm.resolve" -> {
+                val ok = runtime.policy.resolve(p.optString("id"), p.optBoolean("allow"))
+                JSONObject().put("ok", ok)
+            }
+            "task.add" -> runtime.db.addTask(
+                title = p.optString("title"),
+                priority = p.optString("priority", "P1"),
+                estimateMin = p.optInt("estimateMin", 30),
+                dueAt = p.optString("dueAt"),
+                notes = p.optString("notes"),
+            )
+            "task.update" -> runtime.db.updateTask(
+                id = p.optLong("id"),
+                status = if (p.has("status")) p.optString("status") else null,
+                blocker = if (p.has("blocker")) p.optString("blocker") else null,
+                dueAt = if (p.has("dueAt")) p.optString("dueAt") else null,
+            ) ?: JSONObject().put("ok", false)
+            "task.delete" -> JSONObject().put("ok", runtime.db.deleteTask(p.optLong("id")))
+            "task.blockerAdvice" -> JSONObject().put("advice", runtime.solveBlocker(p.optString("problem"), p.optLong("id")))
+            "plan.generate" -> {
+                val plan = runtime.db.generateDailyPlan(p.optInt("startHour", 9), p.optBoolean("fromNow", true))
+                NativeNotifier.showReminder(
+                    this,
+                    2099,
+                    "📅 今日行动计划已排定",
+                    "共安排 ${plan.optJSONArray("slots")?.length() ?: 0} 个含 30% 余量的时间块。",
+                )
+                plan
+            }
+            "plan.toggle" -> {
+                runtime.db.togglePlanSlot(p.optString("slotId"), p.optBoolean("done"))
+                JSONObject().put("ok", true)
+            }
+            "review.weekly" -> JSONObject().put("markdown", runtime.db.buildWeeklyReviewMarkdown())
+            "notify.test" -> {
+                NativeNotifier.showReminder(this, 2088, "🔔 CodePlant 独立提醒测试", "零服务器本地原生通知通道已连通！")
+                JSONObject().put("ok", true)
+            }
+
+            // Items (Capture / Idea / Quote / Script / KB) & Ebbinghaus Practice
+            "item.save" -> runtime.db.saveItem(
+                id = p.optLong("id", 0),
+                kind = p.optString("kind", "kb"),
+                category = p.optString("category", "inbox"),
+                title = p.optString("title"),
+                content = p.optString("content"),
+                fieldsJson = p.optString("fieldsJson", "{}"),
+                url = p.optString("url"),
+                tags = p.optString("tags"),
+                source = p.optString("source", "local"),
+            )
+            "item.list" -> JSONObject().put("items", runtime.db.listItems(p.optString("kind", "all"), p.optString("query", "")))
+            "item.delete" -> JSONObject().put("ok", runtime.db.deleteItem(p.optLong("id")))
+            "item.captureUrl" -> runtime.syncHub.captureUrl(p.optString("url"), p.optString("tags"))
+            "practice.evaluate" -> runtime.evaluatePractice(p.optLong("id"), p.optString("answer"))
+
+            // Search & Platform Sync
+            "chongbuluo.search" -> runtime.syncHub.searchChongbuluo(p.optString("query"))
+            "metaso.search" -> runtime.syncHub.searchMetaso(p.optString("query"), p.optString("scope", "webpage"))
+            "connector.save" -> {
+                runtime.cfg.saveConnector(p.optString("platform"), p.optJSONObject("patch") ?: JSONObject())
+                JSONObject().put("ok", true)
+            }
+            "connector.test" -> runtime.syncHub.testOrSyncConnector(p.optString("platform"), false)
+            "connector.sync" -> runtime.syncHub.testOrSyncConnector(p.optString("platform"), true)
+            "connector.pushFeishu" -> runtime.syncHub.pushToFeishu(
+                p.optString("title"),
+                p.optString("markdown"),
+                p.optJSONArray("links"),
+                p.optLong("entityId", 0),
+            )
+
+            // Models, Cache & Safety Config
+            "model.save" -> {
+                runtime.cfg.saveEndpoint(
+                    role = p.optString("role", "primary"),
+                    name = p.optString("name").ifBlank { null },
+                    baseUrl = p.optString("baseUrl").ifBlank { null },
+                    apiKey = if (p.has("apiKey")) p.optString("apiKey") else null,
+                    model = p.optString("model").ifBlank { null },
+                    supportsImages = if (p.has("supportsImages")) p.optBoolean("supportsImages") else null,
+                )
+                JSONObject().put("ok", true)
+            }
+            "model.test" -> runtime.llm.testEndpoint(p.optString("role", "primary"))
+            "config.save" -> {
+                if (p.has("confirmMode")) runtime.cfg.confirmMode = p.optString("confirmMode")
+                if (p.has("cacheTier")) runtime.cfg.cacheTier = p.optString("cacheTier")
+                if (p.has("cacheMinPrefixTokens")) runtime.cfg.cacheMinPrefixTokens = p.optInt("cacheMinPrefixTokens")
+                if (p.has("wechatWhitelist")) runtime.cfg.wechatWhitelist = p.optString("wechatWhitelist")
+                if (p.has("preferencesMd")) runtime.cfg.preferencesMd = p.optString("preferencesMd")
+                JSONObject().put("ok", true)
+            }
+            "apps.list" -> JSONObject().put("apps", runtime.listInstalledApps())
+            "logs.clear" -> {
+                runtime.db.clearRunLogs()
+                JSONObject().put("ok", true)
+            }
+            "clipboard.copy" -> {
+                runOnUiThread {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("codeplant", p.optString("text")))
+                }
+                JSONObject().put("ok", true)
+            }
+
+            // Native Android Permission Intents
+            "perm.notifications" -> {
+                runOnUiThread {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2001)
+                    } else {
+                        openAppDetails()
+                    }
+                }
+                JSONObject().put("ok", true)
+            }
+            "perm.appDetails" -> {
+                runOnUiThread { openAppDetails() }
+                JSONObject().put("ok", true)
+            }
+            "perm.accessibility" -> {
+                runOnUiThread { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                JSONObject().put("ok", true)
+            }
+            "perm.notificationListener" -> {
+                runOnUiThread { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                JSONObject().put("ok", true)
+            }
+            "perm.battery" -> {
+                runOnUiThread {
+                    val pm = getSystemService(POWER_SERVICE) as PowerManager
+                    if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                        startActivity(
+                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = Uri.parse("package:$packageName")
+                            },
+                        )
+                    } else {
+                        openAppDetails()
+                    }
+                }
+                JSONObject().put("ok", true)
+            }
+            else -> throw IllegalArgumentException("未知原生指令：$action")
         }
     }
 
@@ -84,41 +341,5 @@ class MainActivity : AppCompatActivity() {
                 data = Uri.parse("package:$packageName")
             },
         )
-    }
-
-    private fun requestPostNotifications() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2001)
-            }
-        }
-    }
-
-    private fun requestIgnoreBattery() {
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
-                },
-            )
-        }
-    }
-
-    private fun refreshStatus() {
-        val shizuku = ShizukuBridge.state.value
-        val a11yOk = PortalAccessibilityService.isConnected()
-        val notifOk = PortalNotificationListener.isConnected
-        val fgsOk = PortalForegroundService.isRunning
-        statusView.text = buildString {
-            appendLine("• 本地 HTTP 端口: 127.0.0.1:${PortalForegroundService.PORTAL_PORT} (${if (fgsOk) "运行中" else "未启动"})")
-            appendLine("• Bearer Token: ${PortalForegroundService.PORTAL_TOKEN}")
-            appendLine("• 无障碍控制通道 (主控): ${if (a11yOk) "✅ 已连接" else "❌ 未开启"}")
-            appendLine("• 通知栏监听 (微信事件): ${if (notifOk) "✅ 已连接" else "❌ 未开启"}")
-            appendLine("• Shizuku (静默截屏增强): ${if (shizuku.isReady) "✅ 就绪 (UID ${shizuku.uid})" else if (shizuku.binderAlive) "⚠️ 未授权/未绑定" else "⏳ 未启动 (纯无障碍仍可用)"}")
-            appendLine("• Termux Web 控制台: http://127.0.0.1:8787")
-        }
     }
 }
