@@ -12,13 +12,17 @@ data class ModelEndpoint(
     val apiKey: String,
     val model: String,
     val supportsImages: Boolean,
+    val providerId: String = inferProviderId(baseUrl),
+    val verifiedOk: Boolean = false,
 ) {
     fun toMaskedJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
+        put("providerId", providerId)
         put("baseUrl", baseUrl)
         put("apiKeyMasked", maskKey(apiKey))
         put("configured", apiKey.isNotBlank())
+        put("verifiedOk", verifiedOk && apiKey.isNotBlank())
         put("model", model)
         put("supportsImages", supportsImages)
     }
@@ -29,13 +33,29 @@ data class ModelEndpoint(
             if (k.length <= 8) return "***"
             return "${k.take(4)}...${k.takeLast(4)}"
         }
+
+        fun inferProviderId(baseUrl: String): String {
+            val u = baseUrl.trim().lowercase()
+            return when {
+                u.contains("bigmodel.cn") -> "bigmodel-free"
+                u.contains("deepseek.com") -> "deepseek-official"
+                u.contains("modelscope.cn") -> "modelscope-free"
+                u.contains("dashscope.aliyuncs") -> "dashscope"
+                u.contains("googleapis.com") -> "google-gemini"
+                u.contains("anthropic.com") -> "anthropic"
+                u.contains("openai.com") -> "openai"
+                else -> "custom"
+            }
+        }
     }
 }
 
 /**
- * Sandboxed app-private configuration store.
- * - Eliminates hardcoded `codeplant-dev-token` from public repo!
- * - Legacy debug HTTP port (18788) is OFF by default per APK_PLAN.md security recommendations.
+ * Sandboxed app-private configuration store with Persistent Multi-Provider Key Vault.
+ * - Remembers the user's last actively chosen primary/backup model permanently across restarts & upgrades.
+ * - Never wipes previously saved API Keys when switching providers or upgrading the APK.
+ * - Tracks per-role verifiedOk status so NativeLlmClient strictly follows:
+ *   Active Primary -> Other Verified Primary Models -> Verified Auxiliary (Backup) Models.
  */
 class SecureConfigStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("codeplant_secure_cfg", Context.MODE_PRIVATE)
@@ -77,45 +97,214 @@ class SecureConfigStore(context: Context) {
         get() = prefs.getString("wx_whitelist", "文件传输助手") ?: "文件传输助手"
         set(v) = prefs.edit().putString("wx_whitelist", v).apply()
 
-    // Primary / Backup / Vision endpoints
+    var desktopTidyPlan: String
+        get() = prefs.getString("desktop_tidy_plan", "按高频效率 / 沟通社交 / 影音娱乐 / 工具财务四象限分类，首屏仅留 8 个高频入口 + 文件夹") ?: ""
+        set(v) = prefs.edit().putString("desktop_tidy_plan", v).apply()
+
+    // ==================== Persistent Multi-Provider Key Vault ====================
+
+    private fun readProviderVault(): JSONObject {
+        val raw = prefs.getString("provider_key_vault_v2", null)
+        return if (!raw.isNullOrBlank()) runCatching { JSONObject(raw) }.getOrElse { JSONObject() } else JSONObject()
+    }
+
+    private fun writeProviderVault(obj: JSONObject) {
+        prefs.edit().putString("provider_key_vault_v2", obj.toString()).apply()
+    }
+
+    private fun readRolePool(): JSONArray {
+        val raw = prefs.getString("verified_model_pool_v2", null)
+        return if (!raw.isNullOrBlank()) runCatching { JSONArray(raw) }.getOrElse { JSONArray() } else JSONArray()
+    }
+
+    private fun writeRolePool(arr: JSONArray) {
+        prefs.edit().putString("verified_model_pool_v2", arr.toString()).apply()
+    }
+
+    fun getSavedKeyForProvider(providerId: String): String {
+        val vault = readProviderVault()
+        return vault.optString(providerId, "")
+    }
+
+    fun getProviderAuthMapJson(): JSONObject {
+        val vault = readProviderVault()
+        val out = JSONObject()
+        val keys = vault.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = vault.optString(k)
+            if (v.isNotBlank()) out.put(k, true)
+        }
+        // Also ensure currently saved primary/backup providers reflect as authed
+        listOf("primary", "backup").forEach { role ->
+            val ep = getEndpoint(role)
+            if (ep.apiKey.isNotBlank()) out.put(ep.providerId, true)
+        }
+        return out
+    }
+
     fun getEndpoint(role: String): ModelEndpoint {
         val defaultBase = when (role) {
-            "vision" -> "https://open.bigmodel.cn/api/paas/v4"
             "backup" -> "https://api-inference.modelscope.cn/v1"
-            else -> "https://api.deepseek.com/v1"
+            "vision" -> "https://open.bigmodel.cn/api/paas/v4"
+            else -> "https://open.bigmodel.cn/api/paas/v4"
         }
         val defaultModel = when (role) {
-            "vision" -> "glm-4.6v-flash"
             "backup" -> "Qwen/Qwen3-30B-A3B-Instruct"
-            else -> "deepseek-chat"
+            "vision" -> "glm-4.6v-flash"
+            else -> "glm-4.5"
         }
         val defaultName = when (role) {
-            "vision" -> "智谱免费视觉 (GLM-4.6V-Flash)"
-            "backup" -> "魔搭备用模型 (Qwen3)"
-            else -> "DeepSeek 主脑"
+            "backup" -> "辅模型"
+            "vision" -> "原理明"
+            else -> "主模型"
         }
         val baseUrl = prefs.getString("ep_${role}_url", defaultBase) ?: defaultBase
-        val apiKey = prefs.getString("ep_${role}_key", "") ?: ""
+        val providerId = prefs.getString("ep_${role}_provider", null) ?: ModelEndpoint.inferProviderId(baseUrl)
         val model = prefs.getString("ep_${role}_model", defaultModel) ?: defaultModel
+        val directKey = prefs.getString("ep_${role}_key", "") ?: ""
+        val vaultKey = getSavedKeyForProvider(providerId)
+        val apiKey = directKey.ifBlank { vaultKey }
         val name = prefs.getString("ep_${role}_name", defaultName) ?: defaultName
         val images = prefs.getBoolean("ep_${role}_images", inferImages(model))
-        return ModelEndpoint(role, name, baseUrl, apiKey, model, images)
+        val verified = isModelVerified(role, providerId, model) && apiKey.isNotBlank()
+        return ModelEndpoint(role, name, baseUrl, apiKey, model, images, providerId, verified)
+    }
+
+    /**
+     * Immediately persists user's active model selection when picked from dropdown so it NEVER snaps back!
+     * Auto-restores any previously saved API key for that provider from the persistent vault.
+     */
+    fun switchRoleModel(role: String, providerId: String, baseUrl: String, model: String, supportsImages: Boolean? = null): ModelEndpoint {
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanProvider = providerId.ifBlank { ModelEndpoint.inferProviderId(cleanUrl) }
+        val restoredKey = getSavedKeyForProvider(cleanProvider)
+        val e = prefs.edit()
+        e.putString("ep_${role}_provider", cleanProvider)
+        e.putString("ep_${role}_url", cleanUrl)
+        e.putString("ep_${role}_model", model.trim())
+        e.putString("ep_${role}_key", restoredKey)
+        e.putBoolean("ep_${role}_images", supportsImages ?: inferImages(model))
+        e.apply()
+        return getEndpoint(role)
     }
 
     fun saveEndpoint(role: String, name: String?, baseUrl: String?, apiKey: String?, model: String?, supportsImages: Boolean?) {
+        val cur = getEndpoint(role)
+        val cleanUrl = baseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: cur.baseUrl
+        val providerId = ModelEndpoint.inferProviderId(cleanUrl)
+        val cleanModel = model?.trim()?.takeIf { it.isNotBlank() } ?: cur.model
+        val effectiveKey = when {
+            apiKey == null -> cur.apiKey
+            apiKey.contains("...") || apiKey.contains("***") -> cur.apiKey.ifBlank { getSavedKeyForProvider(providerId) }
+            else -> apiKey.trim()
+        }
+
         val e = prefs.edit()
         if (!name.isNullOrBlank()) e.putString("ep_${role}_name", name.trim())
-        if (!baseUrl.isNullOrBlank()) e.putString("ep_${role}_url", baseUrl.trim().trimEnd('/'))
-        if (apiKey != null && !apiKey.contains("...") && !apiKey.contains("***")) {
-            e.putString("ep_${role}_key", apiKey.trim())
-        }
-        if (!model.isNullOrBlank()) {
-            e.putString("ep_${role}_model", model.trim())
-            e.putBoolean("ep_${role}_images", supportsImages ?: inferImages(model))
-        } else if (supportsImages != null) {
-            e.putBoolean("ep_${role}_images", supportsImages)
-        }
+        e.putString("ep_${role}_provider", providerId)
+        e.putString("ep_${role}_url", cleanUrl)
+        e.putString("ep_${role}_model", cleanModel)
+        e.putString("ep_${role}_key", effectiveKey)
+        e.putBoolean("ep_${role}_images", supportsImages ?: inferImages(cleanModel))
         e.apply()
+
+        if (effectiveKey.isNotBlank()) {
+            val vault = readProviderVault()
+            vault.put(providerId, effectiveKey)
+            writeProviderVault(vault)
+            upsertPoolEntry(role, providerId, cleanUrl, cleanModel, effectiveKey, verifiedOk = isModelVerified(role, providerId, cleanModel))
+        }
+    }
+
+    fun markModelVerified(role: String, ep: ModelEndpoint, verifiedOk: Boolean) {
+        if (ep.apiKey.isBlank()) return
+        upsertPoolEntry(role, ep.providerId, ep.baseUrl, ep.model, ep.apiKey, verifiedOk = verifiedOk)
+    }
+
+    private fun isModelVerified(role: String, providerId: String, model: String): Boolean {
+        val arr = readRolePool()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("role") == role && o.optString("providerId") == providerId && o.optString("model") == model) {
+                return o.optBoolean("verifiedOk", false)
+            }
+        }
+        return false
+    }
+
+    private fun upsertPoolEntry(
+        role: String,
+        providerId: String,
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        verifiedOk: Boolean,
+    ) {
+        val arr = readRolePool()
+        val next = JSONArray()
+        var replaced = false
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("role") == role && o.optString("providerId") == providerId && o.optString("model") == model) {
+                o.put("baseUrl", baseUrl)
+                o.put("verifiedOk", verifiedOk)
+                o.put("updatedAt", System.currentTimeMillis())
+                next.put(o)
+                replaced = true
+            } else {
+                next.put(o)
+            }
+        }
+        if (!replaced) {
+            next.put(
+                JSONObject()
+                    .put("role", role)
+                    .put("providerId", providerId)
+                    .put("baseUrl", baseUrl)
+                    .put("model", model)
+                    .put("verifiedOk", verifiedOk)
+                    .put("updatedAt", System.currentTimeMillis()),
+            )
+        }
+        writeRolePool(next)
+        if (apiKey.isNotBlank()) {
+            val vault = readProviderVault()
+            vault.put(providerId, apiKey)
+            writeProviderVault(vault)
+        }
+    }
+
+    /**
+     * Returns verified failover candidates for a role ("primary" or "backup"), excluding any already-tried model key.
+     */
+    fun listVerifiedPoolEndpoints(role: String): List<ModelEndpoint> {
+        val vault = readProviderVault()
+        val arr = readRolePool()
+        val out = mutableListOf<ModelEndpoint>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("role") != role) continue
+            if (!o.optBoolean("verifiedOk", false)) continue
+            val pid = o.optString("providerId")
+            val key = vault.optString(pid, "")
+            val url = o.optString("baseUrl")
+            val mod = o.optString("model")
+            if (key.isBlank() || url.isBlank() || mod.isBlank()) continue
+            out.add(
+                ModelEndpoint(
+                    id = role,
+                    name = if (role == "primary") "主模型" else "辅模型",
+                    baseUrl = url,
+                    apiKey = key,
+                    model = mod,
+                    supportsImages = inferImages(mod),
+                    providerId = pid,
+                    verifiedOk = true,
+                ),
+            )
+        }
+        return out
     }
 
     // Connectors & Metaso
@@ -166,51 +355,13 @@ class SecureConfigStore(context: Context) {
         }
     }
 
-    fun getPresetsJson(): JSONArray = JSONArray().apply {
-        put(
-            JSONObject()
-                .put("id", "deepseek")
-                .put("name", "DeepSeek 官方（强缓存）")
-                .put("baseUrl", "https://api.deepseek.com/v1")
-                .put("model", "deepseek-chat")
-                .put("visionModel", "deepseek-flash")
-                .put("tag", "极低价+缓存"),
-        )
-        put(
-            JSONObject()
-                .put("id", "bigmodel-free")
-                .put("name", "智谱 GLM 免费（含看图）")
-                .put("baseUrl", "https://open.bigmodel.cn/api/paas/v4")
-                .put("model", "glm-4.7-flash")
-                .put("visionModel", "glm-4.6v-flash")
-                .put("tag", "长期免费"),
-        )
-        put(
-            JSONObject()
-                .put("id", "modelscope-free")
-                .put("name", "魔搭 ModelScope（Qwen3/VL）")
-                .put("baseUrl", "https://api-inference.modelscope.cn/v1")
-                .put("model", "Qwen/Qwen3-30B-A3B-Instruct")
-                .put("visionModel", "Qwen/Qwen2.5-VL-72B-Instruct")
-                .put("tag", "每日免费"),
-        )
-        put(
-            JSONObject()
-                .put("id", "dashscope")
-                .put("name", "阿里云百炼 Qwen")
-                .put("baseUrl", "https://dashscope.aliyuncs.com/compatible-mode/v1")
-                .put("model", "qwen-plus")
-                .put("visionModel", "qwen-vl-max")
-                .put("tag", "稳定高速"),
-        )
-    }
-
     companion object {
         fun inferImages(modelId: String): Boolean {
             val l = modelId.lowercase()
             return l.contains("vl") || l.contains("4.6v") || l.contains("4v") ||
-                l.contains("vision") || l.contains("gpt-4o") || l.contains("gpt-4.1") ||
-                l.contains("claude") || l.contains("gemini") || l.contains("deepseek-flash")
+                l.contains("vision") || l.contains("gpt-4o") || l.contains("gpt-5") ||
+                l.contains("gpt-6") || l.contains("claude") || l.contains("gemini") ||
+                l.contains("gemma-4")
         }
     }
 }

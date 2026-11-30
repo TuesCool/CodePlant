@@ -30,11 +30,13 @@ data class LlmCallResult(
 )
 
 /**
- * Pure Kotlin direct-to-LLM HTTP client with:
- * - Safe max_tokens=4096 across DeepSeek / GLM / Qwen / ModelScope
- * - Automatic failover from primary -> backup model on 402/429/5xx/network failure
- * - Immediate OkHttp Call.cancel() when user taps Floating Stop Pill (<100ms abort!)
- * - Real Prompt Cache telemetry capture (prompt_cache_hit_tokens / cached_tokens)
+ * Pure Kotlin direct-to-LLM HTTP client enforcing user's exact routing policy:
+ * 1. Always try the user's actively selected Primary Model ("主模型") first.
+ * 2. If the active Primary Model hits API/token exhaustion (402/429/quota/balance/rate-limit) or error:
+ *    - First fail over across any OTHER verified ("已填Key且测试连通OK") Primary Models in the persistent vault.
+ *    - Only after all available Primary Models are exhausted, fail over to verified Auxiliary Models ("辅模型").
+ * 3. Instant OkHttp Call.cancel() on Floating Stop Pill tap (<100ms abort).
+ * 4. Prompt Cache hit telemetry capture (prompt_cache_hit_tokens / cached_tokens).
  */
 class NativeLlmClient(private val cfg: SecureConfigStore) {
 
@@ -64,8 +66,41 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
         return when {
             clean.endsWith("/chat/completions") -> clean
             clean.endsWith("/v1") || clean.endsWith("/v4") -> "$clean/chat/completions"
+            clean.contains("/openai") -> "$clean/chat/completions"
             else -> "$clean/v1/chat/completions"
         }
+    }
+
+    /**
+     * Ordered candidate list following user's exact routing rule:
+     * [Active Primary] -> [Other Verified Primary Models] -> [Active Verified Backup] -> [Other Verified Backup Models]
+     */
+    private fun buildRoutingQueue(): List<ModelEndpoint> {
+        val queue = mutableListOf<ModelEndpoint>()
+        val seen = HashSet<String>()
+        fun addIfValid(ep: ModelEndpoint) {
+            if (ep.apiKey.isBlank() || ep.baseUrl.isBlank() || ep.model.isBlank()) return
+            val sig = "${ep.id}|${ep.providerId}|${ep.model}"
+            if (seen.add(sig)) queue.add(ep)
+        }
+
+        // 1) Active user-selected primary model
+        addIfValid(cfg.getEndpoint("primary"))
+
+        // 2) Other primary models that have key + verifiedOk == true
+        cfg.listVerifiedPoolEndpoints("primary").forEach { addIfValid(it) }
+
+        // 3) Active auxiliary (backup) model — prioritized if verifiedOk, still kept if user saved key
+        val activeAux = cfg.getEndpoint("backup")
+        if (activeAux.verifiedOk) addIfValid(activeAux)
+
+        // 4) Other verified auxiliary models
+        cfg.listVerifiedPoolEndpoints("backup").forEach { addIfValid(it) }
+
+        // 5) Fallback to activeAux if configured with key even if user didn't click test yet
+        if (!activeAux.verifiedOk) addIfValid(activeAux)
+
+        return queue
     }
 
     suspend fun chatWithFailover(
@@ -73,27 +108,25 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
         tools: JSONArray? = null,
         maxTokens: Int = 2048,
     ): LlmCallResult {
-        val primary = cfg.getEndpoint("primary")
-        if (primary.apiKey.isBlank()) {
+        val queue = buildRoutingQueue()
+        if (queue.isEmpty()) {
             return LlmCallResult(
                 ok = false,
-                error = "尚未配置主模型 API Key。请前往「设置」一键启用 DeepSeek 或智谱免费 GLM 模型。",
+                error = "尚未配置可用的主模型或辅模型 API Key。请前往「设置」选择模型、粘贴 API Key 并保存测试。",
             )
         }
-        val first = callEndpoint(primary, messages, tools, maxTokens)
-        if (first.ok) return first
 
-        // Failover to backup endpoint if configured!
-        val backup = cfg.getEndpoint("backup")
-        if (backup.apiKey.isNotBlank() && backup.baseUrl.isNotBlank()) {
-            val second = callEndpoint(backup, messages, tools, maxTokens)
-            if (second.ok) return second
-            return LlmCallResult(
-                ok = false,
-                error = "主模型 (${primary.model}) 失败：${first.error}；备用模型 (${backup.model}) 也失败：${second.error}",
-            )
+        val errors = mutableListOf<String>()
+        for (ep in queue) {
+            val res = callEndpoint(ep, messages, tools, maxTokens)
+            if (res.ok) return res
+            val roleLabel = if (ep.id == "primary") "主模型" else "辅模型"
+            errors.add("$roleLabel(${ep.model}): ${res.error}")
         }
-        return first
+        return LlmCallResult(
+            ok = false,
+            error = "所有已配置的主模型与辅模型均调用失败 → ${errors.joinToString("；")}",
+        )
     }
 
     suspend fun callEndpoint(
@@ -103,11 +136,18 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
         maxTokens: Int = 2048,
     ): LlmCallResult = withContext(Dispatchers.IO) {
         val url = resolveChatUrl(ep.baseUrl)
+        val lowerModel = ep.model.lowercase()
+        val isFrontierReasoning = lowerModel.startsWith("gpt-5") || lowerModel.startsWith("gpt-6") ||
+            lowerModel.contains("claude-opus-5") || lowerModel.contains("claude-sonnet-5") ||
+            lowerModel.contains("deepseek-reasoner")
+
         val payload = JSONObject().apply {
             put("model", ep.model)
             put("messages", messages)
             put("max_tokens", maxTokens.coerceIn(64, 4096))
-            put("temperature", 0.2)
+            if (!isFrontierReasoning) {
+                put("temperature", 0.2)
+            }
             if (tools != null && tools.length() > 0) {
                 put("tools", tools)
                 put("tool_choice", "auto")
@@ -129,7 +169,7 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
                     }.getOrDefault("")
                     return@withContext LlmCallResult(
                         ok = false,
-                        usedEndpointName = "${ep.name}/${ep.model}",
+                        usedEndpointName = "${ep.providerId}/${ep.model}",
                         error = "HTTP ${resp.code}: ${errDetail.ifBlank { raw.take(220) }}",
                     )
                 }
@@ -150,7 +190,7 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
                     message = msg,
                     text = msg.optString("content", "").trim(),
                     toolCalls = msg.optJSONArray("tool_calls"),
-                    usedEndpointName = "${ep.name}/${ep.model}",
+                    usedEndpointName = "${ep.providerId}/${ep.model}",
                     inputTokens = inputTok,
                     cacheReadTokens = cacheHit,
                     outputTokens = outTok,
@@ -159,7 +199,7 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
         } catch (e: Exception) {
             return@withContext LlmCallResult(
                 ok = false,
-                usedEndpointName = "${ep.name}/${ep.model}",
+                usedEndpointName = "${ep.providerId}/${ep.model}",
                 error = e.message ?: e.javaClass.simpleName,
             )
         }
@@ -169,16 +209,19 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
         val started = System.currentTimeMillis()
         val ep = cfg.getEndpoint(role)
         if (ep.apiKey.isBlank()) {
-            return JSONObject().put("ok", false).put("error", "请先填写 API Key")
+            return JSONObject().put("ok", false).put("error", "请先填写 API Key 并保存配置")
         }
         val msgs = JSONArray()
             .put(JSONObject().put("role", "system").put("content", "Reply with OK only."))
             .put(JSONObject().put("role", "user").put("content", "请回复 OK"))
         val res = callEndpoint(ep, msgs, null, 64)
         val latency = System.currentTimeMillis() - started
+        // Record verified status so smart failover strictly prioritizes verified primary/aux models!
+        cfg.markModelVerified(role, ep, res.ok)
         return JSONObject()
             .put("ok", res.ok)
             .put("model", ep.model)
+            .put("providerId", ep.providerId)
             .put("latencyMs", latency)
             .put("reply", res.text)
             .put("cacheHitTokens", res.cacheReadTokens)
@@ -186,9 +229,8 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
     }
 
     suspend fun analyzeScreenshotWithVision(imageBase64: String, width: Int, height: Int, focusHint: String): String {
-        val vision = cfg.getEndpoint("vision").takeIf { it.apiKey.isNotBlank() }
-            ?: cfg.getEndpoint("primary").takeIf { it.apiKey.isNotBlank() && it.supportsImages }
-            ?: return "(未配置识图模型；可在「设置」激活智谱免费 glm-4.6v-flash 或 DeepSeek deepseek-flash)"
+        val visionEp = buildRoutingQueue().firstOrNull { it.supportsImages }
+            ?: return "(当前已配置的主/辅模型均不支持直接识图；可在主模型或辅模型中任选支持 👁 识图的模型如 glm-4.6v-flash / gemini-flash-latest)"
 
         val contentArr = JSONArray()
             .put(
@@ -206,7 +248,7 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
             )
         val msgs = JSONArray()
             .put(JSONObject().put("role", "user").put("content", contentArr))
-        val res = callEndpoint(vision, msgs, null, 600)
+        val res = callEndpoint(visionEp, msgs, null, 600)
         return if (res.ok) res.text else "(视觉识别失败: ${res.error})"
     }
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -47,6 +48,8 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
     val llm = NativeLlmClient(cfg)
     val syncHub = NativeSyncHub(appContext, cfg, db)
     val updater = AppUpdateManager(appContext)
+    val knowledge = ModelKnowledgeEngine(db)
+    val analytics = MiHealthAnalytics(appContext, db)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val conversationHistory = mutableListOf<JSONObject>()
@@ -209,10 +212,10 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             }
         }
 
-        // Prefix 5: 极速微信发消息 (~1.5 - 2.5s native macro + Floating Stop Pill!)
+        // Prefix 5: 微信发消息（中英文 + 备注/群名/微信号/昵称/标签多维唯一定位 + 人类自然节奏）
         parseWeChatCommand(input)?.let { (contact, msg) ->
             val a11y = PortalAccessibilityService.instance
-                ?: return "❌ 无障碍控制服务未开启，请先前往「设置 → 权限一键引导」开启「CodePlant 手机控制服务」。"
+                ?: return "❌ 无障碍控制服务未开启，请先前往「设置 → 手机权限状态」开启「无障碍控屏服务」。"
             val dec = policy.checkAction("wechat_send", "给微信「$contact」发送：$msg", "com.tencent.mm")
             if (dec is PolicyDecision.Confirm) {
                 taskState = "WAITING_CONFIRM"
@@ -220,9 +223,10 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
                 taskState = "RUNNING"
                 if (!allow) return "🛑 您已拒绝本次微信发送，操作已取消。"
             }
+            val aliases = lookupWeChatAliases(contact)
             OverlayController.show(a11y, "微信 → $contact") { abortCurrentTask("悬浮窗急停") }
-            logStep("⚡ 极速微信发送 → $contact")
-            val r = a11y.wechatSendMacro(contact, msg, true) { launchPackage("com.tencent.mm") }
+            logStep("💬 微信定位发送 → $contact")
+            val r = a11y.wechatSendMacro(contact, msg, true, aliases) { launchPackage("com.tencent.mm") }
             val trace = if (r.steps.isNotEmpty()) "\n链路：${r.steps.joinToString(" → ")}" else ""
             return "${if (r.ok) "✅" else "⚠️"} ${r.message}$trace"
         }
@@ -255,16 +259,37 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         return null
     }
 
+    private fun lookupWeChatAliases(query: String): List<String> {
+        val q = query.trim().lowercase()
+        val out = mutableListOf<String>()
+        val contacts = db.listWeChatContacts()
+        for (i in 0 until contacts.length()) {
+            val c = contacts.getJSONObject(i)
+            val fields = listOf(
+                c.optString("remarkName"),
+                c.optString("groupMyName"),
+                c.optString("groupRealName"),
+                c.optString("nickname"),
+                c.optString("wechatId"),
+                c.optString("tags"),
+            ).filter { it.isNotBlank() }
+            if (fields.any { it.lowercase().contains(q) || q.contains(it.lowercase()) }) {
+                out.addAll(fields)
+            }
+        }
+        return out.distinct()
+    }
+
     private fun parseWeChatCommand(s: String): Pair<String, String>? {
-        if (!Regex("(微信|文件传输助手)").containsMatchIn(s)) return null
+        if (!Regex("(微信|wechat|文件传输助手|发消息|群发)", RegexOption.IGNORE_CASE).containsMatchIn(s)) return null
         if (Regex("(视频|语音通话|打视频|打电话)").containsMatchIn(s)) return null
-        val r1 = Regex("(?:给|向|发给)\\s*[「\"']?([^「」\"'\\s，,。：:]{1,24}?)[」\"']?\\s*(?:发(?:送)?(?:一条)?(?:微信)?(?:消息)?|说)\\s*[：:，,\\s]*[「\"']?(.+?)[」\"']?$")
+        val r1 = Regex("(?:给|向|发给)\\s*(?:微信号|昵称|备注|群聊|标签)?\\s*[「\"']?([^「」\"'，,。：:]{1,36}?)[」\"']?\\s*(?:发(?:送)?(?:一条)?(?:微信)?(?:消息)?|说)\\s*[：:，,\\s]*[「\"']?(.+?)[」\"']?$", RegexOption.IGNORE_CASE)
         r1.find(s)?.let { m ->
-            val contact = m.groupValues[1].replace(Regex("(的微信|微信)$"), "").trim()
+            val contact = m.groupValues[1].replace(Regex("(的微信|微信)$", RegexOption.IGNORE_CASE), "").trim()
             val msg = m.groupValues[2].trim()
             if (contact.isNotEmpty() && msg.isNotEmpty()) return contact to msg
         }
-        val r2 = Regex("(?:点开|打开)\\s*[「\"']?([^「」\"'\\s，,。：:]{1,24}?)[」\"']?\\s*(?:并|然后)?(?:输入|发送|输入发送)\\s*[：:，,\\s]*(.+)$")
+        val r2 = Regex("(?:点开|打开)\\s*[「\"']?([^「」\"'，,。：:]{1,36}?)[」\"']?\\s*(?:并|然后)?(?:输入|发送|输入发送)\\s*[：:，,\\s]*(.+)$", RegexOption.IGNORE_CASE)
         r2.find(s)?.let { m ->
             val contact = m.groupValues[1].trim()
             val msg = m.groupValues[2].trim()
@@ -405,7 +430,9 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         return when (name) {
             "wechat_send" -> {
                 if (a11y == null) return "无障碍未连接，请先开启无障碍服务。"
-                val r = a11y.wechatSendMacro(args.optString("contact"), args.optString("message"), args.optBoolean("autoSend", true)) {
+                val contact = args.optString("contact")
+                val aliases = lookupWeChatAliases(contact)
+                val r = a11y.wechatSendMacro(contact, args.optString("message"), args.optBoolean("autoSend", true), aliases) {
                     launchPackage("com.tencent.mm")
                 }
                 "${r.message} | steps=${r.steps.joinToString("->")}"
@@ -584,24 +611,33 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             .put("item", updated)
     }
 
+    private data class MusicPlayerSpec(val pkg: String, val label: String, val aliases: List<String>, val webDownloadUrl: String)
+
+    private val knownMusicPlayers = listOf(
+        MusicPlayerSpec("com.netease.cloudmusic", "网易云音乐", listOf("网易云音乐", "网易云", "云音乐"), "https://music.163.com/download"),
+        MusicPlayerSpec("com.tencent.qqmusic", "QQ音乐", listOf("qq音乐", "qq music"), "https://y.qq.com/download/"),
+        MusicPlayerSpec("com.luna.music", "汽水音乐", listOf("汽水音乐", "汽水"), "https://music.douyin.com/"),
+        MusicPlayerSpec("com.kugou.android", "酷狗音乐", listOf("酷狗音乐", "酷狗"), "https://download.kugou.com/"),
+        MusicPlayerSpec("cn.kuwo.player", "酷我音乐", listOf("酷我音乐", "酷我"), "https://www.kuwo.cn/down"),
+        MusicPlayerSpec("com.miui.player", "小米音乐", listOf("小米音乐"), "https://app.mi.com/details?id=com.miui.player"),
+        MusicPlayerSpec("com.apple.android.music", "Apple Music", listOf("apple music", "苹果音乐"), "https://music.apple.com/"),
+        MusicPlayerSpec("com.spotify.music", "Spotify", listOf("spotify"), "https://www.spotify.com/download/android/"),
+    )
+
     private fun detectMusicApp(preferredName: String): Pair<String, String>? {
         if (preferredName.isNotBlank()) {
+            val spec = knownMusicPlayers.firstOrNull { sp -> sp.aliases.any { preferredName.contains(it, true) || it.contains(preferredName, true) } }
+            if (spec != null) {
+                if (appContext.packageManager.getLaunchIntentForPackage(spec.pkg) != null) return spec.pkg to spec.label
+                return null // Explicitly named player is NOT installed -> trigger download approval flow!
+            }
             val resolved = resolvePackageByName(preferredName)
             if (resolved != null) return resolved to preferredName
+            return null
         }
-        val candidates = listOf(
-            "com.netease.cloudmusic" to "网易云音乐",
-            "com.tencent.qqmusic" to "QQ音乐",
-            "com.luna.music" to "汽水音乐",
-            "com.kugou.android" to "酷狗音乐",
-            "cn.kuwo.player" to "酷我音乐",
-            "com.miui.player" to "小米音乐",
-            "com.apple.android.music" to "Apple Music",
-            "com.spotify.music" to "Spotify",
-        )
-        for ((pkg, label) in candidates) {
-            if (appContext.packageManager.getLaunchIntentForPackage(pkg) != null) {
-                return pkg to label
+        for (sp in knownMusicPlayers) {
+            if (appContext.packageManager.getLaunchIntentForPackage(sp.pkg) != null) {
+                return sp.pkg to sp.label
             }
         }
         return null
@@ -613,7 +649,44 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         val steps = mutableListOf<String>()
 
         val detected = detectMusicApp(appName)
-            ?: return "❌ 未在手机上找到${if (appName.isNotBlank()) "「$appName」" else "已安装的音乐 App"}，请先安装网易云音乐 / QQ音乐 / 汽水音乐 / 小米音乐。"
+        if (detected == null) {
+            if (appName.isNotBlank()) {
+                val spec = knownMusicPlayers.firstOrNull { sp -> sp.aliases.any { appName.contains(it, true) || it.contains(appName, true) } }
+                val targetLabel = spec?.label ?: appName
+                val targetPkg = spec?.pkg.orEmpty()
+                val webUrl = spec?.webDownloadUrl ?: "https://www.bing.com/search?q=${Uri.encode("$targetLabel 官方下载 Android")}"
+
+                // Step 1: Request approval to open App Store first!
+                taskState = "WAITING_CONFIRM"
+                val allowStore = policy.requestConfirmation(
+                    "下载「$targetLabel」",
+                    "扫描本机未发现已安装「$targetLabel」。是否批准前往应用商店搜索下载？（若应用商店未找到再询问是否使用浏览器下载）",
+                )
+                taskState = "RUNNING"
+                if (!allowStore) return "🛑 本机未安装「$targetLabel」，已按你的选择取消下载。"
+
+                val marketUri = if (targetPkg.isNotBlank()) "market://details?id=$targetPkg" else "market://search?q=${Uri.encode(targetLabel)}"
+                val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse(marketUri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val storeResolved = appContext.packageManager.resolveActivity(marketIntent, 0) != null
+                if (storeResolved && runCatching { appContext.startActivity(marketIntent); true }.getOrDefault(false)) {
+                    return "🛍️ 本机未安装「$targetLabel」，已按你的批准拉起应用商店下载页。安装完成后再发一次指令即可自动播放！"
+                }
+
+                // Step 2: Fallback request approval to open Browser official download page!
+                taskState = "WAITING_CONFIRM"
+                val allowBrowser = policy.requestConfirmation(
+                    "浏览器下载「$targetLabel」",
+                    "常规应用商店未匹配到「$targetLabel」，是否批准打开系统浏览器前往官方下载页（$webUrl）？",
+                )
+                taskState = "RUNNING"
+                if (!allowBrowser) return "🛑 已取消通过浏览器下载「$targetLabel」。"
+                runCatching {
+                    appContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                return "🌐 已按你的批准在浏览器打开「$targetLabel」官方下载页。"
+            }
+            return "❌ 扫描本机未检测到已安装的音乐播放器（网易云音乐 / QQ音乐 / 汽水音乐 / 酷狗 / 小米音乐）。你可以直接告诉我「用网易云音乐播放」，我可先申请批准帮你前往商店下载。"
+        }
         val (pkg, label) = detected
 
         if (a11y != null) {
@@ -708,6 +781,63 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         return arr
     }
 
+    suspend fun syncMiHealthFromApp(): JSONObject {
+        val a11y = PortalAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("error", "请先开启「无障碍控屏服务」，才能自动读取小米运动健康页面数据；或者可直接点击手动录入。")
+        val miHealthPkgs = listOf("com.mi.health", "com.xiaomi.wearable", "com.xiaomi.hm.health")
+        val targetPkg = miHealthPkgs.firstOrNull { appContext.packageManager.getLaunchIntentForPackage(it) != null }
+            ?: return JSONObject().put("ok", false).put("error", "未检测到已安装「小米运动健康」App，你可在下方手动补充睡眠/运动心率数据。")
+        OverlayController.show(a11y, "采集小米运动健康...") { abortCurrentTask("悬浮窗急停") }
+        try {
+            launchPackage(targetPkg)
+            delay(1_800L)
+            a11y.awaitSettled(450L, 2_200L)
+            val snap = a11y.captureSnapshot()
+            val parsed = analytics.parseMiHealthScreenText(snap.formattedTree)
+            return if (parsed != null) {
+                JSONObject().put("ok", true).put("message", "已从小手环/小米运动健康同步最新睡眠与心率指标").put("parsed", parsed)
+            } else {
+                JSONObject().put("ok", false).put("error", "已打开小米运动健康，但首页暂未识别到睡眠/心率文字（可能停留在启动页），可切到首页健康卡再试或手动录入。")
+            }
+        } finally {
+            OverlayController.hide()
+        }
+    }
+
+    fun previewDesktopTidyPlan(): JSONObject {
+        val apps = listInstalledApps()
+        val buckets = linkedMapOf(
+            "沟通与办公" to mutableListOf<String>(),
+            "影音与阅读" to mutableListOf<String>(),
+            "效率与AI工具" to mutableListOf<String>(),
+            "生活出行财务" to mutableListOf<String>(),
+            "其他应用" to mutableListOf<String>(),
+        )
+        for (i in 0 until apps.length()) {
+            val a = apps.getJSONObject(i)
+            val label = a.optString("label")
+            val pkg = a.optString("packageName").lowercase()
+            val target = when {
+                Regex("微信|QQ|飞书|钉钉|企业微信|邮箱|短信|电话|mm|feishu|dingtalk").containsMatchIn("$label $pkg") -> "沟通与办公"
+                Regex("音乐|视频|抖音|B站|哔哩|小红书|阅读|听书|cloudmusic|qqmusic|bilibili|kugou|luna").containsMatchIn("$label $pkg") -> "影音与阅读"
+                Regex("AI|GPT|DeepSeek|Kimi|豆包|秘塔|Notion|Obsidian|语雀|笔记|日历|CodePlant|健康|health").containsMatchIn("$label $pkg") -> "效率与AI工具"
+                Regex("支付|银行|美团|淘宝|京东|高德|百度地图|滴滴|铁路|携程|天气|alipay|taobao").containsMatchIn("$label $pkg") -> "生活出行财务"
+                else -> "其他应用"
+            }
+            buckets[target]?.add(label)
+        }
+        val groups = JSONArray()
+        buckets.forEach { (folder, list) ->
+            if (list.isNotEmpty()) {
+                groups.put(JSONObject().put("folderName", folder).put("count", list.size).put("apps", JSONArray(list.take(16))))
+            }
+        }
+        return JSONObject()
+            .put("totalApps", apps.length())
+            .put("strategy", cfg.desktopTidyPlan)
+            .put("groups", groups)
+    }
+
     fun getFullStatusJson(): JSONObject = JSONObject().apply {
         val shizuku = ShizukuBridge.state.value
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -727,28 +857,31 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put("postNotificationsOk", postNotifOk)
         put("batteryOptIgnored", batteryOk)
         put("installPackagesOk", updater.canInstallPackages())
+        put("usageStatsOk", analytics.hasUsageStatsPermission())
         put("shizukuReady", shizuku.isReady)
         put("debugPortEnabled", cfg.debugPortEnabled)
         put("confirmMode", cfg.confirmMode)
         put("wechatWhitelist", cfg.wechatWhitelist)
         put("preferencesMd", cfg.preferencesMd)
+        put("desktopTidyPlan", cfg.desktopTidyPlan)
         put(
             "models",
             JSONObject()
                 .put("primary", cfg.getEndpoint("primary").toMaskedJson())
                 .put("backup", cfg.getEndpoint("backup").toMaskedJson())
-                .put("vision", cfg.getEndpoint("vision").toMaskedJson())
-                .put("presets", cfg.getPresetsJson()),
+                .put("providerAuth", cfg.getProviderAuthMapJson()),
         )
         put("telemetry", cfg.getTelemetryJson())
         put("tasks", db.listTasks("all"))
         put("todayPlan", db.getTodayPlan())
-        put("items", db.listItems("all", "", 50))
+        put("items", db.listItems("all", "", 60))
         put("practiceDue", db.getDuePracticeItems())
         put("syncStates", db.listSyncStates(20))
         put("wechatEvents", db.listWeChatEvents(12))
+        put("wechatContacts", db.listWeChatContacts())
         put("pendingConfirmations", policy.listPendingJson())
         put("runLogs", db.listRunLogs(60))
+        put("vizDashboard", analytics.buildDashboardJson())
         put(
             "connectors",
             JSONObject()

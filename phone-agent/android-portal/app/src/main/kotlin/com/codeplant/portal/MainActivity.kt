@@ -196,14 +196,33 @@ class MainActivity : AppCompatActivity() {
                 estimateMin = p.optInt("estimateMin", 30),
                 dueAt = p.optString("dueAt"),
                 notes = p.optString("notes"),
+                taskType = p.optString("taskType", "normal"),
             )
             "task.update" -> runtime.db.updateTask(
                 id = p.optLong("id"),
                 status = if (p.has("status")) p.optString("status") else null,
                 blocker = if (p.has("blocker")) p.optString("blocker") else null,
                 dueAt = if (p.has("dueAt")) p.optString("dueAt") else null,
+                taskType = if (p.has("taskType")) p.optString("taskType") else null,
             ) ?: JSONObject().put("ok", false)
             "task.delete" -> JSONObject().put("ok", runtime.db.deleteTask(p.optLong("id")))
+            "task.step.add" -> runtime.db.addTaskStep(
+                taskId = p.optLong("taskId"),
+                title = p.optString("title"),
+                problem = p.optString("problem"),
+                solution = p.optString("solution"),
+            )
+            "task.step.update" -> JSONObject().put(
+                "ok",
+                runtime.db.updateTaskStep(
+                    stepId = p.optLong("stepId"),
+                    title = if (p.has("title")) p.optString("title") else null,
+                    status = if (p.has("status")) p.optString("status") else null,
+                    problem = if (p.has("problem")) p.optString("problem") else null,
+                    solution = if (p.has("solution")) p.optString("solution") else null,
+                ),
+            )
+            "task.step.delete" -> JSONObject().put("ok", runtime.db.deleteTaskStep(p.optLong("stepId")))
             "task.blockerAdvice" -> JSONObject().put("advice", runtime.solveBlocker(p.optString("problem"), p.optLong("id")))
             "plan.generate" -> {
                 val plan = runtime.db.generateDailyPlan(p.optInt("startHour", 9), p.optBoolean("fromNow", true))
@@ -258,14 +277,27 @@ class MainActivity : AppCompatActivity() {
                 p.optLong("entityId", 0),
             )
 
-            // Models, Cache & Safety Config
+            // Models, Persistent Key Vault & 原理明 Knowledge Base
+            "model.switch" -> {
+                val role = p.optString("role", "primary")
+                val ep = runtime.cfg.switchRoleModel(
+                    role = role,
+                    providerId = p.optString("providerId"),
+                    baseUrl = p.optString("baseUrl"),
+                    model = p.optString("model"),
+                    supportsImages = if (p.has("supportsImages")) p.optBoolean("supportsImages") else null,
+                )
+                JSONObject().put("ok", true).put("endpoint", ep.toMaskedJson())
+            }
             "model.save" -> {
                 val role = p.optString("role", "primary")
                 val baseUrl = p.optString("baseUrl").trim()
                 val model = p.optString("model").trim()
                 val apiKey = if (p.has("apiKey")) p.optString("apiKey").trim() else ""
+                val providerId = com.codeplant.portal.engine.ModelEndpoint.inferProviderId(baseUrl)
                 val existing = runtime.cfg.getEndpoint(role)
-                val effectiveKey = if (apiKey.contains("...") || apiKey.contains("***")) existing.apiKey else apiKey
+                val vaultKey = runtime.cfg.getSavedKeyForProvider(providerId)
+                val effectiveKey = if (apiKey.contains("...") || apiKey.contains("***")) existing.apiKey.ifBlank { vaultKey } else apiKey
 
                 when {
                     baseUrl.isBlank() -> JSONObject()
@@ -283,7 +315,7 @@ class MainActivity : AppCompatActivity() {
                     effectiveKey.isBlank() -> JSONObject()
                         .put("ok", false)
                         .put("reason", "尚未填写 API Key")
-                        .put("suggestion", "请先粘贴对应服务商的 API Key（通常以 sk- 开头，或智谱 API Key），保存后再点击「测试连通」验证。")
+                        .put("suggestion", "请先粘贴对应服务商的 API Key，保存后该平台 Key 会持久加密留存，后续切换模型与版本升级都不会抹除。")
                     else -> {
                         runtime.cfg.saveEndpoint(
                             role = role,
@@ -295,11 +327,52 @@ class MainActivity : AppCompatActivity() {
                         )
                         JSONObject()
                             .put("ok", true)
-                            .put("message", "配置已保存（$model），可点击「测试连通」验证响应速度。")
+                            .put("message", "配置已持久保存（$model），后续升级不会清空；建议点击「测试连通」加入智能优先队列。")
                     }
                 }
             }
             "model.test" -> runtime.llm.testEndpoint(p.optString("role", "primary"))
+            "knowledge.get" -> JSONObject()
+                .put("ok", true)
+                .put("updates", runtime.knowledge.getUpdatesForModel(p.optString("providerId"), p.optString("modelId")))
+            "knowledge.sync" -> runtime.knowledge.syncOfficialUpdate(p.optString("providerId"), p.optString("modelId"))
+
+            // Visualization, Mi Health, WeChat Contacts & Desktop Tidy Preview
+            "viz.dashboard" -> runtime.analytics.buildDashboardJson()
+            "health.save" -> {
+                val id = runtime.db.saveHealthLog(
+                    logDate = p.optString("logDate"),
+                    sleepMin = p.optInt("sleepMin", 0),
+                    deepMin = p.optInt("deepMin", 0),
+                    lightMin = p.optInt("lightMin", 0),
+                    remMin = p.optInt("remMin", 0),
+                    awakeMin = p.optInt("awakeMin", 0),
+                    workoutType = p.optString("workoutType"),
+                    workoutMin = p.optInt("workoutMin", 0),
+                    aerobicMin = p.optInt("aerobicMin", 0),
+                    anaerobicMin = p.optInt("anaerobicMin", 0),
+                    avgHr = p.optInt("avgHr", 0),
+                    maxHr = p.optInt("maxHr", 0),
+                    planNote = p.optString("planNote"),
+                    source = "manual_or_band",
+                )
+                JSONObject().put("ok", id > 0).put("id", id)
+            }
+            "health.syncMiHealth" -> runtime.syncMiHealthFromApp()
+            "wechat.contact.save" -> runtime.db.upsertWeChatContact(
+                remarkName = p.optString("remarkName"),
+                nickname = p.optString("nickname"),
+                wechatId = p.optString("wechatId"),
+                groupRealName = p.optString("groupRealName"),
+                groupMyName = p.optString("groupMyName"),
+                tags = p.optString("tags"),
+                isGroup = p.optBoolean("isGroup", false),
+            )
+            "desktop.preview" -> runtime.previewDesktopTidyPlan()
+            "perm.usageStats" -> {
+                runOnUiThread { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                JSONObject().put("ok", true)
+            }
 
             // In-App Update (Fixed-Signature Release APK + Persistent Web Hot-Update)
             "update.check" -> runtime.updater.checkForUpdate()
@@ -347,6 +420,7 @@ class MainActivity : AppCompatActivity() {
                 if (p.has("cacheMinPrefixTokens")) runtime.cfg.cacheMinPrefixTokens = p.optInt("cacheMinPrefixTokens")
                 if (p.has("wechatWhitelist")) runtime.cfg.wechatWhitelist = p.optString("wechatWhitelist")
                 if (p.has("preferencesMd")) runtime.cfg.preferencesMd = p.optString("preferencesMd")
+                if (p.has("desktopTidyPlan")) runtime.cfg.desktopTidyPlan = p.optString("desktopTidyPlan")
                 JSONObject().put("ok", true)
             }
             "apps.list" -> JSONObject().put("apps", runtime.listInstalledApps())

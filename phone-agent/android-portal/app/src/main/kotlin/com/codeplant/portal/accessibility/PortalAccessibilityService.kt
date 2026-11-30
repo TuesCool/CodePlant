@@ -529,10 +529,96 @@ class PortalAccessibilityService : AccessibilityService() {
         return MacroResult(false, "滚动 $maxScrolls 次到底仍未找到「$query」", listOf("not_found"), elapsed)
     }
 
+    private fun normalizeMatchToken(s: String): String {
+        return s.trim().lowercase()
+            .replace(Regex("[\\s\\-_·•()（）\\[\\]【】「」\"'.,，。:：]"), "")
+    }
+
+    private fun scoreContactCandidate(query: String, candidateText: String, aliases: List<String> = emptyList()): Int {
+        val rawCand = candidateText.trim()
+        if (rawCand.isEmpty()) return 0
+        val qNorm = normalizeMatchToken(query)
+        val cNorm = normalizeMatchToken(rawCand)
+        if (qNorm.isEmpty() || cNorm.isEmpty()) return 0
+
+        // Strip trailing group member count like "(12)" or "（8）"
+        val cNoCount = normalizeMatchToken(rawCand.replace(Regex("[（(]\\d+[）)]$"), ""))
+        val allQueries = (listOf(query) + aliases).map { normalizeMatchToken(it) }.filter { it.isNotEmpty() }.distinct()
+
+        var best = 0
+        for (q in allQueries) {
+            val s = when {
+                cNorm == q || cNoCount == q -> 100
+                cNorm.contains("微信号$q") || cNorm.contains("昵称$q") || cNorm.contains("包含$q") || cNorm.contains("标签$q") -> 94
+                cNorm.startsWith(q) || cNoCount.startsWith(q) -> 86
+                cNorm.contains(q) -> 80
+                q.length >= 2 && q.contains(cNoCount) && cNoCount.length >= 2 -> 76
+                else -> {
+                    // Character overlap fuzzy complementarity (handles slight Chinese/English spacing or typo)
+                    var hits = 0
+                    for (ch in q) if (cNorm.contains(ch)) hits++
+                    val ratio = hits.toDouble() / q.length.toDouble()
+                    if (q.length >= 2 && ratio >= 0.75) (ratio * 78).toInt() else 0
+                }
+            }
+            if (s > best) best = s
+        }
+        return best
+    }
+
+    private fun findRankedContactCandidates(
+        query: String,
+        aliases: List<String>,
+        minY: Int,
+        maxY: Int,
+        preferPackage: String,
+    ): List<Triple<AccessibilityNodeInfo, Rect, Pair<String, Int>>> {
+        val (w, h) = screenDims()
+        val roots = collectCandidateRoots(preferPackage)
+        val skipHeaders = setOf("联系人", "群聊", "最常使用", "功能", "聊天记录", "搜一搜", "网络查找", "查找微信号", "更多联系人", "更多群聊")
+        val found = mutableListOf<Triple<AccessibilityNodeInfo, Rect, Pair<String, Int>>>()
+        val dedupY = HashSet<Int>()
+        val deadline = System.currentTimeMillis() + 650L
+        val visited = IntArray(1) { 0 }
+
+        fun dfs(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 24 || visited[0]++ > 1_200 || System.currentTimeMillis() > deadline) return
+            val rect = Rect()
+            runCatching { node.getBoundsInScreen(rect) }
+            if (depth >= 2 && rect.width() > 0 && rect.height() > 0 &&
+                (rect.right <= 0 || rect.left >= w || rect.bottom <= 0 || rect.top >= h)
+            ) return
+
+            val cls = node.className?.toString().orEmpty()
+            val isEdit = node.isEditable || cls.endsWith("EditText")
+            if (!isEdit && isOnScreen(rect, w, h) && rect.centerY() in minY..maxY) {
+                val t = node.text?.toString()?.trim().orEmpty()
+                val d = node.contentDescription?.toString()?.trim().orEmpty()
+                val label = t.ifBlank { d }
+                if (label.isNotEmpty() && label !in skipHeaders && !label.contains("搜一搜") && !label.startsWith("查找微信号")) {
+                    val sc = scoreContactCandidate(query, label, aliases)
+                    if (sc >= 72) {
+                        val rowBucket = rect.centerY() / 70
+                        if (dedupY.add(rowBucket)) {
+                            found.add(Triple(node, rect, label to sc))
+                        }
+                    }
+                }
+            }
+            for (i in 0 until node.childCount.coerceAtMost(50)) {
+                val c = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                dfs(c, depth + 1)
+            }
+        }
+        for (r in roots) dfs(r, 0)
+        return found.sortedByDescending { it.third.second }
+    }
+
     suspend fun wechatSendMacro(
         contact: String,
         message: String,
         autoSend: Boolean,
+        contactAliases: List<String> = emptyList(),
         launchWeChat: () -> Boolean,
     ): MacroResult {
         val started = System.currentTimeMillis()
@@ -559,8 +645,8 @@ class PortalAccessibilityService : AccessibilityService() {
         }
 
         fun isInsideTargetChat(): Boolean {
-            val headerHit = findMatchingNode(contact, minY = 0, maxY = (h * 0.16f).toInt(), skipEditText = true, preferPackage = wechatPkg)
-            if (headerHit == null) return false
+            val headerCandidates = findRankedContactCandidates(contact, contactAliases, minY = 0, maxY = (h * 0.16f).toInt(), preferPackage = wechatPkg)
+            if (headerCandidates.isEmpty() || headerCandidates.first().third.second < 76) return false
             return findVisibleEditText(minY = (h * 0.45f).toInt(), preferPackage = wechatPkg) != null ||
                 findMatchingNode("按住 说话", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg) != null ||
                 findMatchingNode("切换到键盘", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg) != null
@@ -589,11 +675,11 @@ class PortalAccessibilityService : AccessibilityService() {
                 return MacroResult(false, "微信未切到前台，请检查系统后台弹出权限后重试", trace, System.currentTimeMillis() - started)
             }
 
-            // 2) Navigate to target contact chat calmly (human young-adult rhythm, NEVER blind-press system Back out of WeChat!)
+            // 2) Navigate to target contact/group chat with exact + fuzzy complementarity & ambiguity safety gate
+            var matchedDisplayLabel = contact
             if (!isInsideTargetChat()) {
                 var enteredChat = false
 
-                // If currently inside a sub-page (NOT main 4-tab home), gently tap WeChat's own top-left "返回" button (max 2 times)
                 if (!isOnWeChatMainTabs()) {
                     for (step in 0..1) {
                         if (isOnWeChatMainTabs() || isInsideTargetChat() || !isWeChatForeground()) break
@@ -610,7 +696,6 @@ class PortalAccessibilityService : AccessibilityService() {
                     }
                 }
 
-                // Make sure we are on the "微信" tab if we are on 通讯录/发现/我
                 if (isOnWeChatMainTabs()) {
                     val wxTab = findMatchingNode("微信", exact = true, minY = (h * 0.85f).toInt(), maxX = (w * 0.28f).toInt(), skipEditText = true, preferPackage = wechatPkg)
                     if (wxTab != null && !isInsideTargetChat()) {
@@ -619,19 +704,16 @@ class PortalAccessibilityService : AccessibilityService() {
                     }
                 }
 
-                // 2a) Look for contact directly on the visible chat list first (like a human scanning the screen)
+                // 2a) Ranked exact+fuzzy scan directly on visible chat list (only auto-enter if uniquely matched!)
                 if (!isInsideTargetChat()) {
-                    OverlayController.updateStatus("寻找「$contact」...")
-                    val directRow = findMatchingNode(
-                        query = contact,
-                        minY = (h * 0.12f).toInt(),
-                        maxY = (h * 0.84f).toInt(),
-                        skipEditText = true,
-                        preferPackage = wechatPkg,
-                    )
-                    if (directRow != null) {
-                        clickNodeSurgically(directRow.first, directRow.second)
-                        trace.add("点击列表「$contact」")
+                    OverlayController.updateStatus("匹配「$contact」...")
+                    val listCands = findRankedContactCandidates(contact, contactAliases, minY = (h * 0.12f).toInt(), maxY = (h * 0.84f).toInt(), preferPackage = wechatPkg)
+                    val top = listCands.firstOrNull()
+                    val second = listCands.getOrNull(1)
+                    if (top != null && top.third.second >= 80 && (second == null || top.third.second - second.third.second >= 12)) {
+                        matchedDisplayLabel = top.third.first
+                        clickNodeSurgically(top.first, top.second)
+                        trace.add("列表唯一定位「$matchedDisplayLabel」(${top.third.second}分)")
                         delay(750L)
                         awaitSettled(420L, 1_800L)
                         enteredChat = isInsideTargetChat()
@@ -640,7 +722,7 @@ class PortalAccessibilityService : AccessibilityService() {
                     enteredChat = true
                 }
 
-                // 2b) Otherwise use top magnifying-glass "搜索" (strictly excluding "+"/"更多")
+                // 2b) Use WeChat native Search (supports remark, nickname, WeChat ID, group name, tags!)
                 if (!enteredChat) {
                     OverlayController.updateStatus("点开微信搜索...")
                     var searchBtn: Pair<AccessibilityNodeInfo, Rect>? = null
@@ -684,33 +766,48 @@ class PortalAccessibilityService : AccessibilityService() {
                         return MacroResult(false, "进入搜索页后未检测到搜索输入框", trace, System.currentTimeMillis() - started)
                     }
 
-                    OverlayController.updateStatus("输入「$contact」...")
+                    // Search primary query (or mapped alias if provided)
+                    val searchTerm = contactAliases.firstOrNull { it.isNotBlank() } ?: contact
+                    OverlayController.updateStatus("搜索「$searchTerm」...")
                     delay(280L)
-                    writeToEditNode(searchEdit.first, searchEdit.second, contact)
-                    trace.add("搜索「$contact」")
-                    delay(950L)
+                    writeToEditNode(searchEdit.first, searchEdit.second, searchTerm)
+                    trace.add("搜索「$searchTerm」")
+                    delay(1_000L)
 
-                    var resultRow: Pair<AccessibilityNodeInfo, Rect>? = null
+                    var ranked: List<Triple<AccessibilityNodeInfo, Rect, Pair<String, Int>>> = emptyList()
                     val resDeadline = System.currentTimeMillis() + 3_500L
                     while (System.currentTimeMillis() < resDeadline) {
-                        resultRow = findMatchingNode(
+                        ranked = findRankedContactCandidates(
                             query = contact,
-                            exclude = "搜一搜",
+                            aliases = contactAliases,
                             minY = searchEdit.second.bottom + 30,
                             maxY = (h * 0.84f).toInt(),
-                            skipEditText = true,
                             preferPackage = wechatPkg,
                         )
-                        if (resultRow != null) break
+                        if (ranked.isNotEmpty()) break
                         delay(240L)
                     }
-                    if (resultRow == null) {
-                        return MacroResult(false, "搜索结果中未找到联系人「$contact」", trace, System.currentTimeMillis() - started)
+                    if (ranked.isEmpty()) {
+                        return MacroResult(false, "搜索结果中未找到「$contact」（支持备注/昵称/微信号/群名/标签），零误发已中止。", trace, System.currentTimeMillis() - started)
                     }
 
-                    OverlayController.updateStatus("进入「$contact」聊天...")
-                    clickNodeSurgically(resultRow.first, resultRow.second)
-                    trace.add("进入「$contact」聊天页")
+                    // Ambiguity safety gate: if top 2 candidates are both strong & close, refuse to guess!
+                    val top = ranked[0]
+                    val second = ranked.getOrNull(1)
+                    if (second != null && second.third.second >= 78 && (top.third.second - second.third.second) < 12) {
+                        val listText = ranked.take(3).mapIndexed { idx, item -> "${idx + 1}. ${item.third.first}" }.joinToString(" / ")
+                        return MacroResult(
+                            false,
+                            "⚠️ 模糊匹配「$contact」命中了多个近似联系人/群聊（$listText），为保证零误发已安全暂停！请指定更准确的备注、群名或微信号重试。",
+                            trace + "多候选消歧拦截($listText)",
+                            System.currentTimeMillis() - started,
+                        )
+                    }
+
+                    matchedDisplayLabel = top.third.first
+                    OverlayController.updateStatus("进入「$matchedDisplayLabel」...")
+                    clickNodeSurgically(top.first, top.second)
+                    trace.add("唯一定位「$matchedDisplayLabel」(${top.third.second}分)")
                     delay(850L)
                     awaitSettled(420L, 1_800L)
                 }
@@ -748,7 +845,7 @@ class PortalAccessibilityService : AccessibilityService() {
 
             if (!autoSend) {
                 val elapsed = System.currentTimeMillis() - started
-                return MacroResult(true, "已为「$contact」填好草稿（耗时 ${elapsed}ms）", trace, elapsed)
+                return MacroResult(true, "已为「$matchedDisplayLabel」填好草稿（耗时 ${elapsed}ms）", trace, elapsed)
             }
 
             // 4) Pause naturally so WeChat swaps "+" to the green "发送" button, then tap it
@@ -773,7 +870,7 @@ class PortalAccessibilityService : AccessibilityService() {
             trace.add(if (sent) "点击发送完成" else "未触发发送")
             return MacroResult(
                 ok = sent,
-                message = if (sent) "已向微信「$contact」发送：${message.take(40)}（耗时 ${(elapsed / 1000.0).let { String.format("%.1f", it) }}s）" else "消息已填入输入框，但未触发发送按钮",
+                message = if (sent) "已向微信「$matchedDisplayLabel」发送：${message.take(40)}（耗时 ${(elapsed / 1000.0).let { String.format("%.1f", it) }}s）" else "消息已填入输入框，但未触发发送按钮",
                 steps = trace,
                 elapsedMs = elapsed,
             )

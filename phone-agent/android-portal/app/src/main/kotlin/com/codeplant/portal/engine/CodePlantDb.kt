@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 1) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -35,12 +35,14 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
                 status TEXT DEFAULT 'todo',
                 blocker TEXT DEFAULT '',
                 notes TEXT DEFAULT '',
+                task_type TEXT DEFAULT 'normal',
                 next_remind_at TEXT DEFAULT '',
                 remind_stage TEXT DEFAULT '',
                 updated_at TEXT NOT NULL
             )
             """.trimIndent(),
         )
+        createV2Tables(db)
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS plan_slots (
@@ -113,7 +115,79 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         seedStarterItems(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Strictly non-destructive upgrade: NEVER drop user tasks, items, or history!
+        if (oldVersion < 2) {
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN task_type TEXT DEFAULT 'normal'") }
+            createV2Tables(db)
+        }
+    }
+
+    private fun createV2Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS task_steps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER NOT NULL,
+                seq INTEGER DEFAULT 0,
+                title TEXT NOT NULL,
+                status TEXT DEFAULT 'todo',
+                problem TEXT DEFAULT '',
+                solution TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS wechat_contacts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                remark_name TEXT DEFAULT '',
+                nickname TEXT DEFAULT '',
+                wechat_id TEXT DEFAULT '',
+                group_real_name TEXT DEFAULT '',
+                group_my_name TEXT DEFAULT '',
+                tags TEXT DEFAULT '',
+                is_group INTEGER DEFAULT 0,
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS health_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                log_date TEXT NOT NULL,
+                sleep_min INTEGER DEFAULT 0,
+                deep_min INTEGER DEFAULT 0,
+                light_min INTEGER DEFAULT 0,
+                rem_min INTEGER DEFAULT 0,
+                awake_min INTEGER DEFAULT 0,
+                workout_type TEXT DEFAULT '',
+                workout_min INTEGER DEFAULT 0,
+                aerobic_min INTEGER DEFAULT 0,
+                anaerobic_min INTEGER DEFAULT 0,
+                avg_hr INTEGER DEFAULT 0,
+                max_hr INTEGER DEFAULT 0,
+                plan_note TEXT DEFAULT '',
+                source TEXT DEFAULT 'mi_health',
+                created_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS model_knowledge_updates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                source_url TEXT DEFAULT '',
+                fetched_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+    }
 
     private fun seedStarterItems(db: SQLiteDatabase) {
         val now = isoNow()
@@ -156,6 +230,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         estimateMin: Int = 30,
         dueAt: String = "",
         notes: String = "",
+        taskType: String = "normal",
     ): JSONObject {
         val now = isoNow()
         val cv = ContentValues().apply {
@@ -164,6 +239,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
             put("estimate_min", estimateMin.coerceIn(5, 480))
             put("due_at", dueAt.trim())
             put("notes", notes.trim())
+            put("task_type", if (taskType == "project") "project" else "normal")
             put("status", "todo")
             put("updated_at", now)
         }
@@ -192,11 +268,18 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         return arr
     }
 
-    fun updateTask(id: Long, status: String? = null, blocker: String? = null, dueAt: String? = null): JSONObject? {
+    fun updateTask(
+        id: Long,
+        status: String? = null,
+        blocker: String? = null,
+        dueAt: String? = null,
+        taskType: String? = null,
+    ): JSONObject? {
         val cv = ContentValues().apply {
             status?.let { put("status", it) }
             blocker?.let { put("blocker", it) }
             dueAt?.let { put("due_at", it) }
+            taskType?.let { put("task_type", if (it == "project") "project" else "normal") }
             put("updated_at", isoNow())
         }
         writableDatabase.update("tasks", cv, "id = ?", arrayOf(id.toString()))
@@ -204,7 +287,259 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
     }
 
     fun deleteTask(id: Long): Boolean {
+        writableDatabase.delete("task_steps", "task_id = ?", arrayOf(id.toString()))
         return writableDatabase.delete("tasks", "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    // ==================== Project Task Sub-Steps ====================
+
+    fun addTaskStep(taskId: Long, title: String, problem: String = "", solution: String = ""): JSONObject {
+        var nextSeq = 1
+        readableDatabase.rawQuery("SELECT COALESCE(MAX(seq), 0) FROM task_steps WHERE task_id = ?", arrayOf(taskId.toString())).use { c ->
+            if (c.moveToFirst()) nextSeq = c.getInt(0) + 1
+        }
+        val now = isoNow()
+        val cv = ContentValues().apply {
+            put("task_id", taskId)
+            put("seq", nextSeq)
+            put("title", title.trim())
+            put("status", "todo")
+            put("problem", problem.trim())
+            put("solution", solution.trim())
+            put("updated_at", now)
+        }
+        val id = writableDatabase.insert("task_steps", null, cv)
+        // Ensure parent task is marked as project
+        updateTask(taskId, taskType = "project")
+        return JSONObject()
+            .put("id", id)
+            .put("taskId", taskId)
+            .put("seq", nextSeq)
+            .put("title", title.trim())
+            .put("status", "todo")
+            .put("problem", problem.trim())
+            .put("solution", solution.trim())
+            .put("updatedAt", now)
+    }
+
+    fun updateTaskStep(stepId: Long, title: String? = null, status: String? = null, problem: String? = null, solution: String? = null): Boolean {
+        val cv = ContentValues().apply {
+            title?.let { put("title", it.trim()) }
+            status?.let { put("status", it) }
+            problem?.let { put("problem", it.trim()) }
+            solution?.let { put("solution", it.trim()) }
+            put("updated_at", isoNow())
+        }
+        return writableDatabase.update("task_steps", cv, "id = ?", arrayOf(stepId.toString())) > 0
+    }
+
+    fun deleteTaskStep(stepId: Long): Boolean {
+        return writableDatabase.delete("task_steps", "id = ?", arrayOf(stepId.toString())) > 0
+    }
+
+    fun listTaskSteps(taskId: Long): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery(
+            "SELECT * FROM task_steps WHERE task_id = ? ORDER BY seq ASC, id ASC",
+            arrayOf(taskId.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        .put("taskId", c.getLong(c.getColumnIndexOrThrow("task_id")))
+                        .put("seq", c.getInt(c.getColumnIndexOrThrow("seq")))
+                        .put("title", c.getString(c.getColumnIndexOrThrow("title")))
+                        .put("status", c.getString(c.getColumnIndexOrThrow("status")))
+                        .put("problem", c.getString(c.getColumnIndexOrThrow("problem")))
+                        .put("solution", c.getString(c.getColumnIndexOrThrow("solution")))
+                        .put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at"))),
+                )
+            }
+        }
+        return arr
+    }
+
+    // ==================== WeChat Multi-Attribute Contact Directory ====================
+
+    fun upsertWeChatContact(
+        remarkName: String = "",
+        nickname: String = "",
+        wechatId: String = "",
+        groupRealName: String = "",
+        groupMyName: String = "",
+        tags: String = "",
+        isGroup: Boolean = false,
+    ): JSONObject {
+        val now = isoNow()
+        val matchKey = remarkName.ifBlank { groupMyName }.ifBlank { nickname }.ifBlank { groupRealName }.ifBlank { wechatId }.trim()
+        var existingId = 0L
+        if (matchKey.isNotBlank()) {
+            readableDatabase.rawQuery(
+                "SELECT id FROM wechat_contacts WHERE remark_name = ? OR nickname = ? OR wechat_id = ? OR group_my_name = ? OR group_real_name = ? LIMIT 1",
+                arrayOf(matchKey, matchKey, matchKey, matchKey, matchKey),
+            ).use { c ->
+                if (c.moveToFirst()) existingId = c.getLong(0)
+            }
+        }
+        val cv = ContentValues().apply {
+            if (remarkName.isNotBlank()) put("remark_name", remarkName.trim())
+            if (nickname.isNotBlank()) put("nickname", nickname.trim())
+            if (wechatId.isNotBlank()) put("wechat_id", wechatId.trim())
+            if (groupRealName.isNotBlank()) put("group_real_name", groupRealName.trim())
+            if (groupMyName.isNotBlank()) put("group_my_name", groupMyName.trim())
+            if (tags.isNotBlank()) put("tags", tags.trim())
+            put("is_group", if (isGroup) 1 else 0)
+            put("updated_at", now)
+        }
+        val finalId = if (existingId > 0L) {
+            writableDatabase.update("wechat_contacts", cv, "id = ?", arrayOf(existingId.toString()))
+            existingId
+        } else {
+            writableDatabase.insert("wechat_contacts", null, cv)
+        }
+        return JSONObject().put("id", finalId).put("ok", true)
+    }
+
+    fun listWeChatContacts(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM wechat_contacts ORDER BY updated_at DESC LIMIT 200", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        .put("remarkName", c.getString(c.getColumnIndexOrThrow("remark_name")))
+                        .put("nickname", c.getString(c.getColumnIndexOrThrow("nickname")))
+                        .put("wechatId", c.getString(c.getColumnIndexOrThrow("wechat_id")))
+                        .put("groupRealName", c.getString(c.getColumnIndexOrThrow("group_real_name")))
+                        .put("groupMyName", c.getString(c.getColumnIndexOrThrow("group_my_name")))
+                        .put("tags", c.getString(c.getColumnIndexOrThrow("tags")))
+                        .put("isGroup", c.getInt(c.getColumnIndexOrThrow("is_group")) == 1),
+                )
+            }
+        }
+        return arr
+    }
+
+    // ==================== Mi Health / Sleep & Workout Logs ====================
+
+    fun saveHealthLog(
+        logDate: String = todayDateStr(),
+        sleepMin: Int = 0,
+        deepMin: Int = 0,
+        lightMin: Int = 0,
+        remMin: Int = 0,
+        awakeMin: Int = 0,
+        workoutType: String = "",
+        workoutMin: Int = 0,
+        aerobicMin: Int = 0,
+        anaerobicMin: Int = 0,
+        avgHr: Int = 0,
+        maxHr: Int = 0,
+        planNote: String = "",
+        source: String = "mi_health",
+    ): Long {
+        val cv = ContentValues().apply {
+            put("log_date", logDate.ifBlank { todayDateStr() })
+            put("sleep_min", sleepMin.coerceAtLeast(0))
+            put("deep_min", deepMin.coerceAtLeast(0))
+            put("light_min", lightMin.coerceAtLeast(0))
+            put("rem_min", remMin.coerceAtLeast(0))
+            put("awake_min", awakeMin.coerceAtLeast(0))
+            put("workout_type", workoutType.trim())
+            put("workout_min", workoutMin.coerceAtLeast(0))
+            put("aerobic_min", aerobicMin.coerceAtLeast(0))
+            put("anaerobic_min", anaerobicMin.coerceAtLeast(0))
+            put("avg_hr", avgHr.coerceAtLeast(0))
+            put("max_hr", maxHr.coerceAtLeast(0))
+            put("plan_note", planNote.trim())
+            put("source", source)
+            put("created_at", isoNow())
+        }
+        return writableDatabase.insert("health_logs", null, cv)
+    }
+
+    fun listRecentHealthLogs(limit: Int = 14): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM health_logs ORDER BY log_date DESC, id DESC LIMIT $limit", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        .put("logDate", c.getString(c.getColumnIndexOrThrow("log_date")))
+                        .put("sleepMin", c.getInt(c.getColumnIndexOrThrow("sleep_min")))
+                        .put("deepMin", c.getInt(c.getColumnIndexOrThrow("deep_min")))
+                        .put("lightMin", c.getInt(c.getColumnIndexOrThrow("light_min")))
+                        .put("remMin", c.getInt(c.getColumnIndexOrThrow("rem_min")))
+                        .put("awakeMin", c.getInt(c.getColumnIndexOrThrow("awake_min")))
+                        .put("workoutType", c.getString(c.getColumnIndexOrThrow("workout_type")))
+                        .put("workoutMin", c.getInt(c.getColumnIndexOrThrow("workout_min")))
+                        .put("aerobicMin", c.getInt(c.getColumnIndexOrThrow("aerobic_min")))
+                        .put("anaerobicMin", c.getInt(c.getColumnIndexOrThrow("anaerobic_min")))
+                        .put("avgHr", c.getInt(c.getColumnIndexOrThrow("avg_hr")))
+                        .put("maxHr", c.getInt(c.getColumnIndexOrThrow("max_hr")))
+                        .put("planNote", c.getString(c.getColumnIndexOrThrow("plan_note")))
+                        .put("source", c.getString(c.getColumnIndexOrThrow("source")))
+                        .put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at"))),
+                )
+            }
+        }
+        return arr
+    }
+
+    // ==================== 原理明 Incremental Model Official Updates ====================
+
+    fun appendModelKnowledgeUpdate(modelKey: String, title: String, summary: String, sourceUrl: String): JSONObject {
+        val now = isoNow()
+        // Dedup by model_key + title to avoid duplicating identical sync entries
+        readableDatabase.rawQuery(
+            "SELECT id FROM model_knowledge_updates WHERE model_key = ? AND title = ? LIMIT 1",
+            arrayOf(modelKey, title.take(120)),
+        ).use { c ->
+            if (c.moveToFirst()) {
+                val id = c.getLong(0)
+                val cv = ContentValues().apply {
+                    put("summary", summary.take(1800))
+                    put("source_url", sourceUrl)
+                    put("fetched_at", now)
+                }
+                writableDatabase.update("model_knowledge_updates", cv, "id = ?", arrayOf(id.toString()))
+                return JSONObject().put("id", id).put("title", title).put("summary", summary).put("sourceUrl", sourceUrl).put("fetchedAt", now)
+            }
+        }
+        val cv = ContentValues().apply {
+            put("model_key", modelKey)
+            put("title", title.take(120))
+            put("summary", summary.take(1800))
+            put("source_url", sourceUrl)
+            put("fetched_at", now)
+        }
+        val id = writableDatabase.insert("model_knowledge_updates", null, cv)
+        return JSONObject().put("id", id).put("title", title).put("summary", summary).put("sourceUrl", sourceUrl).put("fetchedAt", now)
+    }
+
+    fun listModelKnowledgeUpdates(modelKey: String = ""): JSONArray {
+        val arr = JSONArray()
+        val sql = if (modelKey.isBlank()) {
+            "SELECT * FROM model_knowledge_updates ORDER BY fetched_at DESC LIMIT 80"
+        } else {
+            "SELECT * FROM model_knowledge_updates WHERE model_key = ? ORDER BY fetched_at DESC LIMIT 30"
+        }
+        val args = if (modelKey.isBlank()) null else arrayOf(modelKey)
+        readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        .put("modelKey", c.getString(c.getColumnIndexOrThrow("model_key")))
+                        .put("title", c.getString(c.getColumnIndexOrThrow("title")))
+                        .put("summary", c.getString(c.getColumnIndexOrThrow("summary")))
+                        .put("sourceUrl", c.getString(c.getColumnIndexOrThrow("source_url")))
+                        .put("fetchedAt", c.getString(c.getColumnIndexOrThrow("fetched_at"))),
+                )
+            }
+        }
+        return arr
     }
 
     /**
@@ -545,7 +880,10 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
     }
 
     private fun cursorToTask(c: android.database.Cursor): JSONObject = JSONObject().apply {
-        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+        val id = c.getLong(c.getColumnIndexOrThrow("id"))
+        val typeIdx = c.getColumnIndex("task_type")
+        val taskType = if (typeIdx >= 0) c.getString(typeIdx).orEmpty().ifBlank { "normal" } else "normal"
+        put("id", id)
         put("title", c.getString(c.getColumnIndexOrThrow("title")))
         put("dueAt", c.getString(c.getColumnIndexOrThrow("due_at")))
         put("estimateMin", c.getInt(c.getColumnIndexOrThrow("estimate_min")))
@@ -553,6 +891,8 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         put("status", c.getString(c.getColumnIndexOrThrow("status")))
         put("blocker", c.getString(c.getColumnIndexOrThrow("blocker")))
         put("notes", c.getString(c.getColumnIndexOrThrow("notes")))
+        put("taskType", taskType)
+        put("steps", if (taskType == "project") listTaskSteps(id) else JSONArray())
         put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at")))
     }
 
