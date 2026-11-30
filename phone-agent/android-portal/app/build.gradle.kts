@@ -11,8 +11,9 @@ android {
         applicationId = "com.codeplant.portal"
         minSdk = 29
         targetSdk = 35
-        versionCode = (System.getenv("VERSION_CODE") ?: "10").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "1.0.0-standalone"
+        versionCode = (System.getenv("VERSION_CODE") ?: "11").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "1.1.0"
+        buildConfigField("String", "GITHUB_REPO", "\"TuesCool/CodePlant\"")
     }
 
     signingConfigs {

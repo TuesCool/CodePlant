@@ -1,4 +1,4 @@
-name: Build CodePlant Phone Agent (APK + Pi Server Check)
+name: Build CodePlant Phone Agent (Signed Release APK + Auto-Update)
 
 on:
   push:
@@ -7,6 +7,9 @@ on:
       - "phone-agent/**"
       - ".github/workflows/build-portal-apk.yml"
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-portal-apk:
@@ -17,6 +20,19 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Load version metadata
+        id: ver
+        working-directory: phone-agent
+        run: |
+          VER_CODE=$(grep '^versionCode=' version.properties | cut -d= -f2 | tr -d '\r')
+          VER_NAME=$(grep '^versionName=' version.properties | cut -d= -f2 | tr -d '\r')
+          WEB_VER=$(grep '^webVersion=' version.properties | cut -d= -f2 | tr -d '\r')
+          NOTES=$(grep '^releaseNotes=' version.properties | cut -d= -f2- | tr -d '\r')
+          echo "version_code=${VER_CODE:-11}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VER_NAME:-1.1.0}" >> "$GITHUB_OUTPUT"
+          echo "web_version=${WEB_VER:-$VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_notes=${NOTES:-CodePlant update}" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -32,15 +48,94 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Decode Fixed Release Keystore & Build Signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > /tmp/codeplant-release.jks
+            export KEYSTORE_PATH=/tmp/codeplant-release.jks
+            gradle assembleRelease --no-daemon --stacktrace
+            rm -f /tmp/codeplant-release.jks
+            cp app/build/outputs/apk/release/app-release.apk "/tmp/CodePlant-v${VERSION_NAME}-release.apk"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk "/tmp/CodePlant-v${VERSION_NAME}-release.apk"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Upload Portal APK Artifact
+      - name: Generate Update Manifest JSON
+        working-directory: phone-agent
+        env:
+          VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          WEB_VERSION: ${{ steps.ver.outputs.web_version }}
+          RELEASE_NOTES: ${{ steps.ver.outputs.release_notes }}
+        run: |
+          APK_FILE="/tmp/CodePlant-v${VERSION_NAME}-release.apk"
+          WEB_FILE="android-portal/app/src/main/assets/web/index.html"
+          cp "$WEB_FILE" /tmp/web-index.html
+          APK_SHA=$(sha256sum "$APK_FILE" | awk '{print $1}')
+          APK_SIZE=$(stat -c%s "$APK_FILE")
+          WEB_SHA=$(sha256sum /tmp/web-index.html | awk '{print $1}')
+          TAG="v${VERSION_NAME}"
+          REPO="${GITHUB_REPOSITORY}"
+          python3 - <<'PY'
+          import json, os, datetime
+          tag = f"v{os.environ['VERSION_NAME']}"
+          repo = os.environ['GITHUB_REPOSITORY']
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+          manifest = {
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionName": os.environ["VERSION_NAME"],
+              "webVersion": os.environ["WEB_VERSION"],
+              "apkFileName": f"CodePlant-{tag}-release.apk",
+              "apkUrl": f"{base}/CodePlant-{tag}-release.apk",
+              "apkSha256": os.popen(f"sha256sum /tmp/CodePlant-{tag}-release.apk").read().split()[0],
+              "apkSize": os.path.getsize(f"/tmp/CodePlant-{tag}-release.apk"),
+              "webBundleUrl": f"{base}/web-index.html",
+              "webSha256": os.popen("sha256sum /tmp/web-index.html").read().split()[0],
+              "notes": os.environ["RELEASE_NOTES"],
+              "publishedAt": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          with open("/tmp/update-manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          print(json.dumps(manifest, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Upload Signed APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: codeplant-portal-debug-apk
-          path: phone-agent/android-portal/app/build/outputs/apk/debug/app-debug.apk
+          name: codeplant-portal-release-apk
+          path: |
+            /tmp/CodePlant-v${{ steps.ver.outputs.version_name }}-release.apk
+            /tmp/update-manifest.json
           retention-days: 30
+
+      - name: Publish GitHub Release for In-App Auto-Update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          RELEASE_NOTES: ${{ steps.ver.outputs.release_notes }}
+        run: |
+          TAG="v${VERSION_NAME}"
+          APK_FILE="/tmp/CodePlant-${TAG}-release.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" /tmp/web-index.html /tmp/update-manifest.json --clobber
+            gh release edit "$TAG" --title "CodePlant ${TAG} (Build ${VERSION_CODE})" --notes "${RELEASE_NOTES}" --latest
+          else
+            gh release create "$TAG" "$APK_FILE" /tmp/web-index.html /tmp/update-manifest.json \
+              --title "CodePlant ${TAG} (Build ${VERSION_CODE})" \
+              --notes "${RELEASE_NOTES}" \
+              --latest
+          fi
 
   check-pi-server:
     runs-on: ubuntu-latest

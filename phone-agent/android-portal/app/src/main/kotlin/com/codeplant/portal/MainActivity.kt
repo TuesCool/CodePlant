@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
         runtime = NativeAgentRuntime.get(this)
 
         val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/live/", WebViewAssetLoader.InternalStoragePathHandler(this, runtime.updater.getWebActiveDir()))
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
@@ -121,7 +122,7 @@ class MainActivity : AppCompatActivity() {
             },
         )
 
-        webView.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
+        webView.loadUrl(runtime.updater.getWebEntryUrl())
     }
 
     override fun onResume() {
@@ -259,17 +260,87 @@ class MainActivity : AppCompatActivity() {
 
             // Models, Cache & Safety Config
             "model.save" -> {
-                runtime.cfg.saveEndpoint(
-                    role = p.optString("role", "primary"),
-                    name = p.optString("name").ifBlank { null },
-                    baseUrl = p.optString("baseUrl").ifBlank { null },
-                    apiKey = if (p.has("apiKey")) p.optString("apiKey") else null,
-                    model = p.optString("model").ifBlank { null },
-                    supportsImages = if (p.has("supportsImages")) p.optBoolean("supportsImages") else null,
-                )
-                JSONObject().put("ok", true)
+                val role = p.optString("role", "primary")
+                val baseUrl = p.optString("baseUrl").trim()
+                val model = p.optString("model").trim()
+                val apiKey = if (p.has("apiKey")) p.optString("apiKey").trim() else ""
+                val existing = runtime.cfg.getEndpoint(role)
+                val effectiveKey = if (apiKey.contains("...") || apiKey.contains("***")) existing.apiKey else apiKey
+
+                when {
+                    baseUrl.isBlank() -> JSONObject()
+                        .put("ok", false)
+                        .put("reason", "Base URL 不能为空")
+                        .put("suggestion", "请点击上方「切换」按钮选择一个模型（会自动填充 Base URL 和模型名），或手动填入 https:// 开头的接口地址。")
+                    !baseUrl.startsWith("http://") && !baseUrl.startsWith("https://") -> JSONObject()
+                        .put("ok", false)
+                        .put("reason", "Base URL 格式不正确（缺少 https:// 前缀）")
+                        .put("suggestion", "请检查地址是否完整，例如 https://open.bigmodel.cn/api/paas/v4 或 https://api.deepseek.com/v1。")
+                    model.isBlank() -> JSONObject()
+                        .put("ok", false)
+                        .put("reason", "模型 ID 不能为空")
+                        .put("suggestion", "点击上方「切换」下拉列表点选任意模型，下方模型名会自动填入。")
+                    effectiveKey.isBlank() -> JSONObject()
+                        .put("ok", false)
+                        .put("reason", "尚未填写 API Key")
+                        .put("suggestion", "请先粘贴对应服务商的 API Key（通常以 sk- 开头，或智谱 API Key），保存后再点击「测试连通」验证。")
+                    else -> {
+                        runtime.cfg.saveEndpoint(
+                            role = role,
+                            name = p.optString("name").ifBlank { null },
+                            baseUrl = baseUrl,
+                            apiKey = apiKey,
+                            model = model,
+                            supportsImages = if (p.has("supportsImages")) p.optBoolean("supportsImages") else null,
+                        )
+                        JSONObject()
+                            .put("ok", true)
+                            .put("message", "配置已保存（$model），可点击「测试连通」验证响应速度。")
+                    }
+                }
             }
             "model.test" -> runtime.llm.testEndpoint(p.optString("role", "primary"))
+
+            // In-App Update (Fixed-Signature Release APK + Persistent Web Hot-Update)
+            "update.check" -> runtime.updater.checkForUpdate()
+            "update.download" -> {
+                val res = runtime.updater.downloadUpdate { pct, read, total, stage ->
+                    pushEventToWeb(
+                        "update_progress",
+                        JSONObject()
+                            .put("percent", pct)
+                            .put("downloadedBytes", read)
+                            .put("totalBytes", total)
+                            .put("stage", stage),
+                    )
+                }
+                if (res.optBoolean("ok")) {
+                    pushEventToWeb("update_ready", res)
+                }
+                res
+            }
+            "update.apply" -> {
+                runtime.updater.applyPendingUpdate(this) { nextUrl ->
+                    runOnUiThread {
+                        webView.clearCache(true)
+                        webView.loadUrl(nextUrl)
+                    }
+                }
+            }
+            "perm.installPackages" -> {
+                runOnUiThread {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startActivity(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                                data = Uri.parse("package:$packageName")
+                            },
+                        )
+                    } else {
+                        openAppDetails()
+                    }
+                }
+                JSONObject().put("ok", true)
+            }
             "config.save" -> {
                 if (p.has("confirmMode")) runtime.cfg.confirmMode = p.optString("confirmMode")
                 if (p.has("cacheTier")) runtime.cfg.cacheTier = p.optString("cacheTier")

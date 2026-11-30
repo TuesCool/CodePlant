@@ -1,12 +1,17 @@
 package com.codeplant.portal.engine
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.core.content.ContextCompat
+import com.codeplant.portal.BuildConfig
 import com.codeplant.portal.accessibility.PortalAccessibilityService
 import com.codeplant.portal.notification.NativeNotifier
 import com.codeplant.portal.notification.PortalNotificationListener
@@ -41,6 +46,7 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
     }
     val llm = NativeLlmClient(cfg)
     val syncHub = NativeSyncHub(appContext, cfg, db)
+    val updater = AppUpdateManager(appContext)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val conversationHistory = mutableListOf<JSONObject>()
@@ -181,8 +187,8 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             return if (res.optBoolean("ok")) "🔖 已收藏链接：${res.optJSONObject("item")?.optString("title")}" else "❌ 收藏失败：${res.optString("error")}"
         }
 
-        // Prefix 3: 卡住 <task / problem> -> 2-3 actionable options with 15-min first step!
-        Regex("^卡住[：:\\s]+(.+)$").find(input)?.let { m ->
+        // Prefix 3: 破局 / 破冰 / 阻塞 / 卡住 <task / problem> -> 2-3 actionable options with 15-min first step!
+        Regex("^(?:破局|破冰|阻塞|卡住)[：:\\s]+(.+)$").find(input)?.let { m ->
             return solveBlocker(m.groupValues[1].trim())
         }
 
@@ -221,10 +227,10 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             return "${if (r.ok) "✅" else "⚠️"} ${r.message}$trace"
         }
 
-        // Prefix 6: 极速音乐播控 (~1s!)
-        parseMediaCommand(input)?.let { (action, appName) ->
-            logStep("⚡ 极速媒体控制：$action ${appName.orEmpty()}")
-            return executeMediaControl(action, appName.orEmpty())
+        // Prefix 6: 真实可见音乐 App 播控
+        parseMediaCommand(input)?.let { (action, appName, songQuery) ->
+            logStep("🎵 音乐控制：$action ${appName.orEmpty()} $songQuery".trim())
+            return executeMediaControl(action, appName.orEmpty(), songQuery)
         }
 
         // Prefix 7: 极速打开单个 App / 常用系统设置 Intent 直达 (~0.3s!)
@@ -267,8 +273,8 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         return null
     }
 
-    private fun parseMediaCommand(s: String): Pair<String, String?>? {
-        if (!Regex("(播放|暂停|下一首|上一首|听歌|放首歌|放音乐|音乐)").containsMatchIn(s)) return null
+    private fun parseMediaCommand(s: String): Triple<String, String?, String>? {
+        if (!Regex("(播放|暂停|下一首|上一首|听歌|放首歌|放一首|放音乐|音乐)").containsMatchIn(s)) return null
         if (Regex("(微信|待办|虫部落|秘塔|飞书|知识库)").containsMatchIn(s)) return null
         val action = when {
             Regex("暂停|停止播放").containsMatchIn(s) -> "pause"
@@ -276,10 +282,15 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             Regex("上一首").containsMatchIn(s) -> "prev"
             else -> "play"
         }
-        val known = listOf("网易云音乐", "QQ音乐", "汽水音乐", "酷狗音乐", "酷我音乐", "小米音乐", "Spotify")
+        val known = listOf("网易云音乐", "QQ音乐", "汽水音乐", "酷狗音乐", "酷我音乐", "小米音乐", "Apple Music", "Spotify")
         val app = known.firstOrNull { s.contains(it, ignoreCase = true) }
             ?: Regex("(?:打开|用)\\s*([^\\s，,。]{2,12}音乐)").find(s)?.groupValues?.get(1)
-        return action to app
+        var song = Regex("(?:播放|放一首|听一首|放首|听)\\s*[《「\"']?([^《》「」\"'，,。]+?)[》」\"']?$")
+            .find(s)?.groupValues?.get(1)?.trim().orEmpty()
+        if (song in setOf("音乐", "歌", "歌曲", "一首歌", "首歌", "音乐吧") || (app != null && song.equals(app, true))) {
+            song = ""
+        }
+        return Triple(action, app, song)
     }
 
     // ==================== Sequential ReAct Agent Loop with LoopGuard ====================
@@ -400,7 +411,7 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
                 "${r.message} | steps=${r.steps.joinToString("->")}"
             }
 
-            "media_control" -> executeMediaControl(args.optString("action", "play"), args.optString("appName"))
+            "media_control" -> executeMediaControl(args.optString("action", "play"), args.optString("appName"), args.optString("songQuery"))
 
             "find_and_tap" -> {
                 if (a11y == null) return "无障碍未连接"
@@ -536,15 +547,15 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             .put(
                 JSONObject().put("role", "system").put(
                     "content",
-                    "你是高效执行教练。用户任务卡住了，请给出 2 到 3 个具体破局方案，每个方案必须附带一个「15分钟内可立即开始的第一步」，简洁务实。",
+                    "你是高效执行教练。用户当前遇到推进阻碍，请给出 2 到 3 个具体破局方案，每个方案必须附带一个「15分钟内可立即启动的第一步」，简洁务实。",
                 ),
             )
-            .put(JSONObject().put("role", "user").put("content", "我在这个任务卡住了：$problem"))
+            .put(JSONObject().put("role", "user").put("content", "我在这个任务需要破局：$problem"))
         val res = llm.chatWithFailover(msgs, null, 700)
         return if (res.ok) {
-            "🛠️ 卡点破局建议（已记录状态）：\n\n${res.text}"
+            "✦ 15分钟破局方案（已标记为待破局）：\n\n${res.text}"
         } else {
-            "🛠️ 已标记卡点（离线建议）：\n1. 先用 15 分钟把卡住的环节拆成一个最小验证用例；\n2. 列出阻塞点缺少的 1 个信息并立刻发消息确认；\n3. 暂时切到下一个 P1 任务保持推进感。（模型未连：${res.error}）"
+            "✦ 已标记待破局（离线通用方案）：\n1. 先用 15 分钟把当前难题拆成一个最小验证用例；\n2. 列出缺失的 1 个关键信息并立刻发消息确认；\n3. 先完成一个 P1 小任务找回推进节奏。（模型未连：${res.error}）"
         }
     }
 
@@ -573,38 +584,89 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             .put("item", updated)
     }
 
-    private suspend fun executeMediaControl(action: String, appName: String): String {
-        val steps = mutableListOf<String>()
-        if (appName.isNotBlank()) {
-            val pkg = resolvePackageByName(appName)
-            if (pkg != null && launchPackage(pkg)) {
-                steps.add("打开 $appName")
-                delay(850L)
+    private fun detectMusicApp(preferredName: String): Pair<String, String>? {
+        if (preferredName.isNotBlank()) {
+            val resolved = resolvePackageByName(preferredName)
+            if (resolved != null) return resolved to preferredName
+        }
+        val candidates = listOf(
+            "com.netease.cloudmusic" to "网易云音乐",
+            "com.tencent.qqmusic" to "QQ音乐",
+            "com.luna.music" to "汽水音乐",
+            "com.kugou.android" to "酷狗音乐",
+            "cn.kuwo.player" to "酷我音乐",
+            "com.miui.player" to "小米音乐",
+            "com.apple.android.music" to "Apple Music",
+            "com.spotify.music" to "Spotify",
+        )
+        for ((pkg, label) in candidates) {
+            if (appContext.packageManager.getLaunchIntentForPackage(pkg) != null) {
+                return pkg to label
             }
         }
-        val keyCode = when (action.lowercase()) {
-            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
-            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
-            "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-            "toggle" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-            else -> KeyEvent.KEYCODE_MEDIA_PLAY
-        }
+        return null
+    }
+
+    private suspend fun executeMediaControl(action: String, appName: String, songQuery: String = ""): String {
         val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val now = SystemClock.uptimeMillis()
-        am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        am.dispatchMediaKeyEvent(KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0))
-        steps.add("派发媒体键 $action")
-        if (action == "play" && appName.isNotBlank()) {
-            PortalAccessibilityService.instance?.findAndTapByText("播放", timeoutMs = 700L)?.let {
-                if (it.ok) steps.add(it.message)
+        val a11y = PortalAccessibilityService.instance
+        val steps = mutableListOf<String>()
+
+        val detected = detectMusicApp(appName)
+            ?: return "❌ 未在手机上找到${if (appName.isNotBlank()) "「$appName」" else "已安装的音乐 App"}，请先安装网易云音乐 / QQ音乐 / 汽水音乐 / 小米音乐。"
+        val (pkg, label) = detected
+
+        if (a11y != null) {
+            OverlayController.show(a11y, "音乐 → $label") { abortCurrentTask("悬浮窗急停") }
+            val macro = a11y.musicPlayMacro(pkg, label, songQuery, action) { launchPackage(pkg) }
+            steps.addAll(macro.steps)
+            if (!macro.ok && action == "play") {
+                // Only dispatch media key AFTER we visibly opened the music app foreground!
+                if (a11y.currentPackageName() == pkg) {
+                    val now = SystemClock.uptimeMillis()
+                    am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY, 0))
+                    am.dispatchMediaKeyEvent(KeyEvent(now, now + 30, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY, 0))
+                    steps.add("补发播放媒体键")
+                    delay(1_000L)
+                } else {
+                    return "❌ ${macro.message}（步骤：${steps.joinToString(" → ")}）"
+                }
+            } else if (action != "play" && !macro.ok) {
+                val keyCode = when (action.lowercase()) {
+                    "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                    "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                    "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                }
+                val now = SystemClock.uptimeMillis()
+                am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+                am.dispatchMediaKeyEvent(KeyEvent(now, now + 30, KeyEvent.ACTION_UP, keyCode, 0))
+                steps.add("补发媒体键 $action")
+                delay(600L)
             }
+        } else {
+            return "❌ 无障碍控屏服务未开启，无法打开「$label」并操作播放按钮。请先前往「设置」开启无障碍服务。"
         }
-        return "✅ 媒体控制完成（${steps.joinToString(" → ")}）"
+
+        // Honest audio verification! Never falsely claim playback started if system audio is silent.
+        delay(800L)
+        val playing = am.isMusicActive
+        val trace = if (steps.isNotEmpty()) "\n链路：${steps.joinToString(" → ")}" else ""
+        return when (action) {
+            "play" -> if (playing) {
+                "✅ 已打开「$label」并开始播放${if (songQuery.isNotBlank()) "《$songQuery》" else ""}$trace"
+            } else {
+                "⚠️ 已打开「$label」并尝试点击播放，但系统暂未检测到音乐出声（可能遇到开屏弹窗、登录提示或 VIP 限制，请查看当前屏幕）。$trace"
+            }
+            "pause" -> if (!playing) "✅ 已暂停「$label」播放$trace" else "⚠️ 已触发暂停，但系统音频仍在播放$trace"
+            else -> "✅ 已在「$label」执行 $action$trace"
+        }
     }
 
     fun launchPackage(pkg: String): Boolean {
         val intent = appContext.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            // Avoid FLAG_ACTIVITY_RESET_TASK_IF_NEEDED which can flash/reset WeChat when already open!
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         } ?: return false
         return runCatching {
             appContext.startActivity(intent)
@@ -648,11 +710,23 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
 
     fun getFullStatusJson(): JSONObject = JSONObject().apply {
         val shizuku = ShizukuBridge.state.value
-        put("appVersion", "1.0.0-standalone")
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val postNotifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val batteryOk = runCatching { pm.isIgnoringBatteryOptimizations(appContext.packageName) }.getOrDefault(false)
+        put("appVersion", BuildConfig.VERSION_NAME)
+        put("versionCode", BuildConfig.VERSION_CODE)
+        put("updateState", updater.getLocalUpdateStateJson())
         put("taskState", taskState)
         put("running", isRunning())
         put("accessibilityOk", PortalAccessibilityService.isConnected())
         put("notificationListenerOk", PortalNotificationListener.isConnected)
+        put("postNotificationsOk", postNotifOk)
+        put("batteryOptIgnored", batteryOk)
+        put("installPackagesOk", updater.canInstallPackages())
         put("shizukuReady", shizuku.isReady)
         put("debugPortEnabled", cfg.debugPortEnabled)
         put("confirmMode", cfg.confirmMode)
@@ -740,10 +814,11 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put(
             toolDef(
                 "media_control",
-                "控制手机音乐播放（play/pause/next/prev）",
+                "打开真实音乐App并可见操作播放/搜歌/切歌（play/pause/next/prev）",
                 JSONObject()
                     .put("action", JSONObject().put("type", "string").put("enum", JSONArray(listOf("play", "pause", "next", "prev", "toggle"))))
-                    .put("appName", JSONObject().put("type", "string")),
+                    .put("appName", JSONObject().put("type", "string"))
+                    .put("songQuery", JSONObject().put("type", "string")),
                 listOf("action"),
             ),
         )

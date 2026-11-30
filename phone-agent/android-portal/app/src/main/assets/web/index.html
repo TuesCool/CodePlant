@@ -6,38 +6,38 @@
   <title>CodePlant // MI14 独立个人 AI 管家</title>
   <style>
     :root {
-      --bg: #0b0c0f;
-      --surface: #13161c;
-      --surface-2: #1b1f28;
+      --bg: #0b0c10;
+      --surface: #13161d;
+      --surface-2: #1b1f29;
+      --surface-elev: rgba(23, 27, 36, 0.96);
       --border: rgba(255, 255, 255, 0.08);
       --border-strong: rgba(255, 255, 255, 0.16);
-      --ink: #f3f0ea;
-      --muted: #8b93a2;
+      --ink: #f3f1ec;
+      --muted: #8c95a6;
       --accent: #ff5a26;
-      --accent-soft: rgba(255, 90, 38, 0.14);
+      --accent-soft: rgba(255, 90, 38, 0.15);
       --mint: #2ee59d;
-      --mint-soft: rgba(46, 229, 157, 0.12);
+      --mint-soft: rgba(46, 229, 157, 0.14);
       --amber: #f5a623;
-      --amber-soft: rgba(245, 166, 35, 0.13);
+      --amber-soft: rgba(245, 166, 35, 0.14);
       --sky: #58a6ff;
-      --sky-soft: rgba(88, 166, 255, 0.13);
-      --danger: #ff4d4f;
-      --danger-soft: rgba(255, 77, 79, 0.14);
+      --sky-soft: rgba(88, 166, 255, 0.14);
+      --danger: #ff5c60;
+      --danger-soft: rgba(255, 92, 96, 0.15);
       --space-1: 4px;
       --space-2: 8px;
       --space-3: 12px;
       --space-4: 16px;
-      --space-5: 24px;
-      --radius-control: 10px;
-      --radius-card: 14px;
-      --text-s: 12px;
+      --radius-control: 11px;
+      --radius-card: 16px;
+      --text-xs: 11px;
+      --text-s: 12.5px;
       --text-m: 14px;
-      --text-l: 16px;
-      --text-xl: 20px;
-      --touch-min: 44px;
-      --motion: 180ms ease-out;
+      --text-l: 15.5px;
+      --spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --motion: 220ms var(--spring);
       --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
-      --sans: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "MiSans", "Noto Sans SC", system-ui, sans-serif;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -56,9 +56,11 @@
       color: var(--ink);
       background-color: var(--bg);
       background-image:
-        radial-gradient(ellipse 80% 35% at 50% -10%, rgba(255, 90, 38, 0.10), transparent 70%),
-        radial-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px);
-      background-size: 100% 100%, 20px 20px;
+        radial-gradient(ellipse 85% 32% at 50% -10%, rgba(255, 90, 38, 0.11), transparent 70%),
+        radial-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 100% 100%, 22px 22px;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
 
     .app-shell {
@@ -72,134 +74,198 @@
     /* Header */
     .topbar {
       flex-shrink: 0;
-      padding: var(--space-3) var(--space-4) var(--space-2);
-      background: rgba(11, 12, 15, 0.92);
+      padding: 11px 14px 9px;
+      background: rgba(11, 12, 16, 0.94);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--space-2);
+      gap: 8px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
     .brand-gem {
       width: 10px;
       height: 10px;
       border-radius: 3px;
       background: var(--accent);
-      box-shadow: 0 0 12px rgba(255, 90, 38, 0.8);
+      box-shadow: 0 0 12px rgba(255, 90, 38, 0.78);
       flex-shrink: 0;
     }
+    .brand-txt { min-width: 0; }
     .brand-name {
       font-family: var(--mono);
       font-size: 13px;
       font-weight: 700;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
     }
     .brand-sub {
       font-family: var(--mono);
       font-size: 10.5px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .status-strip { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+    .status-strip { display: flex; gap: 5px; flex-shrink: 0; align-items: center; }
     .pill-led {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 3px 7px;
+      padding: 3px 8px;
       border-radius: 999px;
       font-family: var(--mono);
-      font-size: 10px;
+      font-size: 10.5px;
+      font-weight: 600;
       background: var(--surface);
       border: 1px solid var(--border);
       color: var(--muted);
       cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
-    .pill-led::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
-    .pill-led.on { color: var(--mint); border-color: rgba(46, 229, 157, 0.35); background: var(--mint-soft); }
+    .pill-led::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+    .pill-led.on { color: var(--mint); border-color: rgba(46, 229, 157, 0.38); background: var(--mint-soft); }
     .pill-led.on::before { background: var(--mint); box-shadow: 0 0 6px var(--mint); }
-    .pill-led.warn { color: var(--amber); border-color: rgba(245, 166, 35, 0.35); background: var(--amber-soft); }
+    .pill-led.warn { color: var(--amber); border-color: rgba(245, 166, 35, 0.38); background: var(--amber-soft); }
     .pill-led.warn::before { background: var(--amber); }
+    .pill-led.update-ready {
+      color: #fff;
+      background: var(--accent);
+      border-color: var(--accent);
+      animation: iosRestartPulse 2.4s ease-in-out 4;
+    }
+    .pill-led.update-ready::before { background: #fff; }
 
     /* Main Scroll Stage */
     .stage {
       flex: 1;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      padding: var(--space-3) var(--space-4) var(--space-4);
+      padding: 12px 14px 16px;
     }
     .page { display: none; animation: pageIn var(--motion); }
     .page.active { display: block; }
-    @keyframes pageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
     /* KPI Row */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: var(--space-2);
-      margin-bottom: var(--space-3);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+      margin-bottom: 12px;
     }
     .kpi {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius-card);
-      padding: 10px 10px 9px;
+      border-radius: 13px;
+      padding: 10px 8px 9px;
+      text-align: center;
     }
-    .kpi-label { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.02em; }
-    .kpi-num { font-family: var(--mono); font-size: 18px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .kpi-label {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      letter-spacing: 0.01em;
+    }
+    .kpi-num {
+      font-family: var(--mono);
+      font-size: 18px;
+      font-weight: 700;
+      margin-top: 3px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
 
     /* Unified Card Component */
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-card);
-      padding: var(--space-4);
-      margin-bottom: var(--space-3);
+      padding: 15px 14px;
+      margin-bottom: 12px;
     }
     .card-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--space-2);
-      margin-bottom: var(--space-3);
+      gap: 8px;
+      margin-bottom: 11px;
     }
-    .card-title { font-size: var(--text-l); font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: 7px; }
-    .mono-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .card-title {
+      font-size: var(--text-l);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .mono-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Typography Anti-Orphan Rules */
+    .prose, .item-sub, .banner, .note-text {
+      text-wrap: pretty;
+      line-break: strict;
+      overflow-wrap: break-word;
+      word-break: normal;
+    }
+    h1, h2, h3, .card-title, .item-title {
+      text-wrap: balance;
+    }
 
     /* Banner */
     .banner {
-      padding: 11px 13px;
+      padding: 10px 12px;
       border-radius: var(--radius-control);
       border: 1px solid var(--border-strong);
-      background: var(--surface-2);
-      font-size: 12.5px;
-      line-height: 1.5;
-      margin-bottom: var(--space-3);
+      background: rgba(24, 28, 37, 0.96);
+      font-size: var(--text-s);
+      line-height: 1.55;
+      margin-bottom: 11px;
     }
-    .banner.amber { background: var(--amber-soft); border-color: rgba(245, 166, 35, 0.35); color: #f8d898; }
-    .banner.mint { background: var(--mint-soft); border-color: rgba(46, 229, 157, 0.32); color: #a7f6d6; }
+    .banner.amber { background: rgba(42, 33, 18, 0.96); border-color: rgba(245, 166, 35, 0.42); color: #f6d591; }
+    .banner.mint { background: rgba(16, 36, 30, 0.96); border-color: rgba(46, 229, 157, 0.36); color: #a7f4d4; }
+    .banner.danger { background: rgba(44, 20, 24, 0.96); border-color: rgba(255, 92, 96, 0.44); color: #ffb4b6; }
 
     /* Form Controls */
     input, textarea {
       width: 100%;
-      background: var(--bg);
+      background: #0d1016;
       color: var(--ink);
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-control);
       padding: 10px 12px;
-      font-size: var(--text-m);
+      font-size: 13.5px;
       font-family: var(--sans);
       outline: none;
-      transition: border-color var(--motion);
+      transition: border-color var(--motion), box-shadow var(--motion);
     }
-    input:focus, textarea:focus { border-color: var(--accent); }
+    input:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(255, 90, 38, 0.14);
+    }
 
-    .row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
-    .row + .row { margin-top: var(--space-2); }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .row.nowrap { flex-wrap: nowrap; }
+    .row + .row { margin-top: 8px; }
 
     .btn {
-      min-height: 40px;
-      padding: 0 14px;
+      min-height: 39px;
+      padding: 0 13px;
       border-radius: var(--radius-control);
       border: 1px solid var(--border-strong);
       background: var(--surface-2);
@@ -212,23 +278,87 @@
       gap: 5px;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
       text-decoration: none;
-      transition: transform 80ms ease-out, opacity var(--motion);
+      transition: transform 110ms var(--spring), background var(--motion), border-color var(--motion), color var(--motion);
     }
-    .btn:active { transform: scale(0.97); }
+    .btn:active { transform: scale(0.96); }
+    .btn:disabled { opacity: 0.52; pointer-events: none; }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn.mint { background: var(--mint-soft); border-color: rgba(46, 229, 157, 0.38); color: var(--mint); }
-    .btn.sky { background: var(--sky-soft); border-color: rgba(88, 166, 255, 0.38); color: var(--sky); }
-    .btn.amber { background: var(--amber-soft); border-color: rgba(245, 166, 35, 0.38); color: var(--amber); }
-    .btn.danger { background: var(--danger-soft); border-color: rgba(255, 77, 79, 0.42); color: #ff7b72; }
-    .btn.sm { min-height: 34px; padding: 0 10px; font-size: 12px; }
+    .btn.mint { background: var(--mint-soft); border-color: rgba(46, 229, 157, 0.42); color: var(--mint); }
+    .btn.sky { background: var(--sky-soft); border-color: rgba(88, 166, 255, 0.42); color: var(--sky); }
+    .btn.amber { background: var(--amber-soft); border-color: rgba(245, 166, 35, 0.42); color: var(--amber); }
+    .btn.danger { background: var(--danger-soft); border-color: rgba(255, 92, 96, 0.44); color: #ff8588; }
+    .btn.sm { min-height: 33px; padding: 0 10px; font-size: 12px; border-radius: 9px; }
     .btn.full { width: 100%; }
 
-    /* Segmented Controls (zero native white <select>) */
+    /* iOS-style Pulsing Restart CTA (multi-cycle smooth color transition!) */
+    @keyframes iosRestartPulse {
+      0%   { background: #ff5a26; border-color: #ff7a4d; box-shadow: 0 0 0 0 rgba(255, 90, 38, 0.55); transform: scale(1); }
+      28%  { background: #f59e0b; border-color: #fbbf24; box-shadow: 0 0 18px 2px rgba(245, 158, 11, 0.45); transform: scale(1.015); }
+      56%  { background: #10b981; border-color: #34d399; box-shadow: 0 0 18px 2px rgba(16, 185, 129, 0.45); transform: scale(1); }
+      82%  { background: #3b82f6; border-color: #60a5fa; box-shadow: 0 0 16px 2px rgba(59, 130, 246, 0.42); transform: scale(1.01); }
+      100% { background: #ff5a26; border-color: #ff7a4d; box-shadow: 0 0 0 0 rgba(255, 90, 38, 0.0); transform: scale(1); }
+    }
+    .btn.ios-restart {
+      background: linear-gradient(135deg, #ff5a26, #ff7849);
+      border-color: #ff8559;
+      color: #fff;
+      font-weight: 700;
+      animation: iosRestartPulse 2.6s ease-in-out 4;
+      box-shadow: 0 4px 16px rgba(255, 90, 38, 0.32);
+    }
+
+    /* iOS Update Card */
+    .ios-update-card {
+      background: linear-gradient(180deg, rgba(26, 31, 42, 0.96), rgba(18, 21, 29, 0.98));
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      border-radius: 18px;
+      padding: 15px 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+    }
+    .ios-app-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 11px;
+    }
+    .ios-app-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(145deg, #ff6a33, #d93b12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      flex-shrink: 0;
+      box-shadow: 0 6px 16px rgba(255, 90, 38, 0.35), inset 0 1px 1px rgba(255,255,255,0.3);
+    }
+    .ios-progress-track {
+      height: 6px;
+      width: 100%;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09);
+      overflow: hidden;
+      margin: 10px 0 6px;
+      display: none;
+    }
+    .ios-progress-track.show { display: block; }
+    .ios-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ff5a26, #38bdf8, #2ee59d);
+      transition: width 260ms var(--spring);
+    }
+
+    /* Segmented Controls */
     .seg {
       display: flex;
       gap: 4px;
-      background: var(--bg);
+      background: #0d1016;
       border: 1px solid var(--border);
       border-radius: var(--radius-control);
       padding: 3px;
@@ -236,128 +366,323 @@
     .seg-btn {
       flex: 1;
       min-height: 34px;
+      padding: 0 6px;
       border: 1px solid transparent;
-      border-radius: 7px;
+      border-radius: 8px;
       background: transparent;
       color: var(--muted);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: background var(--motion), color var(--motion), border-color var(--motion);
     }
     .seg-btn.active { background: var(--surface-2); border-color: var(--accent); color: var(--ink); }
 
-    /* List Items */
-    .list-item {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-control);
-      padding: 11px 12px;
-      margin-bottom: var(--space-2);
-    }
-    .list-item.done { opacity: 0.55; }
-    .item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-    .item-title { font-size: var(--text-m); font-weight: 600; line-height: 1.4; word-break: break-word; }
-    .list-item.done .item-title { text-decoration: line-through; }
-    .item-sub { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.45; word-break: break-word; }
-    .badges { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
-    .badge {
-      font-family: var(--mono);
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 5px;
-      background: var(--surface-2);
-      color: var(--muted);
-      border: 1px solid var(--border);
-    }
-    .badge.P0 { background: var(--accent-soft); color: var(--accent); border-color: rgba(255, 90, 38, 0.35); }
-    .badge.P1 { background: var(--amber-soft); color: var(--amber); border-color: rgba(245, 166, 35, 0.35); }
-    .badge.mint { background: var(--mint-soft); color: var(--mint); border-color: rgba(46, 229, 157, 0.35); }
-    .badge.sky { background: var(--sky-soft); color: var(--sky); border-color: rgba(88, 166, 255, 0.35); }
-    .badge.danger { background: var(--danger-soft); color: #ff7b72; border-color: rgba(255, 77, 79, 0.35); }
-
-    .slot-row {
+    /* Model Selector Bar (Reference Image 8!) */
+    .model-field-label {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 10px 12px;
-      background: var(--bg);
-      border-left: 3px solid var(--accent);
-      border-radius: 8px;
-      margin-bottom: var(--space-2);
-      cursor: pointer;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      margin-top: 10px;
     }
-    .slot-row.done { border-left-color: var(--mint); opacity: 0.6; }
-    .slot-time { font-family: var(--mono); font-size: 12px; color: var(--accent); width: 88px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
-    .slot-row.done .slot-time { color: var(--mint); }
+    .model-role-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .role-ico {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .role-ico.primary { background: rgba(255, 90, 38, 0.18); color: #ff7a4d; border: 1px solid rgba(255, 90, 38, 0.38); }
+    .role-ico.backup  { background: rgba(88, 166, 255, 0.16); color: #6bb5ff; border: 1px solid rgba(88, 166, 255, 0.36); }
+    .role-ico.vision  { background: rgba(46, 229, 157, 0.15); color: #36e8a4; border: 1px solid rgba(46, 229, 157, 0.36); }
 
-    .log-box {
+    .model-picker-bar {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 13px;
+      border-radius: 12px;
+      background: #0e1118;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color var(--motion), background var(--motion);
+    }
+    .model-picker-bar.active-edit {
+      border-color: var(--accent);
+      background: rgba(255, 90, 38, 0.06);
+    }
+    .model-picker-bar:active { transform: scale(0.99); }
+    .model-picker-val {
       font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: #f3f1ec;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .model-picker-act {
+      font-size: 12px;
+      font-weight: 600;
+      color: #9ba4b5;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* High-opacity refined save/test status feedback card */
+    .feedback-card {
+      display: none;
+      margin-top: 9px;
+      padding: 10px 12px;
+      border-radius: 11px;
       font-size: 12px;
       line-height: 1.55;
-      background: #07080a;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-control);
-      padding: 11px;
-      height: 220px;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      word-break: break-word;
-      color: #d8dee9;
+      background: rgba(18, 22, 29, 0.97);
+      border: 1px solid var(--border-strong);
+      text-wrap: pretty;
+    }
+    .feedback-card.show { display: block; animation: pageIn 180ms var(--spring); }
+    .feedback-card.ok {
+      background: rgba(15, 34, 28, 0.97);
+      border-color: rgba(46, 229, 157, 0.44);
+      color: #bdf7de;
+    }
+    .feedback-card.err {
+      background: rgba(40, 20, 24, 0.97);
+      border-color: rgba(255, 92, 96, 0.46);
+      color: #ffd1d3;
+    }
+    .feedback-card .fb-head { font-weight: 700; font-size: 12.5px; margin-bottom: 2px; }
+    .feedback-card .fb-tip { color: #c7d0df; font-size: 11.8px; margin-top: 3px; }
+
+    /* Model Picker Modal List (Reference Images 1-6!) */
+    .mp-group-hdr {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 4px 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #8f98aa;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .mp-item {
+      width: 100%;
+      padding: 11px 12px;
+      margin-bottom: 6px;
+      border-radius: 11px;
+      background: #0d1016;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .mp-item.selected {
+      background: rgba(255, 90, 38, 0.13);
+      border-color: rgba(255, 90, 38, 0.72);
+    }
+    .mp-item:active { transform: scale(0.99); }
+    .mp-id {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: #f2f0ea;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .mp-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: #9aa3b4;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
     }
 
+    /* Permission Rows with Live Granted Visual State */
     .perm-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
       padding: 10px 12px;
-      background: var(--bg);
+      background: #0e1118;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--amber);
+      border-radius: 12px;
+      margin-bottom: 8px;
+      transition: border-color var(--motion), background var(--motion);
+    }
+    .perm-row.granted {
+      background: rgba(16, 33, 28, 0.72);
+      border-color: rgba(46, 229, 157, 0.25);
+      border-left-color: var(--mint);
+    }
+    .perm-info { min-width: 0; flex: 1; }
+    .perm-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.35;
+    }
+    .perm-row.granted .perm-title { color: #d5f9e8; }
+    .perm-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.45;
+      text-wrap: pretty;
+    }
+    .perm-row.granted .perm-sub { color: #7adbb2; }
+    .perm-btn-done {
+      background: rgba(46, 229, 157, 0.16) !important;
+      border-color: rgba(46, 229, 157, 0.45) !important;
+      color: #3df0a8 !important;
+      font-weight: 700;
+    }
+
+    /* List Items */
+    .list-item {
+      background: #0e1118;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+      margin-bottom: 8px;
+    }
+    .list-item.done { opacity: 0.56; }
+    .item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .item-title { font-size: 13.5px; font-weight: 600; line-height: 1.45; min-width: 0; flex: 1; }
+    .list-item.done .item-title { text-decoration: line-through; }
+    .item-sub { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
+    .badges { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .badge.P0 { background: var(--accent-soft); color: var(--accent); border-color: rgba(255, 90, 38, 0.38); }
+    .badge.P1 { background: var(--amber-soft); color: var(--amber); border-color: rgba(245, 166, 35, 0.38); }
+    .badge.mint { background: var(--mint-soft); color: var(--mint); border-color: rgba(46, 229, 157, 0.38); }
+    .badge.sky { background: var(--sky-soft); color: var(--sky); border-color: rgba(88, 166, 255, 0.38); }
+    .badge.danger { background: var(--danger-soft); color: #ff8588; border-color: rgba(255, 92, 96, 0.38); }
+
+    .slot-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      background: #0e1118;
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .slot-row.done { border-left-color: var(--mint); opacity: 0.6; }
+    .slot-time { font-family: var(--mono); font-size: 12px; color: var(--accent); width: 88px; flex-shrink: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .slot-row.done .slot-time { color: var(--mint); }
+
+    .log-box {
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.6;
+      background: #080a0e;
       border: 1px solid var(--border);
       border-radius: var(--radius-control);
-      margin-bottom: var(--space-2);
+      padding: 11px;
+      height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+      color: #d8dee9;
     }
+
+    /* Quick Action Grid (prevents ragged single-word wrapping!) */
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+      margin-bottom: 10px;
+    }
+    .quick-grid .btn { width: 100%; padding: 0 6px; font-size: 12px; }
 
     /* Docked Command Composer + 5-Tab Bottom Bar */
     .bottom-wrap {
       flex-shrink: 0;
-      background: rgba(11, 12, 15, 0.98);
+      background: rgba(11, 12, 16, 0.98);
       border-top: 1px solid var(--border-strong);
     }
-    .composer-area {
-      padding: var(--space-2) var(--space-3);
-    }
+    .composer-area { padding: 8px 12px; }
     .live-strip {
       display: none;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       padding: 6px 10px;
-      margin-bottom: var(--space-2);
+      margin-bottom: 7px;
       background: var(--surface-2);
       border: 1px solid var(--border-strong);
-      border-radius: 8px;
+      border-radius: 9px;
       font-family: var(--mono);
       font-size: 11.5px;
     }
     .live-strip.show { display: flex; }
     .live-strip-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-    .composer-row { display: flex; gap: var(--space-2); align-items: flex-end; }
+    .composer-row { display: flex; gap: 8px; align-items: flex-end; }
     .composer-row textarea {
       flex: 1;
       min-height: 42px;
       max-height: 96px;
       resize: none;
       padding: 9px 11px;
-      line-height: 1.38;
+      line-height: 1.4;
     }
 
     .tabbar {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       border-top: 1px solid var(--border);
-      background: #0d0f13;
+      background: #0d0f15;
     }
     body.typing-dock .tabbar { display: none; }
     .nav-btn {
@@ -370,10 +695,11 @@
       align-items: center;
       justify-content: center;
       gap: 2px;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
       cursor: pointer;
       position: relative;
+      white-space: nowrap;
     }
     .nav-btn .ico { font-size: 16px; line-height: 1; }
     .nav-btn.active { color: var(--accent); }
@@ -388,55 +714,65 @@
       border-radius: 0 0 2px 2px;
     }
 
-    /* Dark Bottom Sheet */
+    /* Dark iOS-style Sheet Modal */
     .sheet-mask {
       position: fixed;
       inset: 0;
       z-index: 90;
       background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       display: none;
       align-items: flex-end;
       justify-content: center;
-      padding: var(--space-3);
+      padding: 12px;
     }
-    .sheet-mask.open { display: flex; }
+    .sheet-mask.open { display: flex; animation: fadeIn 180ms ease-out; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
     .sheet-card {
       width: 100%;
       max-width: 560px;
-      max-height: 78vh;
-      background: var(--surface);
-      border: 1px solid var(--border-strong);
-      border-radius: 16px;
+      max-height: 82vh;
+      background: #141720;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 20px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      animation: sheetUp 240ms var(--spring);
     }
+    @keyframes sheetUp { from { transform: translateY(24px); opacity: 0.4; } to { transform: translateY(0); opacity: 1; } }
     .sheet-head {
       padding: 13px 16px;
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
     }
-    .sheet-body { padding: 14px 16px; overflow-y: auto; }
+    .sheet-body { padding: 12px 14px 18px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 
+    /* Refined High-Opacity Toast */
     .toast {
       position: fixed;
-      top: 58px;
+      top: 56px;
       left: 50%;
-      transform: translateX(-50%) translateY(-8px);
+      transform: translateX(-50%) translateY(-10px);
       z-index: 120;
       padding: 8px 14px;
       border-radius: 999px;
-      background: var(--surface-2);
-      border: 1px solid var(--border-strong);
+      background: rgba(20, 24, 33, 0.97);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       color: var(--ink);
       font-size: 12.5px;
+      font-weight: 500;
       opacity: 0;
       pointer-events: none;
-      transition: opacity var(--motion), transform var(--motion);
-      max-width: 90%;
+      transition: opacity 200ms var(--spring), transform 200ms var(--spring);
+      max-width: 88%;
       text-align: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     details > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); padding: 4px 0; }
@@ -445,7 +781,7 @@
 <body>
   <div id="toast" class="toast"></div>
 
-  <!-- Dark Bottom Sheet (Blocker advice / Practice / Confirm / Diagnostics) -->
+  <!-- Dark iOS Sheet (Model Picker / 破局方案 / 话术对练) -->
   <div id="sheetMask" class="sheet-mask" onclick="if(event.target===this) closeSheet()">
     <div class="sheet-card">
       <div class="sheet-head">
@@ -461,13 +797,13 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-gem"></div>
-        <div>
-          <div class="brand-name">CODEPLANT <span style="color:var(--accent)">v1.0</span></div>
+        <div class="brand-txt">
+          <div class="brand-name">CODEPLANT <span id="topVerTag" style="color:var(--accent)">v1.1.0</span></div>
           <div class="brand-sub" id="topMeta">独立桌面版 · 零端口直连</div>
         </div>
       </div>
       <div class="status-strip">
-        <span class="pill-led on" onclick="switchTab('settings')" title="零端口暴露">零端口</span>
+        <span class="pill-led update-ready" id="ledUpdate" style="display:none" onclick="switchTab('settings')">可重启更新</span>
         <span class="pill-led warn" id="ledA11y" onclick="switchTab('settings')">无障碍</span>
         <span class="pill-led" id="ledNotify" onclick="switchTab('settings')">通知</span>
       </div>
@@ -478,7 +814,7 @@
       <!-- TAB 1: 今日管家 -->
       <section id="page-today" class="page active">
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-label">待办</div><div class="kpi-num" id="kpiTodo">0</div></div>
+          <div class="kpi"><div class="kpi-label">待办事项</div><div class="kpi-num" id="kpiTodo">0</div></div>
           <div class="kpi"><div class="kpi-label">已完成</div><div class="kpi-num" id="kpiDone" style="color:var(--mint)">0</div></div>
           <div class="kpi"><div class="kpi-label">今日时段</div><div class="kpi-num" id="kpiSlots" style="color:var(--accent)">0</div></div>
           <div class="kpi"><div class="kpi-label">缓存命中</div><div class="kpi-num" id="kpiHit" style="color:var(--sky)">0%</div></div>
@@ -486,15 +822,15 @@
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">📋 待办与卡点求解</div>
+            <div class="card-title">📋 待办与破局清单</div>
             <span class="mono-meta" id="todoCountMeta">0 项</span>
           </div>
-          <div class="row" style="margin-bottom:8px">
-            <input id="todoTitle" placeholder="新增待办（支持底部输入：待办 周五前交周报）" style="flex:1;min-width:160px" />
-            <input id="todoMin" type="number" value="30" min="5" max="240" style="width:68px;text-align:center" />
+          <div class="row nowrap" style="margin-bottom:8px">
+            <input id="todoTitle" placeholder="新增待办（或底部输入：待办 周五交周报）" style="flex:1;min-width:0" />
+            <input id="todoMin" type="number" value="30" min="5" max="240" style="width:66px;text-align:center;flex-shrink:0" />
           </div>
-          <div class="row" style="margin-bottom:10px">
-            <div class="seg" id="priSeg" style="flex:1">
+          <div class="row nowrap" style="margin-bottom:10px">
+            <div class="seg" id="priSeg" style="flex:1;min-width:0">
               <button type="button" class="seg-btn" data-val="P0" onclick="pickPri('P0')">P0 紧急</button>
               <button type="button" class="seg-btn active" data-val="P1" onclick="pickPri('P1')">P1 重要</button>
               <button type="button" class="seg-btn" data-val="P2" onclick="pickPri('P2')">P2 日常</button>
@@ -504,21 +840,21 @@
           <div class="seg" id="todoFilterSeg" style="margin-bottom:10px">
             <button type="button" class="seg-btn active" data-val="all" onclick="setTodoFilter('all')">全部</button>
             <button type="button" class="seg-btn" data-val="todo" onclick="setTodoFilter('todo')">待办</button>
-            <button type="button" class="seg-btn" data-val="blocked" onclick="setTodoFilter('blocked')">卡住</button>
-            <button type="button" class="seg-btn" data-val="done" onclick="setTodoFilter('done')">完成</button>
+            <button type="button" class="seg-btn" data-val="blocked" onclick="setTodoFilter('blocked')">待破局</button>
+            <button type="button" class="seg-btn" data-val="done" onclick="setTodoFilter('done')">已完成</button>
           </div>
           <div id="tasksList"></div>
         </div>
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">⏰ 今日排期（+30% 余量 · 离线提醒）</div>
+            <div class="card-title">⏰ 今日排期（+30% 缓冲）</div>
             <button class="btn sm mint" onclick="testNotify()">🔔 测提醒</button>
           </div>
           <div class="seg" id="planSeg" style="margin-bottom:8px">
-            <button type="button" class="seg-btn active" data-val="now" onclick="pickPlanMode('now')">现在顺延(+5m)</button>
-            <button type="button" class="seg-btn" data-val="9" onclick="pickPlanMode('9')">09:00</button>
-            <button type="button" class="seg-btn" data-val="14" onclick="pickPlanMode('14')">14:00</button>
+            <button type="button" class="seg-btn active" data-val="now" onclick="pickPlanMode('now')">现在顺延</button>
+            <button type="button" class="seg-btn" data-val="9" onclick="pickPlanMode('9')">09:00起</button>
+            <button type="button" class="seg-btn" data-val="14" onclick="pickPlanMode('14')">14:00起</button>
           </div>
           <button class="btn primary full" style="margin-bottom:10px" onclick="genPlan()">⚡ 一键按优先级生成时间块</button>
           <div id="planConflict"></div>
@@ -530,40 +866,41 @@
             <div class="card-title">📈 周复盘与个人偏好</div>
             <button class="btn sm" onclick="loadWeeklyReview()">生成复盘</button>
           </div>
-          <pre id="reviewBox" class="log-box" style="height:120px">点击右上角生成本周任务完成率、卡点与下周建议...</pre>
+          <pre id="reviewBox" class="log-box" style="height:115px">点击右上角生成本周完成率、待破局项与下周建议。</pre>
           <details style="margin-top:8px">
             <summary>编辑个人偏好规则（模型对话时自动遵循）</summary>
             <textarea id="prefsInput" rows="3" style="margin:6px 0"></textarea>
-            <button class="btn sm mint" onclick="savePrefs()">💾 保存偏好</button>
+            <button class="btn sm mint" onclick="savePrefs()">保存偏好</button>
           </details>
         </div>
       </section>
 
-      <!-- TAB 2: 极速控屏与急停 -->
+      <!-- TAB 2: 控屏与急停 -->
       <section id="page-control" class="page">
         <div id="a11yBanner"></div>
         <div id="confirmBox"></div>
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">📱 极速控屏执行流</div>
+            <div class="card-title">📱 手机控屏执行流</div>
             <span class="mono-meta" id="taskStateTag">IDLE</span>
           </div>
           <div class="banner mint" style="margin-bottom:10px">
-            <strong>悬浮 1 秒急停已内置：</strong> 执行控屏或微信任务时，屏幕顶部会出现 <code>■ 停止</code> 悬浮胶囊，切到任何 App 都可随时 1 秒强制中止。
+            <strong>悬浮急停已内置：</strong> 执行微信或控屏任务时，屏幕顶部会出现 <code>■ 停止</code> 悬浮胶囊，切到任意应用均可随时一键中止。
           </div>
-          <div class="row" style="margin-bottom:10px">
-            <button class="btn sm primary" onclick="quickRun('给文件传输助手发消息：CodePlant 独立版极速测试')">⚡ 2秒发微信</button>
-            <button class="btn sm" onclick="quickRun('打开网易云音乐播放音乐')">🎵 1秒播音乐</button>
-            <button class="btn sm" onclick="scanApps()">📦 本机App</button>
-            <button class="btn sm" onclick="resetChat()">🧹 清会话</button>
-            <button class="btn sm danger" onclick="abortRun()">■ 急停</button>
+          <div class="quick-grid">
+            <button class="btn sm primary" onclick="quickRun('给文件传输助手发消息：CodePlant 测试消息')">💬 微信测试</button>
+            <button class="btn sm" onclick="quickRun('打开音乐播放音乐')">🎵 打开播歌</button>
+            <button class="btn sm" onclick="scanApps()">📦 本机应用</button>
+            <button class="btn sm" onclick="quickRun('打开WLAN')">📶 系统WLAN</button>
+            <button class="btn sm" onclick="resetChat()">🧹 清空会话</button>
+            <button class="btn sm danger" onclick="abortRun()">■ 立即急停</button>
           </div>
-          <div id="agentLog" class="log-box">独立版引擎已就绪。支持底部直接发指令：
+          <div id="agentLog" class="log-box">独立端侧引擎已就绪，支持直接发送指令：
 • 给文件传输助手发消息：你好
-• 打开网易云音乐播放音乐
+• 打开网易云音乐播放晴天 / 播放音乐
 • 待办 周五前完成周报
-• 卡住 接口报 401
+• 破局 接口返回 401 推进受阻
 • 想法 / 语录 / 话术 / 收藏 https://...
 • 虫部落搜索 端侧Agent 推到飞书</div>
           <div id="appsOut" class="item-sub" style="margin-top:8px;display:none"></div>
@@ -573,37 +910,38 @@
           <div class="card-head">
             <div class="card-title">💬 微信来信监听与白名单</div>
           </div>
-          <div class="row" style="margin-bottom:8px">
-            <input id="wxWhitelist" placeholder="自动回复白名单，逗号分隔（如 文件传输助手, 家人）" style="flex:1" />
+          <div class="row nowrap" style="margin-bottom:8px">
+            <input id="wxWhitelist" placeholder="自动回复白名单，逗号分隔（如 文件传输助手）" style="flex:1;min-width:0" />
             <button class="btn sm" onclick="saveWxWhitelist()">保存</button>
           </div>
           <div id="wxEventsList"></div>
         </div>
       </section>
 
-      <!-- TAB 3: 收集箱 · 话术训练 · 虫部落/秘塔检索 -->
+      <!-- TAB 3: 收集箱 · 话术训练 · 虫部落/秘塔 -->
       <section id="page-capture" class="page">
         <div class="card">
           <div class="card-head">
-            <div class="card-title">🔖 快速收集（网页 / 想法 / 语录 / 话术 / 教程）</div>
+            <div class="card-title">🔖 快速收集入库</div>
+            <span class="mono-meta">SQLite 本地</span>
           </div>
           <div class="seg" id="capKindSeg" style="margin-bottom:8px">
             <button type="button" class="seg-btn active" data-val="url" onclick="pickCapKind('url')">网页链接</button>
-            <button type="button" class="seg-btn" data-val="idea" onclick="pickCapKind('idea')">想法</button>
+            <button type="button" class="seg-btn" data-val="idea" onclick="pickCapKind('idea')">灵感</button>
             <button type="button" class="seg-btn" data-val="quote" onclick="pickCapKind('quote')">语录</button>
             <button type="button" class="seg-btn" data-val="script" onclick="pickCapKind('script')">话术卡</button>
           </div>
-          <input id="capTitle" placeholder="标题或网页 https://... 链接" style="margin-bottom:7px" />
-          <textarea id="capContent" rows="3" placeholder="正文、原句出处或教程步骤（网页链接模式可留空自动抓取）" style="margin-bottom:7px"></textarea>
-          <div class="row">
-            <input id="capTags" placeholder="标签（如 做饭, 健身, 拒绝）" style="flex:1" />
+          <input id="capTitle" placeholder="标题或 https:// 网页链接" style="margin-bottom:7px" />
+          <textarea id="capContent" rows="3" placeholder="正文、原句出处或步骤要点（链接模式可留空自动抓取）" style="margin-bottom:7px"></textarea>
+          <div class="row nowrap">
+            <input id="capTags" placeholder="标签（如 沟通, 健身, 效率）" style="flex:1;min-width:0" />
             <button class="btn primary" onclick="submitCapture()">📥 入库</button>
           </div>
         </div>
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">🗣️ 每日话术对练（1/3/7/21 天艾宾浩斯）</div>
+            <div class="card-title">🗣️ 每日话术对练</div>
             <span class="mono-meta" id="practiceCountMeta">0 条待练</span>
           </div>
           <div id="practiceList"></div>
@@ -611,15 +949,15 @@
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">🔍 虫部落直达链接 + 推飞书</div>
-            <span class="mono-meta">点击直达浏览器</span>
+            <div class="card-title">🔍 虫部落直达链接</div>
+            <span class="mono-meta">点击直达网页</span>
           </div>
-          <div class="row" style="margin-bottom:8px">
-            <input id="cblQuery" placeholder="输入关键词抓取虫部落真实直链..." style="flex:1" />
+          <div class="row nowrap" style="margin-bottom:8px">
+            <input id="cblQuery" placeholder="输入关键词抓取虫部落真实直链..." style="flex:1;min-width:0" />
             <button class="btn primary" onclick="runChongbuluo()">抓取</button>
           </div>
           <div id="cblActions" class="row" style="margin-bottom:8px;display:none">
-            <button class="btn sm sky" onclick="pushCblFeishu()">🚀 推到飞书卡片</button>
+            <button class="btn sm sky" onclick="pushCblFeishu()">🚀 推飞书卡片</button>
             <button class="btn sm mint" onclick="saveCblKb()">📥 存知识库</button>
           </div>
           <div id="cblLinksBox"></div>
@@ -628,18 +966,18 @@
         <div class="card">
           <div class="card-head">
             <div class="card-title">🚀 秘塔 AI 检索</div>
-            <span class="mono-meta">自动落盘 Markdown</span>
+            <span class="mono-meta">自动存 Markdown</span>
           </div>
           <div class="seg" id="metasoSeg" style="margin-bottom:8px">
             <button type="button" class="seg-btn active" data-val="webpage" onclick="pickMetasoScope('webpage')">全网</button>
             <button type="button" class="seg-btn" data-val="document" onclick="pickMetasoScope('document')">文库</button>
             <button type="button" class="seg-btn" data-val="scholar" onclick="pickMetasoScope('scholar')">学术</button>
           </div>
-          <div class="row" style="margin-bottom:8px">
-            <input id="metasoQuery" placeholder="输入研究问题（需先在设置页填秘塔 Key）" style="flex:1" />
+          <div class="row nowrap" style="margin-bottom:8px">
+            <input id="metasoQuery" placeholder="输入研究问题（需先在设置页填秘塔 Key）" style="flex:1;min-width:0" />
             <button class="btn sky" onclick="runMetaso()">检索</button>
           </div>
-          <pre id="metasoOut" class="log-box" style="height:110px">支持秘塔直连检索并自动保存 Markdown。</pre>
+          <pre id="metasoOut" class="log-box" style="height:105px">支持秘塔直连检索并自动落盘 Markdown。</pre>
         </div>
       </section>
 
@@ -647,11 +985,11 @@
       <section id="page-kb" class="page">
         <div class="card">
           <div class="card-head">
-            <div class="card-title">🧠 统一本地知识库（SQLite）</div>
+            <div class="card-title">🧠 本地统一知识库</div>
             <span class="mono-meta" id="kbCountMeta">0 条</span>
           </div>
-          <div class="row" style="margin-bottom:8px">
-            <input id="kbQuery" placeholder="搜索标题、正文或标签..." style="flex:1" />
+          <div class="row nowrap" style="margin-bottom:8px">
+            <input id="kbQuery" placeholder="搜索标题、正文或标签..." style="flex:1;min-width:0" />
             <button class="btn sm sky" onclick="searchKb()">搜索</button>
           </div>
           <div class="seg" id="kbKindSeg" style="margin-bottom:10px">
@@ -666,23 +1004,183 @@
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">🔄 外部平台单向同步状态 (sync_state)</div>
+            <div class="card-title">🔄 外部平台同步记录</div>
+            <span class="mono-meta">sync_state</span>
           </div>
           <div id="syncStateList"></div>
         </div>
       </section>
 
-      <!-- TAB 5: 设置 · 权限引导 · 模型与缓存 · 诊断日志 -->
+      <!-- TAB 5: 设置 · 软件更新 · 权限状态 · 模型选择器 · 连接器 -->
       <section id="page-settings" class="page">
+
+        <!-- iOS-Style Software Update Card -->
+        <div class="ios-update-card">
+          <div class="ios-app-row">
+            <div class="ios-app-icon">⚡</div>
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+                <strong style="font-size:15px;white-space:nowrap">软件更新</strong>
+                <span class="badge sky" id="updBadge">v1.1.0 · 固定签名</span>
+              </div>
+              <div class="item-sub" id="updSubtitle" style="margin-top:3px">点击检查是否有新版本，后台下载期间不中断当前使用</div>
+            </div>
+          </div>
+
+          <div id="updNotesBox" class="banner" style="display:none;margin-bottom:10px;font-size:12px"></div>
+
+          <div id="updProgressTrack" class="ios-progress-track">
+            <div id="updProgressFill" class="ios-progress-fill"></div>
+          </div>
+          <div id="updProgressText" class="mono-meta" style="display:none;margin-bottom:9px">准备下载...</div>
+
+          <div class="row nowrap" id="updBtnRow">
+            <button class="btn" id="btnCheckUpd" style="flex:1" onclick="checkAppUpdate()">检查更新</button>
+            <button class="btn primary" id="btnDownloadUpd" style="flex:1;display:none" onclick="downloadAppUpdate()">后台下载更新</button>
+            <button class="btn ios-restart" id="btnRestartUpd" style="flex:1;display:none" onclick="restartAndApplyUpdate()">↻ 立即重启生效</button>
+          </div>
+        </div>
+
+        <!-- Permissions with Live Granted Visual Feedback -->
         <div class="card">
           <div class="card-head">
-            <div class="card-title">🛡️ 安全架构与端口状态</div>
+            <div class="card-title">🔑 手机权限状态（MI14）</div>
+            <span class="mono-meta" id="permSummaryMeta">检测中</span>
+          </div>
+
+          <div class="perm-row" id="permRowApp">
+            <div class="perm-info">
+              <div class="perm-title">1. 受限设置与后台弹出</div>
+              <div class="perm-sub" id="permAppSub">详情页右上角允许受限设置，并开启后台弹出界面</div>
+            </div>
+            <button class="btn sm primary" id="btnPermApp" onclick="callNative('perm.appDetails')">去设置 →</button>
+          </div>
+
+          <div class="perm-row" id="permRowA11y">
+            <div class="perm-info">
+              <div class="perm-title">2. 无障碍控屏服务</div>
+              <div class="perm-sub" id="permA11ySub">检测中...</div>
+            </div>
+            <button class="btn sm primary" id="btnPermA11y" onclick="callNative('perm.accessibility')">去开启 →</button>
+          </div>
+
+          <div class="perm-row" id="permRowPostNotif">
+            <div class="perm-info">
+              <div class="perm-title">3. 系统通知权限</div>
+              <div class="perm-sub" id="permPostNotifSub">用于离线排期、晨间计划与晚间复盘提醒</div>
+            </div>
+            <button class="btn sm primary" id="btnPermPostNotif" onclick="callNative('perm.notifications')">去开启 →</button>
+          </div>
+
+          <div class="perm-row" id="permRowListener">
+            <div class="perm-info">
+              <div class="perm-title">4. 微信通知监听</div>
+              <div class="perm-sub" id="permListenerSub">实时感知微信来信与白名单草稿（可选）</div>
+            </div>
+            <button class="btn sm" id="btnPermListener" onclick="callNative('perm.notificationListener')">去开启 →</button>
+          </div>
+
+          <div class="perm-row" id="permRowBattery">
+            <div class="perm-info">
+              <div class="perm-title">5. 忽略电池优化</div>
+              <div class="perm-sub" id="permBatterySub">防止澎湃 OS 清理后台导致定时提醒延误</div>
+            </div>
+            <button class="btn sm" id="btnPermBattery" onclick="callNative('perm.battery')">去放行 →</button>
+          </div>
+
+          <div class="perm-row" id="permRowInstall" style="margin-bottom:0">
+            <div class="perm-info">
+              <div class="perm-title">6. 应用内安装更新权限</div>
+              <div class="perm-sub" id="permInstallSub">允许下载新版后点击重启直接固定签名覆盖安装</div>
+            </div>
+            <button class="btn sm" id="btnPermInstall" onclick="callNative('perm.installPackages')">去授权 →</button>
+          </div>
+        </div>
+
+        <!-- Model Config with Image-8 Selector Bars + Icons + Scrollable Sheet -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">🤖 模型选择与直连配置</div>
+            <span class="mono-meta" id="activeRoleBadge">编辑中：主模型</span>
+          </div>
+
+          <!-- Role 1: Primary Model -->
+          <div class="model-field-label" style="margin-top:0">
+            <span class="model-role-title">
+              <span class="role-ico primary" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              </span>
+              主对话 / 控屏模型
+            </span>
+            <span class="badge" id="primaryAuthTag">未填KEY</span>
+          </div>
+          <button type="button" class="model-picker-bar active-edit" id="barPrimary" onclick="openModelPicker('primary')">
+            <span class="model-picker-val" id="valPrimary">deepseek / deepseek-chat</span>
+            <span class="model-picker-act">▼ 切换</span>
+          </button>
+
+          <!-- Role 2: Backup Model -->
+          <div class="model-field-label">
+            <span class="model-role-title">
+              <span class="role-ico backup" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </span>
+              备用模型（自动故障切换）
+            </span>
+            <span class="badge" id="backupAuthTag">未填KEY</span>
+          </div>
+          <button type="button" class="model-picker-bar" id="barBackup" onclick="openModelPicker('backup')">
+            <span class="model-picker-val" id="valBackup">modelscope-free / Qwen/Qwen3-30B-A3B-Instruct</span>
+            <span class="model-picker-act">▼ 切换</span>
+          </button>
+
+          <!-- Role 3: Vision Sidecar Model -->
+          <div class="model-field-label">
+            <span class="model-role-title">
+              <span class="role-ico vision" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </span>
+              视觉识屏模型（自绘页定位）
+            </span>
+            <span class="badge" id="visionAuthTag">未填KEY</span>
+          </div>
+          <button type="button" class="model-picker-bar" id="barVision" onclick="openModelPicker('vision')">
+            <span class="model-picker-val" id="valVision">bigmodel-free / glm-4.6v-flash</span>
+            <span class="model-picker-act">▼ 切换</span>
+          </button>
+
+          <!-- Role Switcher + Auto-filled Inputs -->
+          <div class="seg" id="epRoleSeg" style="margin:12px 0 9px">
+            <button type="button" class="seg-btn active" data-val="primary" onclick="selectEpRole('primary')">⚡ 主模型</button>
+            <button type="button" class="seg-btn" data-val="backup" onclick="selectEpRole('backup')">🛡️ 备用模型</button>
+            <button type="button" class="seg-btn" data-val="vision" onclick="selectEpRole('vision')">👁️ 视觉识屏</button>
+          </div>
+
+          <input id="epUrl" placeholder="Base URL（点选上方模型后自动填充）" style="margin-bottom:7px" />
+          <input id="epModel" placeholder="模型 ID（点选上方模型后自动填充）" style="margin-bottom:7px" />
+          <input id="epKey" type="password" placeholder="粘贴对应平台 API Key 后点保存..." style="margin-bottom:9px" />
+
+          <div class="row nowrap">
+            <button class="btn primary" style="flex:1" onclick="saveEndpoint()">💾 保存配置</button>
+            <button class="btn sky" onclick="testEndpoint()">⚡ 测试连通</button>
+          </div>
+
+          <!-- Refined high-opacity feedback card -->
+          <div id="modelFeedbackCard" class="feedback-card">
+            <div class="fb-head" id="modelFbHead"></div>
+            <div class="fb-tip" id="modelFbTip"></div>
+          </div>
+
+          <div class="mono-meta" id="tokenTelemetry" style="margin-top:10px;white-space:normal;line-height:1.5">Token 遥测：0 次请求 · 缓存命中 0%</div>
+        </div>
+
+        <!-- Safety Policy -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">🛡️ 安全策略与零端口保护</div>
             <span class="badge mint">零端口暴露</span>
           </div>
-          <div class="banner mint" style="margin-bottom:10px">
-            <strong>按 APK_PLAN 安全建议已彻底关闭旧 18788 调试端口与硬编码开发令牌。</strong> 所有界面、数据库、AI 调用与控屏均在 APK 进程内直连运行，不再依赖 Termux 或开放局域网端口。
-          </div>
-          <div class="item-sub" style="margin-bottom:6px">敏感操作三档确认模式（支付/密码/验证码/银行黑名单在任何模式下均强制拦截交还）：</div>
+          <div class="item-sub" style="margin-bottom:8px">旧调试端口已永久关闭，密码/支付/验证码与银行应用在任意模式下均强制交还本人操作：</div>
           <div class="seg" id="confirmModeSeg">
             <button type="button" class="seg-btn" data-val="step" onclick="setConfirmMode('step')">逐步确认</button>
             <button type="button" class="seg-btn active" data-val="sensitive" onclick="setConfirmMode('sensitive')">敏感确认</button>
@@ -690,60 +1188,14 @@
           </div>
         </div>
 
+        <!-- Connectors -->
         <div class="card">
           <div class="card-head">
-            <div class="card-title">🔑 手机权限一键引导（MI14 HyperOS）</div>
-          </div>
-          <div class="perm-row">
-            <div><div class="item-title">1. 受限设置 & 后台弹出界面</div><div class="item-sub">详情页右上角 ⋮ 允许受限设置；权限管理开启后台弹出始终允许</div></div>
-            <button class="btn sm primary" onclick="callNative('perm.appDetails')">去设置</button>
-          </div>
-          <div class="perm-row">
-            <div><div class="item-title">2. 无障碍控屏服务</div><div class="item-sub" id="permA11ySub">检测中...</div></div>
-            <button class="btn sm sky" onclick="callNative('perm.accessibility')">去开启</button>
-          </div>
-          <div class="perm-row">
-            <div><div class="item-title">3. 通知权限 & 微信通知监听</div><div class="item-sub" id="permNotifySub">督促提醒与微信来信监听</div></div>
-            <div class="row">
-              <button class="btn sm" onclick="callNative('perm.notifications')">通知</button>
-              <button class="btn sm" onclick="callNative('perm.notificationListener')">监听</button>
-            </div>
-          </div>
-          <div class="perm-row">
-            <div><div class="item-title">4. 忽略电池优化（防杀后台）</div><div class="item-sub">确保 08:30 / 21:30 离线提醒准时送达</div></div>
-            <button class="btn sm" onclick="callNative('perm.battery')">去放行</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🤖 大模型直连 + 备用故障切换 + 视觉识屏</div>
-          </div>
-          <div class="item-sub" style="margin-bottom:8px">一键套用预设填入下方编辑框（推荐：主模型用 DeepSeek 强缓存，备用/视觉用智谱免费 GLM-4.6V-Flash）：</div>
-          <div class="row" id="presetChips" style="margin-bottom:10px"></div>
-
-          <div class="seg" id="epRoleSeg" style="margin-bottom:8px">
-            <button type="button" class="seg-btn active" data-val="primary" onclick="selectEpRole('primary')">主模型</button>
-            <button type="button" class="seg-btn" data-val="backup" onclick="selectEpRole('backup')">备用故障切换</button>
-            <button type="button" class="seg-btn" data-val="vision" onclick="selectEpRole('vision')">视觉识屏</button>
-          </div>
-          <input id="epUrl" placeholder="Base URL（如 https://api.deepseek.com/v1）" style="margin-bottom:7px" />
-          <input id="epModel" placeholder="模型名（如 deepseek-chat / glm-4.6v-flash）" style="margin-bottom:7px" />
-          <input id="epKey" type="password" placeholder="API Key (sk-...)" style="margin-bottom:8px" />
-          <div class="row">
-            <button class="btn primary" style="flex:1" onclick="saveEndpoint()">💾 保存该角色模型</button>
-            <button class="btn sky" onclick="testEndpoint()">⚡ 测试连通</button>
-          </div>
-          <div id="modelTestRes" class="item-sub" style="margin-top:7px"></div>
-          <div class="mono-meta" id="tokenTelemetry" style="margin-top:8px">Token 遥测：0 次请求 · 缓存命中 0%</div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🔌 平台连接器（飞书 · Notion · 语雀 · Obsidian · 秘塔）</div>
+            <div class="card-title">🔌 外部平台连接器</div>
+            <span class="mono-meta">单向同步</span>
           </div>
           <div class="list-item">
-            <div class="item-title" style="margin-bottom:6px">飞书群机器人 Webhook（推荐免审推送卡片）</div>
+            <div class="item-title" style="margin-bottom:6px">飞书群机器人 Webhook</div>
             <input id="connFeishuWebhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." style="margin-bottom:6px" />
             <div class="row">
               <button class="btn sm" onclick="saveConn('feishu')">保存</button>
@@ -756,7 +1208,7 @@
             <div class="row">
               <button class="btn sm" onclick="saveConn('notion')">保存</button>
               <button class="btn sm sky" onclick="testConn('notion')">测连通</button>
-              <button class="btn sm mint" onclick="syncConn('notion')">同步到 KB</button>
+              <button class="btn sm mint" onclick="syncConn('notion')">同步知识库</button>
             </div>
           </div>
           <div class="list-item">
@@ -772,7 +1224,7 @@
             <input id="connObsPath" placeholder="/sdcard/Documents/Obsidian" style="margin-bottom:6px" />
             <div class="row">
               <button class="btn sm" onclick="saveConn('obsidian')">保存</button>
-              <button class="btn sm mint" onclick="syncConn('obsidian')">导入 .md</button>
+              <button class="btn sm mint" onclick="syncConn('obsidian')">导入笔记</button>
             </div>
           </div>
           <div class="list-item" style="margin-bottom:0">
@@ -782,15 +1234,16 @@
           </div>
         </div>
 
+        <!-- Diagnostics -->
         <div class="card">
           <div class="card-head">
             <div class="card-title">🩺 诊断与运行日志</div>
-            <div class="row">
-              <button class="btn sm sky" onclick="copyDiagLogs()">📋 复制日志</button>
+            <div class="row nowrap" style="gap:6px">
+              <button class="btn sm sky" onclick="copyDiagLogs()">📋 复制</button>
               <button class="btn sm danger" onclick="clearDiagLogs()">清空</button>
             </div>
           </div>
-          <pre id="diagLogsBox" class="log-box" style="height:140px">等待日志...</pre>
+          <pre id="diagLogsBox" class="log-box" style="height:135px">等待日志...</pre>
         </div>
       </section>
     </main>
@@ -803,8 +1256,8 @@
           <button class="btn sm danger" onclick="abortRun()">■ 停止</button>
         </div>
         <div class="composer-row">
-          <textarea id="chatInput" rows="1" placeholder="输入指令（待办/卡住/想法/话术/发微信/播音乐/搜虫部落）..."></textarea>
-          <button class="btn primary" id="sendBtn" style="height:42px;padding:0 16px" onclick="sendChat()">▶ 执行</button>
+          <textarea id="chatInput" rows="1" placeholder="输入指令（待办 / 破局 / 想法 / 发微信 / 播音乐 / 虫部落）..."></textarea>
+          <button class="btn primary" id="sendBtn" style="height:42px;padding:0 15px" onclick="sendChat()">▶ 执行</button>
         </div>
       </div>
 
@@ -819,6 +1272,138 @@
   </div>
 
   <script>
+    // Full Model Catalog matching user screenshots (Images 1-6 + Qwen/ModelScope/DashScope)
+    const MODEL_CATALOG = [
+      {
+        providerId: "bigmodel-free",
+        groupLabel: "智谱 GLM 免费系列",
+        baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+        models: [
+          { id: "glm-4.5", ctx: "128k" },
+          { id: "glm-4.5-air", ctx: "128k" },
+          { id: "glm-4.6", ctx: "128k" },
+          { id: "glm-4.6v-flash", vision: true, ctx: "128k" },
+          { id: "glm-4.7", ctx: "128k" },
+          { id: "glm-4.7-flash", ctx: "128k" },
+          { id: "glm-5", ctx: "128k" },
+          { id: "glm-5-turbo", ctx: "128k" },
+          { id: "glm-5.1", ctx: "128k" },
+          { id: "glm-5.2", ctx: "128k" },
+          { id: "glm-5.3", ctx: "128k" },
+          { id: "glm-5.3-flash", reason: true, ctx: "128k" },
+          { id: "glm-5.3-flashx", reason: true, ctx: "128k" },
+          { id: "glm-5.3-flashx-legal", reason: true, ctx: "128k" },
+          { id: "glm-5.4", ctx: "128k" }
+        ]
+      },
+      {
+        providerId: "deepseek-official",
+        groupLabel: "DEEPSEEK 官方（高缓存命中）",
+        baseUrl: "https://api.deepseek.com/v1",
+        models: [
+          { id: "deepseek-chat", ctx: "128k" },
+          { id: "deepseek-reasoner", reason: true, ctx: "128k" },
+          { id: "deepseek-flash", reason: true, ctx: "128k" },
+          { id: "deepseek-v4-pro", ctx: "128k" }
+        ]
+      },
+      {
+        providerId: "modelscope-free",
+        groupLabel: "魔搭 ModelScope 免费推理",
+        baseUrl: "https://api-inference.modelscope.cn/v1",
+        models: [
+          { id: "Qwen/Qwen3-30B-A3B-Instruct", ctx: "128k" },
+          { id: "Qwen/Qwen3-32B", reason: true, ctx: "128k" },
+          { id: "Qwen/Qwen2.5-VL-72B-Instruct", vision: true, ctx: "128k" },
+          { id: "deepseek-ai/DeepSeek-R1", reason: true, ctx: "128k" }
+        ]
+      },
+      {
+        providerId: "dashscope",
+        groupLabel: "阿里云百炼 Qwen 官方",
+        baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        models: [
+          { id: "qwen-plus", ctx: "128k" },
+          { id: "qwen-turbo", ctx: "128k" },
+          { id: "qwen3-max", reason: true, ctx: "256k" },
+          { id: "qwen-vl-max", vision: true, ctx: "128k" }
+        ]
+      },
+      {
+        providerId: "google-gemini",
+        groupLabel: "GOOGLE GEMINI 系列",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+        models: [
+          { id: "gemini-4-argon", vision: true, reason: true, ctx: "1049k" },
+          { id: "gemini-4-carbon", vision: true, reason: true, ctx: "1049k" },
+          { id: "gemini-4-hydrogen", vision: true, reason: true, ctx: "1049k" },
+          { id: "gemini-4-neon", vision: true, reason: true, ctx: "1049k" },
+          { id: "gemini-flash-latest", vision: true, reason: true, ctx: "1049k" },
+          { id: "gemini-flash-lite-latest", vision: true, reason: true, ctx: "1049k" },
+          { id: "gemini-pro-latest", vision: true, reason: true, ctx: "1049k" },
+          { id: "gemini-robotics-er-2-preview", vision: true, reason: true, ctx: "131k" },
+          { id: "gemma-4-26b-a4b-it", vision: true, reason: true, ctx: "262k" },
+          { id: "gemma-4-31b-it", vision: true, reason: true, ctx: "262k" }
+        ]
+      },
+      {
+        providerId: "anthropic",
+        groupLabel: "CLAUDE / ANTHROPIC 系列",
+        baseUrl: "https://api.anthropic.com/v1",
+        models: [
+          { id: "claude-haiku-4-5-20251001", vision: true, reason: true, ctx: "200k" },
+          { id: "claude-haiku-5-5", vision: true, reason: true, ctx: "1000k" },
+          { id: "claude-opus-4-5", vision: true, reason: true, ctx: "200k" },
+          { id: "claude-opus-4-5-20251101", vision: true, reason: true, ctx: "200k" },
+          { id: "claude-opus-4-6", vision: true, reason: true, ctx: "1000k" },
+          { id: "claude-opus-4-7", vision: true, reason: true, ctx: "1000k" },
+          { id: "claude-opus-4-8", vision: true, reason: true, ctx: "1000k" },
+          { id: "claude-opus-5", vision: true, reason: true, ctx: "1000k" },
+          { id: "claude-opus-5-5", vision: true, reason: true, ctx: "1000k" },
+          { id: "claude-sonnet-4-5", vision: true, reason: true, ctx: "200k" },
+          { id: "claude-sonnet-4-5-20250929", vision: true, reason: true, ctx: "200k" },
+          { id: "claude-sonnet-4-6", vision: true, reason: true, ctx: "1000k" },
+          { id: "claude-sonnet-5", vision: true, reason: true, ctx: "1000k" }
+        ]
+      },
+      {
+        providerId: "openai",
+        groupLabel: "OPENAI / GPT 系列",
+        baseUrl: "https://api.openai.com/v1",
+        models: [
+          { id: "gpt-4o-mini", vision: true, ctx: "128k" },
+          { id: "gpt-4o-2024-08-06", vision: true, ctx: "128k" },
+          { id: "gpt-4o-2024-11-20", vision: true, ctx: "128k" },
+          { id: "gpt-5", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5-mini", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5-nano", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5-pro", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5.1", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5.2", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5.2-pro", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5.3-codex", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5.4", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-5.4-mini", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5.4-nano", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5.4-pro", vision: true, reason: true, ctx: "1050k" },
+          { id: "gpt-5.5-pro", vision: true, reason: true, ctx: "1050k" },
+          { id: "gpt-5.6-cyber", vision: true, reason: true, ctx: "400k" },
+          { id: "gpt-5.6-luna", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-5.6-sol", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-5.6-terra", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-6-astra", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-6-cyber", vision: true, reason: true, ctx: "1050k" },
+          { id: "gpt-6-luna", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-6-sol", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-6.1-sol", vision: true, reason: true, ctx: "500k" },
+          { id: "gpt-6.1-terra", vision: true, reason: true, ctx: "500k" },
+          { id: "gpt-6.2-astra", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-6.2-sol", vision: true, reason: true, ctx: "272k" },
+          { id: "gpt-daybreak-blue-latest", vision: true, reason: true, ctx: "1050k" }
+        ]
+      }
+    ];
+
     let appState = null;
     let currentTab = "today";
     let selPri = "P1";
@@ -828,9 +1413,12 @@
     let selMetasoScope = "webpage";
     let selKbKind = "all";
     let selEpRole = "primary";
+    let pickerRole = "primary";
     let lastCblData = null;
+    let updateUiState = "idle"; // idle | checking | up_to_date | update_available | downloading | ready_to_restart
+    let updateMeta = null;
 
-    // ---------- Native RPC Bridge (Zero HTTP Server, Pure In-Process!) ----------
+    // ---------- Native RPC Bridge ----------
     const rpcWaiters = new Map();
     let rpcSeq = 0;
 
@@ -860,7 +1448,7 @@
 
     window.__onNativeEvent = function (event, data) {
       if (event === "task_start") {
-        setLive(true, "🤖 执行中：" + (data.input || "").slice(0, 32));
+        setLive(true, "🤖 执行中：" + (data.input || "").slice(0, 30));
         appendLog("\n🧑 你: " + data.input + "\n🤖 Agent: ");
       } else if (event === "step") {
         setLive(true, "⚙️ " + (data.label || ""));
@@ -868,7 +1456,7 @@
       } else if (event === "done") {
         setLive(false, "");
         appendLog("\n" + (data.text || "完成") + "\n");
-        showToast(data.fastPath ? `⚡ 极速完成 (${data.elapsedMs}ms)` : "✅ 任务已完成");
+        showToast(data.fastPath ? "✅ 执行完成" : "✅ 任务已完成");
         refreshStatus();
       } else if (event === "aborted") {
         setLive(false, "");
@@ -880,6 +1468,15 @@
         appendLog("\n❌ " + (data.error || "执行异常") + "\n");
         showToast(data.error || "执行失败", true);
         refreshStatus();
+      } else if (event === "update_progress") {
+        updateUiState = "downloading";
+        renderUpdateProgress(data.percent || 0, data.downloadedBytes || 0, data.totalBytes || 0, data.stage || "下载中...");
+      } else if (event === "update_ready") {
+        updateUiState = "ready_to_restart";
+        updateMeta = Object.assign(updateMeta || {}, data);
+        renderUpdateCard();
+        triggerRestartButtonPulse();
+        showToast("✨ 新版本已就绪，随时可点「立即重启生效」");
       } else if (event === "status_changed") {
         refreshStatus();
       }
@@ -897,12 +1494,25 @@
       return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
+    function inferProviderTag(baseUrl) {
+      const u = String(baseUrl || "").toLowerCase();
+      if (u.includes("bigmodel.cn")) return "bigmodel-free";
+      if (u.includes("deepseek.com")) return "deepseek-official";
+      if (u.includes("modelscope.cn")) return "modelscope-free";
+      if (u.includes("dashscope.aliyuncs")) return "dashscope";
+      if (u.includes("googleapis.com")) return "google-gemini";
+      if (u.includes("anthropic.com")) return "anthropic";
+      if (u.includes("openai.com")) return "openai";
+      return "custom";
+    }
+
     function showToast(msg, isErr = false) {
       const t = document.getElementById("toast");
       t.textContent = msg;
       t.style.borderColor = isErr ? "var(--danger)" : "var(--mint)";
       t.classList.add("show");
-      setTimeout(() => t.classList.remove("show"), 2600);
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.remove("show"), 2700);
     }
 
     function setSeg(id, val) {
@@ -950,7 +1560,7 @@
         appState = await callNative("status");
         renderAll();
       } catch (e) {
-        // Preview fallback when opened outside Android WebView
+        // Preview outside APK
       }
     }
 
@@ -961,14 +1571,29 @@
       const tel = appState.telemetry || {};
       const tasks = appState.tasks || [];
       const slots = appState.todayPlan?.slots || [];
+      const upd = appState.updateState || {};
+
+      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.1.0";
+      document.getElementById("topVerTag").textContent = "v" + verDisplay;
 
       const ledA11y = document.getElementById("ledA11y");
       ledA11y.className = "pill-led " + (a11yOk ? "on" : "warn");
       const ledNotify = document.getElementById("ledNotify");
       ledNotify.className = "pill-led " + (notifyOk ? "on" : "");
 
+      if (upd.readyToRestart && updateUiState !== "downloading") {
+        updateUiState = "ready_to_restart";
+        updateMeta = Object.assign(updateMeta || {}, {
+          version: upd.pendingVersion,
+          latestVersion: upd.pendingVersion,
+          updateType: upd.pendingType,
+          notes: upd.pendingNotes
+        });
+      }
+      document.getElementById("ledUpdate").style.display = updateUiState === "ready_to_restart" ? "inline-flex" : "none";
+
       document.getElementById("topMeta").textContent =
-        `独立APK · ${appState.models?.primary?.model || "未配模型"} · 缓存 ${tel.hitRatePercent ?? 0}%`;
+        `${appState.models?.primary?.model || "未配模型"} · 缓存 ${tel.hitRatePercent ?? 0}%`;
 
       document.getElementById("kpiTodo").textContent = tasks.filter((t) => t.status !== "done").length;
       document.getElementById("kpiDone").textContent = tasks.filter((t) => t.status === "done").length;
@@ -980,12 +1605,10 @@
       if (appState.running) setLive(true, "🤖 任务执行中...");
       else setLive(false, "");
 
-      // Accessibility Banner on Control Tab
       document.getElementById("a11yBanner").innerHTML = a11yOk
         ? ""
-        : `<div class="banner amber"><strong>无障碍控屏未开启：</strong> 先点「设置 → 受限设置」放行受限，再开启「CodePlant 手机控制服务」。<div class="row" style="margin-top:8px"><button class="btn sm primary" onclick="callNative('perm.appDetails')">1. 受限设置</button><button class="btn sm sky" onclick="callNative('perm.accessibility')">2. 开无障碍</button></div></div>`;
+        : `<div class="banner amber"><strong>无障碍控屏未开启：</strong> 请先在设置中允许受限设置，再开启「CodePlant 手机控制服务」。<div class="row" style="margin-top:8px"><button class="btn sm primary" onclick="callNative('perm.appDetails')">1. 受限设置</button><button class="btn sm sky" onclick="callNative('perm.accessibility')">2. 开无障碍</button></div></div>`;
 
-      // Pending Confirmations
       const pending = appState.pendingConfirmations || [];
       document.getElementById("confirmBox").innerHTML = pending.map((c) => `
         <div class="banner amber">
@@ -1004,13 +1627,14 @@
       renderSyncStates(appState.syncStates || []);
       renderWeChat(appState.wechatEvents || []);
       renderSettings();
+      renderUpdateCard();
     }
 
     function renderTasks(tasks) {
       const list = tasks.filter((t) => todoFilter === "all" ? true : t.status === todoFilter);
       const box = document.getElementById("tasksList");
       if (!list.length) {
-        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:12px 0">暂无任务，可直接在上方添加或底部发「待办 xxx」</div>`;
+        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:12px 0">暂无待办任务，可在上方新建或底部发送「待办 xxx」</div>`;
         return;
       }
       box.innerHTML = list.map((t) => {
@@ -1018,17 +1642,17 @@
         const isBlocked = t.status === "blocked";
         return `<div class="list-item ${isDone ? "done" : ""}">
           <div class="item-top">
-            <div class="item-title">${isDone ? "✅ " : isBlocked ? "🚧 " : ""}${esc(t.title)}</div>
-            <div class="row" style="gap:4px;flex-shrink:0">
+            <div class="item-title">${isDone ? "✅ " : isBlocked ? "✦ " : ""}${esc(t.title)}</div>
+            <div class="row nowrap" style="gap:5px;flex-shrink:0">
               <button class="btn sm ${isDone ? "" : "mint"}" onclick="toggleTask(${t.id}, '${isDone ? "todo" : "done"}')">${isDone ? "撤回" : "✓"}</button>
-              <button class="btn sm amber" onclick="openBlockerModal(${t.id}, '${esc(t.title)}')">卡住</button>
+              <button class="btn sm amber" onclick="openBlockerModal(${t.id}, '${esc(t.title)}')">破局</button>
               <button class="btn sm danger" onclick="delTask(${t.id})">×</button>
             </div>
           </div>
-          ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">卡点：${esc(t.blocker)}</div>` : ""}
+          ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">待破局点：${esc(t.blocker)}</div>` : ""}
           <div class="badges">
             <span class="badge ${esc(t.priority)}">${esc(t.priority)}</span>
-            <span class="badge">${t.estimateMin}m</span>
+            <span class="badge">${t.estimateMin} 分钟</span>
             ${t.dueAt ? `<span class="badge sky">截止 ${esc(t.dueAt)}</span>` : ""}
           </div>
         </div>`;
@@ -1038,13 +1662,13 @@
     function renderSlots(slots) {
       const box = document.getElementById("planSlotsList");
       if (!slots.length) {
-        box.innerHTML = `<div class="item-sub">今日尚未排期，点击上方一键排定（含 30% 余量）。</div>`;
+        box.innerHTML = `<div class="item-sub">今日尚未排期，点击上方一键排定（自动预留 30% 缓冲）。</div>`;
         return;
       }
       box.innerHTML = slots.map((s) => `
         <div class="slot-row ${s.done ? "done" : ""}" onclick="toggleSlot('${esc(s.id)}', ${!s.done})">
           <div class="slot-time">${esc(s.startTime)}-${esc(s.endTime)}</div>
-          <div style="flex:1;font-size:13.5px">${s.done ? "✅" : "⏳"} ${esc(s.title)}</div>
+          <div style="flex:1;font-size:13.5px;min-width:0">${s.done ? "✅" : "⏳"} ${esc(s.title)}</div>
         </div>`).join("");
     }
 
@@ -1052,7 +1676,7 @@
       document.getElementById("practiceCountMeta").textContent = `${items.length} 条可练`;
       const box = document.getElementById("practiceList");
       if (!items.length) {
-        box.innerHTML = `<div class="item-sub">暂无话术/语录卡片，在上方添加后即可开始艾宾浩斯复习对练。</div>`;
+        box.innerHTML = `<div class="item-sub">暂无话术或语录卡片，在上方录入后即可开始艾宾浩斯对练。</div>`;
         return;
       }
       box.innerHTML = items.slice(0, 5).map((it) => `
@@ -1074,14 +1698,14 @@
       document.getElementById("kbCountMeta").textContent = `${filtered.length} 条`;
       const box = document.getElementById("kbList");
       if (!filtered.length) {
-        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:12px 0">暂无匹配条目</div>`;
+        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:12px 0">暂无匹配知识条目</div>`;
         return;
       }
       box.innerHTML = filtered.map((it) => `
         <div class="list-item">
           <div class="item-top">
             <div class="item-title">${esc(it.title)}</div>
-            <div class="row" style="gap:4px">
+            <div class="row nowrap" style="gap:5px;flex-shrink:0">
               <button class="btn sm sky" onclick="pushItemFeishu(${it.id})">推飞书</button>
               <button class="btn sm danger" onclick="delItem(${it.id})">×</button>
             </div>
@@ -1098,7 +1722,7 @@
     function renderSyncStates(list) {
       const box = document.getElementById("syncStateList");
       if (!list.length) {
-        box.innerHTML = `<div class="item-sub">暂无同步记录（可在虫部落或知识库一键推飞书/同步 Notion）。</div>`;
+        box.innerHTML = `<div class="item-sub">暂无同步记录，可在虫部落或知识库一键推飞书或同步 Notion。</div>`;
         return;
       }
       box.innerHTML = list.slice(0, 8).map((s) => `
@@ -1114,7 +1738,7 @@
     function renderWeChat(events) {
       const box = document.getElementById("wxEventsList");
       if (!events.length) {
-        box.innerHTML = `<div class="item-sub">暂无微信通知记录（开启通知使用权后自动采集）。</div>`;
+        box.innerHTML = `<div class="item-sub">暂无微信来信记录，开启通知监听后会自动采集展示。</div>`;
         return;
       }
       box.innerHTML = events.slice(0, 6).map((w) => `
@@ -1127,17 +1751,85 @@
         </div>`).join("");
     }
 
+    function setPermVisual(rowId, btnId, subId, granted, doneBtnText, todoBtnText, doneSub, todoSub) {
+      const row = document.getElementById(rowId);
+      const btn = document.getElementById(btnId);
+      const sub = document.getElementById(subId);
+      if (!row || !btn || !sub) return;
+      row.classList.toggle("granted", Boolean(granted));
+      btn.classList.toggle("perm-btn-done", Boolean(granted));
+      btn.classList.toggle("primary", !granted);
+      btn.textContent = granted ? doneBtnText : todoBtnText;
+      sub.textContent = granted ? doneSub : todoSub;
+    }
+
     function renderSettings() {
-      document.getElementById("permA11ySub").textContent = appState.accessibilityOk ? "✅ 已连接（支持控屏与悬浮急停）" : "❌ 未开启（先允许受限设置再开启）";
-      document.getElementById("permNotifySub").textContent = appState.notificationListenerOk ? "✅ 通知监听已连接" : "⏳ 通知监听未开启（可选）";
+      const a11yOk = Boolean(appState.accessibilityOk);
+      const postNotifOk = Boolean(appState.postNotificationsOk);
+      const listenerOk = Boolean(appState.notificationListenerOk);
+      const batteryOk = Boolean(appState.batteryOptIgnored);
+      const installOk = Boolean(appState.installPackagesOk);
+
+      const grantedCount = [a11yOk, a11yOk, postNotifOk, listenerOk, batteryOk, installOk].filter(Boolean).length;
+      document.getElementById("permSummaryMeta").textContent = `已就绪 ${grantedCount}/6`;
+
+      setPermVisual(
+        "permRowApp", "btnPermApp", "permAppSub", a11yOk,
+        "✓ 已放行", "去设置 →",
+        "已通过受限设置校验（可随时点击进入管理后台弹出）",
+        "详情页右上角允许受限设置，并开启「后台弹出界面」"
+      );
+      setPermVisual(
+        "permRowA11y", "btnPermA11y", "permA11ySub", a11yOk,
+        "✓ 已开启", "去开启 →",
+        "无障碍控屏服务运行中，支持微信/音乐与悬浮急停",
+        "尚未开启，请先放行受限设置再开启 CodePlant 控制服务"
+      );
+      setPermVisual(
+        "permRowPostNotif", "btnPermPostNotif", "permPostNotifSub", postNotifOk,
+        "✓ 已开启", "去开启 →",
+        "通知通道正常，支持 08:30 计划与到期本地提醒",
+        "未授权发送通知，开启后方可准时收到日程提醒"
+      );
+      setPermVisual(
+        "permRowListener", "btnPermListener", "permListenerSub", listenerOk,
+        "✓ 已开启", "去开启 →",
+        "微信来信监听已连接，支持白名单自动草稿感知",
+        "未开启微信通知监听（按需开启，不影响主动发微信）"
+      );
+      setPermVisual(
+        "permRowBattery", "btnPermBattery", "permBatterySub", batteryOk,
+        "✓ 已放行", "去放行 →",
+        "已设为无限制省电策略，后台提醒稳定保活",
+        "建议放行电池优化，防止澎湃 OS 休眠中断后台调度"
+      );
+      setPermVisual(
+        "permRowInstall", "btnPermInstall", "permInstallSub", installOk,
+        "✓ 已授权", "去授权 →",
+        "已授权固定签名覆盖安装，更新重启时保留全部数据",
+        "授权后支持在 App 内直接覆盖安装新版 APK"
+      );
+
       setSeg("confirmModeSeg", appState.confirmMode || "sensitive");
       if (document.activeElement?.id !== "wxWhitelist") document.getElementById("wxWhitelist").value = appState.wechatWhitelist || "";
       if (document.activeElement?.id !== "prefsInput") document.getElementById("prefsInput").value = appState.preferencesMd || "";
 
-      const presets = appState.models?.presets || [];
-      document.getElementById("presetChips").innerHTML = presets.map((p) =>
-        `<button class="btn sm" onclick="applyPreset('${esc(p.baseUrl)}','${esc(p.model)}','${esc(p.visionModel)}','${esc(p.name)}')">${esc(p.name)}</button>`
-      ).join("");
+      // Update the 3 Image-8 Model Selector Bars
+      const roles = [
+        { key: "primary", valId: "valPrimary", tagId: "primaryAuthTag", barId: "barPrimary" },
+        { key: "backup",  valId: "valBackup",  tagId: "backupAuthTag",  barId: "barBackup"  },
+        { key: "vision",  valId: "valVision",  tagId: "visionAuthTag",  barId: "barVision"  }
+      ];
+      roles.forEach((r) => {
+        const ep = appState.models?.[r.key];
+        if (!ep) return;
+        const pTag = inferProviderTag(ep.baseUrl);
+        document.getElementById(r.valId).textContent = `${pTag} / ${ep.model || "未选择"}`;
+        const tagEl = document.getElementById(r.tagId);
+        tagEl.textContent = ep.configured ? "✓ 已填KEY" : "未填KEY";
+        tagEl.className = "badge " + (ep.configured ? "mint" : "");
+        document.getElementById(r.barId).classList.toggle("active-edit", selEpRole === r.key);
+      });
 
       loadEpRoleInputs();
 
@@ -1155,12 +1847,250 @@
         : "暂无诊断日志";
     }
 
-    function loadEpRoleInputs() {
+    function loadEpRoleInputs(force = false) {
       const ep = appState?.models?.[selEpRole];
       if (!ep) return;
-      if (document.activeElement?.id !== "epUrl") document.getElementById("epUrl").value = ep.baseUrl || "";
-      if (document.activeElement?.id !== "epModel") document.getElementById("epModel").value = ep.model || "";
-      if (document.activeElement?.id !== "epKey") document.getElementById("epKey").value = ep.apiKeyMasked || "";
+      const roleMap = { primary: "主模型", backup: "备用模型", vision: "视觉识屏" };
+      document.getElementById("activeRoleBadge").textContent = "编辑中：" + (roleMap[selEpRole] || selEpRole);
+      if (force || document.activeElement?.id !== "epUrl") document.getElementById("epUrl").value = ep.baseUrl || "";
+      if (force || document.activeElement?.id !== "epModel") document.getElementById("epModel").value = ep.model || "";
+      if (force || document.activeElement?.id !== "epKey") document.getElementById("epKey").value = ep.apiKeyMasked || "";
+    }
+
+    // ---------- iOS Software Update Flow ----------
+    function renderUpdateCard() {
+      const upd = appState?.updateState || {};
+      const curVer = upd.currentWebVersion || appState?.appVersion || "1.1.0";
+      const curCode = upd.currentCode || appState?.versionCode || 11;
+      const badge = document.getElementById("updBadge");
+      const sub = document.getElementById("updSubtitle");
+      const notesBox = document.getElementById("updNotesBox");
+      const track = document.getElementById("updProgressTrack");
+      const pText = document.getElementById("updProgressText");
+      const btnCheck = document.getElementById("btnCheckUpd");
+      const btnDown = document.getElementById("btnDownloadUpd");
+      const btnRestart = document.getElementById("btnRestartUpd");
+
+      badge.textContent = `v${curVer} (Build ${curCode})`;
+      badge.className = "badge " + (updateUiState === "up_to_date" ? "mint" : updateUiState === "ready_to_restart" ? "P0" : "sky");
+
+      btnCheck.style.display = "inline-flex";
+      btnDown.style.display = "none";
+      btnRestart.style.display = "none";
+      btnCheck.disabled = false;
+
+      if (updateUiState === "checking") {
+        sub.textContent = "正在连接发布源检测最新版本...";
+        btnCheck.textContent = "检测中...";
+        btnCheck.disabled = true;
+      } else if (updateUiState === "up_to_date") {
+        sub.textContent = "✓ 当前已是最新版本，无需更新";
+        btnCheck.textContent = "重新检查";
+        notesBox.style.display = "none";
+        track.classList.remove("show");
+        pText.style.display = "none";
+      } else if (updateUiState === "update_available") {
+        const sizeMb = updateMeta?.apkSize ? ` · ${(updateMeta.apkSize / 1048576).toFixed(1)} MB` : "";
+        const modeTxt = updateMeta?.updateType === "web" ? "轻量界面热更新" : "固定签名覆盖安装包";
+        sub.textContent = `发现新版 v${updateMeta?.latestVersion || ""}（${modeTxt}${sizeMb}）`;
+        notesBox.style.display = "block";
+        notesBox.textContent = "更新内容：" + (updateMeta?.notes || "体验优化与问题修复");
+        btnCheck.textContent = "稍后再说";
+        btnDown.style.display = "inline-flex";
+        btnDown.textContent = "后台下载更新";
+        track.classList.remove("show");
+        pText.style.display = "none";
+      } else if (updateUiState === "downloading") {
+        sub.textContent = "正在后台静默下载，你可继续正常使用所有功能";
+        btnCheck.style.display = "none";
+        track.classList.add("show");
+        pText.style.display = "block";
+      } else if (updateUiState === "ready_to_restart") {
+        const ver = updateMeta?.version || updateMeta?.latestVersion || upd.pendingVersion || "";
+        sub.textContent = `✨ 新版 v${ver} 已下载并校验完成，点击右侧重启按钮即可切换至最新版`;
+        if (updateMeta?.notes) {
+          notesBox.style.display = "block";
+          notesBox.textContent = "更新内容：" + updateMeta.notes;
+        }
+        track.classList.remove("show");
+        pText.style.display = "none";
+        btnCheck.textContent = "稍后重启";
+        btnRestart.style.display = "inline-flex";
+      } else {
+        sub.textContent = "固定签名直连更新 · 后台下载不打断当前使用";
+        btnCheck.textContent = "检查更新";
+      }
+    }
+
+    function renderUpdateProgress(pct, read, total, stage) {
+      document.getElementById("updProgressTrack").classList.add("show");
+      document.getElementById("updProgressFill").style.width = `${Math.max(4, Math.min(100, pct))}%`;
+      const pText = document.getElementById("updProgressText");
+      pText.style.display = "block";
+      const mbStr = total > 0 ? ` (${(read / 1048576).toFixed(1)}/${(total / 1048576).toFixed(1)} MB)` : "";
+      pText.textContent = `${stage}${mbStr}`;
+      renderUpdateCard();
+    }
+
+    function triggerRestartButtonPulse() {
+      const btn = document.getElementById("btnRestartUpd");
+      if (!btn) return;
+      btn.classList.remove("ios-restart");
+      void btn.offsetWidth;
+      btn.classList.add("ios-restart");
+    }
+
+    async function checkAppUpdate() {
+      if (updateUiState === "ready_to_restart") {
+        showToast("已保留在后台，随时可点「立即重启生效」");
+        return;
+      }
+      updateUiState = "checking";
+      renderUpdateCard();
+      try {
+        const res = await callNative("update.check");
+        updateMeta = res;
+        if (!res.ok) {
+          updateUiState = "idle";
+          renderUpdateCard();
+          showToast(res.error || "检查更新失败", true);
+          return;
+        }
+        updateUiState = res.status || "up_to_date";
+        renderUpdateCard();
+        if (updateUiState === "up_to_date") showToast("✓ 当前已是最新版本");
+        else if (updateUiState === "ready_to_restart") {
+          triggerRestartButtonPulse();
+          showToast("✨ 更新已就绪，点击「立即重启生效」");
+        } else {
+          showToast(`发现新版本 v${res.latestVersion}`);
+        }
+      } catch (e) {
+        updateUiState = "idle";
+        renderUpdateCard();
+        showToast(e.message || "检查更新异常", true);
+      }
+    }
+
+    async function downloadAppUpdate() {
+      updateUiState = "downloading";
+      renderUpdateProgress(5, 0, updateMeta?.apkSize || 0, "正在后台连接更新包...");
+      try {
+        const res = await callNative("update.download");
+        if (!res.ok) {
+          updateUiState = "update_available";
+          renderUpdateCard();
+          showToast(res.error || "下载失败", true);
+          return;
+        }
+        updateUiState = "ready_to_restart";
+        updateMeta = Object.assign(updateMeta || {}, res);
+        renderUpdateCard();
+        triggerRestartButtonPulse();
+      } catch (e) {
+        updateUiState = "update_available";
+        renderUpdateCard();
+        showToast(e.message || "下载中断", true);
+      }
+    }
+
+    async function restartAndApplyUpdate() {
+      try {
+        const res = await callNative("update.apply");
+        if (!res.ok) {
+          showToast(res.error || "重启更新失败", true);
+          return;
+        }
+        if (res.mode === "web_reloaded") {
+          showToast("↻ 正在刷新加载最新版本...");
+        } else if (res.mode === "apk_installer_launched") {
+          showToast("📦 已拉起系统覆盖安装器（数据保留）");
+        }
+      } catch (e) {
+        showToast(e.message || "应用更新失败", true);
+      }
+    }
+
+    // ---------- Scrollable Model Picker Modal (Images 1-6 + Image 8) ----------
+    function openModelPicker(role) {
+      pickerRole = role;
+      selEpRole = role;
+      setSeg("epRoleSeg", role);
+      loadEpRoleInputs(true);
+      document.querySelectorAll(".model-picker-bar").forEach((b) => b.classList.remove("active-edit"));
+      const barMap = { primary: "barPrimary", backup: "barBackup", vision: "barVision" };
+      document.getElementById(barMap[role])?.classList.add("active-edit");
+
+      const titleMap = {
+        primary: "选择主对话 / 控屏模型",
+        backup: "选择备用故障切换模型",
+        vision: "选择视觉识屏侧车模型"
+      };
+      openSheet(titleMap[role] || "选择模型", `
+        <input id="mpSearch" placeholder="输入关键词快速筛选（如 glm / deepseek / qwen / claude / gpt）" oninput="renderModelPickerList()" style="margin-bottom:8px" />
+        <div id="mpListWrap"></div>
+      `);
+      renderModelPickerList();
+    }
+
+    function renderModelPickerList() {
+      const q = (document.getElementById("mpSearch")?.value || "").trim().toLowerCase();
+      const curModel = document.getElementById("epModel").value.trim();
+      const curUrl = document.getElementById("epUrl").value.trim();
+      const curEp = appState?.models?.[pickerRole];
+      const curProvider = inferProviderTag(curUrl);
+      const wrap = document.getElementById("mpListWrap");
+      if (!wrap) return;
+
+      let html = "";
+      MODEL_CATALOG.forEach((grp) => {
+        const items = grp.models.filter((m) =>
+          !q || m.id.toLowerCase().includes(q) || grp.groupLabel.toLowerCase().includes(q) || grp.providerId.toLowerCase().includes(q)
+        );
+        if (!items.length) return;
+        const authed = curEp?.configured && curProvider === grp.providerId;
+        html += `<div class="mp-group-hdr">
+          <span>${esc(grp.groupLabel)}</span>
+          <span>·</span>
+          <span style="color:${authed ? "var(--mint)" : "var(--muted)"}">${authed ? "✅ 已鉴权" : "需填KEY"}</span>
+        </div>`;
+        items.forEach((m) => {
+          const isSel = m.id === curModel && curUrl.includes(new URL(grp.baseUrl).host);
+          const badges = [
+            m.vision ? "👁 识图" : "",
+            m.reason ? "🧠 推理" : "",
+            m.ctx ? `· ${m.ctx}` : ""
+          ].filter(Boolean).join(" ");
+          html += `<button type="button" class="mp-item ${isSel ? "selected" : ""}" onclick="pickModelFromSheet('${esc(grp.providerId)}','${esc(grp.baseUrl)}','${esc(m.id)}',${Boolean(m.vision)})">
+            <span class="mp-id">${esc(m.id)}</span>
+            <span class="mp-meta">${esc(badges)}</span>
+          </button>`;
+        });
+      });
+
+      wrap.innerHTML = html || `<div class="item-sub" style="text-align:center;padding:18px 0">未匹配到对应模型，可在下方输入框手动填写自定义模型 ID</div>`;
+    }
+
+    function pickModelFromSheet(providerId, baseUrl, modelId, supportsImages) {
+      // Auto-fill BOTH Base URL and Model ID immediately!
+      document.getElementById("epUrl").value = baseUrl;
+      document.getElementById("epModel").value = modelId;
+      const valMap = { primary: "valPrimary", backup: "valBackup", vision: "valVision" };
+      const valEl = document.getElementById(valMap[pickerRole]);
+      if (valEl) valEl.textContent = `${providerId} / ${modelId}`;
+      closeSheet();
+      showModelFeedback(true, `已自动填入 ${providerId} / ${modelId}`, "请确认下方 API Key 已填写后，点击「保存配置」生效。");
+      document.getElementById("epKey").focus();
+    }
+
+    function showModelFeedback(ok, headline, tip) {
+      const card = document.getElementById("modelFeedbackCard");
+      const head = document.getElementById("modelFbHead");
+      const tipEl = document.getElementById("modelFbTip");
+      card.className = "feedback-card show " + (ok ? "ok" : "err");
+      head.textContent = (ok ? "✓ " : "✕ ") + headline;
+      tipEl.textContent = tip || "";
+      tipEl.style.display = tip ? "block" : "none";
     }
 
     // ---------- Interactive Actions ----------
@@ -1170,12 +2100,13 @@
     function pickCapKind(v) { selCapKind = v; setSeg("capKindSeg", v); }
     function pickMetasoScope(v) { selMetasoScope = v; setSeg("metasoSeg", v); }
     function filterKb(v) { selKbKind = v; setSeg("kbKindSeg", v); renderKb(appState?.items || []); }
-    function selectEpRole(v) { selEpRole = v; setSeg("epRoleSeg", v); loadEpRoleInputs(); }
-
-    function applyPreset(url, model, visionModel, name) {
-      document.getElementById("epUrl").value = url;
-      document.getElementById("epModel").value = selEpRole === "vision" ? (visionModel || model) : model;
-      showToast(`已填入 ${name}，粘贴 API Key 后点保存`);
+    function selectEpRole(v) {
+      selEpRole = v;
+      setSeg("epRoleSeg", v);
+      document.querySelectorAll(".model-picker-bar").forEach((b) => b.classList.remove("active-edit"));
+      const barMap = { primary: "barPrimary", backup: "barBackup", vision: "barVision" };
+      document.getElementById(barMap[v])?.classList.add("active-edit");
+      loadEpRoleInputs(true);
     }
 
     async function addTask() {
@@ -1199,20 +2130,20 @@
     }
 
     function openBlockerModal(id, title) {
-      openSheet("🛠️ 任务卡住求解", `
-        <div class="item-sub" style="margin-bottom:8px">任务：<strong>${esc(title)}</strong></div>
-        <textarea id="blockerInput" rows="3" placeholder="描述卡住的原因或报错信息..." style="margin-bottom:10px"></textarea>
-        <button class="btn primary full" onclick="submitBlocker(${id})">获取 2-3 个 15 分钟破局方案</button>
+      openSheet("✦ 15 分钟破局拆解", `
+        <div class="item-sub" style="margin-bottom:8px">当前任务：<strong>${esc(title)}</strong></div>
+        <textarea id="blockerInput" rows="3" placeholder="描述眼前的阻碍、报错信息或不知从何下手的原因..." style="margin-bottom:10px"></textarea>
+        <button class="btn primary full" onclick="submitBlocker(${id})">✦ 生成 2-3 个 15 分钟破局第一步</button>
         <pre id="blockerOut" class="log-box" style="height:150px;margin-top:10px;display:none"></pre>
       `);
     }
 
     async function submitBlocker(id) {
       const prob = document.getElementById("blockerInput").value.trim();
-      if (!prob) return showToast("请先描述卡点", true);
+      if (!prob) return showToast("请先简述阻碍原因", true);
       const out = document.getElementById("blockerOut");
       out.style.display = "block";
-      out.textContent = "⏳ 正在分析并生成 15 分钟可执行方案...";
+      out.textContent = "⏳ 正在分析并拆解 15 分钟可执行第一步...";
       const res = await callNative("task.blockerAdvice", { id, problem: prob });
       out.textContent = res.advice || "生成完成";
       refreshStatus();
@@ -1223,7 +2154,7 @@
       const plan = await callNative("plan.generate", payload);
       document.getElementById("planConflict").innerHTML = plan.conflictWarning
         ? `<div class="banner amber">${esc(plan.conflictWarning)}</div>` : "";
-      showToast(`✅ 已生成 ${plan.slots?.length || 0} 个含 30% 余量的时间块`);
+      showToast(`✅ 已排定 ${plan.slots?.length || 0} 个含缓冲时间块`);
       refreshStatus();
     }
 
@@ -1277,7 +2208,7 @@
       }
       document.getElementById("capTitle").value = "";
       document.getElementById("capContent").value = "";
-      showToast("✅ 已保存到本地 SQLite 数据库");
+      showToast("✅ 已保存到本地数据库");
       refreshStatus();
     }
 
@@ -1289,8 +2220,8 @@
           <div class="item-title">${esc(it.title)}</div>
           <div class="item-sub" style="margin-top:6px">参考原句：${esc(it.content)}</div>
         </div>
-        <textarea id="practiceAns" rows="3" placeholder="用你自己的语气模拟回复一遍..." style="margin-bottom:10px"></textarea>
-        <button class="btn primary full" onclick="submitPractice(${id})">提交并获取 AI 点评（推进复习进度）</button>
+        <textarea id="practiceAns" rows="3" placeholder="用自己的语气模拟回复一遍..." style="margin-bottom:10px"></textarea>
+        <button class="btn primary full" onclick="submitPractice(${id})">提交获取点评并推进复习</button>
         <pre id="practiceFb" class="log-box" style="height:130px;margin-top:10px;display:none"></pre>
       `);
     }
@@ -1300,7 +2231,7 @@
       if (!ans) return showToast("请先输入你的回复", true);
       const fb = document.getElementById("practiceFb");
       fb.style.display = "block";
-      fb.textContent = "⏳ AI 正在从清晰度、分寸感、可行动性三维度点评...";
+      fb.textContent = "⏳ AI 正在从清晰度、分寸感与可行动性点评...";
       const res = await callNative("practice.evaluate", { id, answer: ans });
       fb.textContent = res.feedback || "已完成复习推进";
       showToast("✅ 已推进至下一轮艾宾浩斯复习");
@@ -1318,7 +2249,7 @@
       document.getElementById("cblLinksBox").innerHTML = links.map((l) => `
         <div class="list-item">
           <div class="item-top">
-            <a href="${esc(l.url)}" style="color:var(--sky);font-weight:700;font-size:13.5px;text-decoration:none">${esc(l.title)}</a>
+            <a href="${esc(l.url)}" style="color:var(--sky);font-weight:700;font-size:13.5px;text-decoration:none;flex:1;min-width:0">${esc(l.title)}</a>
             <span class="badge">${esc(l.source)}</span>
           </div>
           <div class="item-sub">${esc(l.snippet || l.url)}</div>
@@ -1385,28 +2316,38 @@
     }
 
     async function saveEndpoint() {
-      await callNative("model.save", {
-        role: selEpRole,
-        baseUrl: document.getElementById("epUrl").value,
-        model: document.getElementById("epModel").value,
-        apiKey: document.getElementById("epKey").value,
-      });
-      showToast(`✅ 已保存 ${selEpRole} 模型配置`);
-      refreshStatus();
+      const baseUrl = document.getElementById("epUrl").value.trim();
+      const model = document.getElementById("epModel").value.trim();
+      const apiKey = document.getElementById("epKey").value.trim();
+      try {
+        const res = await callNative("model.save", { role: selEpRole, baseUrl, model, apiKey });
+        if (res.ok) {
+          showModelFeedback(true, "保存成功", res.message || `已保存配置（${model}），可点击「测试连通」验证。`);
+          showToast("✓ 模型配置已保存");
+          refreshStatus();
+        } else {
+          showModelFeedback(false, `保存失败：${res.reason || "参数校验未通过"}`, `建议：${res.suggestion || "请检查 Base URL、模型 ID 与 API Key 后重试。"}`);
+          showToast("保存失败，请查看下方提示", true);
+        }
+      } catch (e) {
+        showModelFeedback(false, `保存失败：${e.message || "写入异常"}`, "建议：请重试或复制底部诊断日志排查。");
+        showToast("保存失败", true);
+      }
     }
 
     async function testEndpoint() {
-      const box = document.getElementById("modelTestRes");
-      box.textContent = "⏳ 正在测试直连模型...";
-      const res = await callNative("model.test", { role: selEpRole });
-      if (res.ok) {
-        box.style.color = "var(--mint)";
-        box.textContent = `✅ 连通成功 (${res.model}, ${res.latencyMs}ms): ${res.reply}`;
-        showToast(`✅ 模型直连成功 (${res.latencyMs}ms)`);
-      } else {
-        box.style.color = "#ff7b72";
-        box.textContent = `❌ 失败: ${res.error}`;
-        showToast(res.error, true);
+      showModelFeedback(true, "正在直连模型测试...", "请稍候，正在发送轻量探针验证鉴权与响应延迟。");
+      try {
+        const res = await callNative("model.test", { role: selEpRole });
+        if (res.ok) {
+          showModelFeedback(true, `连通成功 · ${res.model} (${res.latencyMs}ms)`, `模型响应：${res.reply}`);
+          showToast(`✅ 模型直连成功 (${res.latencyMs}ms)`);
+        } else {
+          showModelFeedback(false, `连通失败：${res.error}`, "建议：确认 API Key 有效且余额充足、所选模型名与当前服务商匹配，再点保存后重试。");
+          showToast("连通测试失败", true);
+        }
+      } catch (e) {
+        showModelFeedback(false, `连通异常：${e.message}`, "建议：检查手机网络连接或切换备用模型。");
       }
       refreshStatus();
     }
@@ -1439,13 +2380,13 @@
       const apps = res.apps || [];
       const box = document.getElementById("appsOut");
       box.style.display = "block";
-      box.textContent = `已扫描本机 ${apps.length} 个可启动 App：` + apps.slice(0, 12).map((a) => `${a.label}(${a.packageName})`).join(" / ");
+      box.textContent = `已扫描本机 ${apps.length} 个可启动应用：` + apps.slice(0, 12).map((a) => `${a.label}(${a.packageName})`).join(" / ");
     }
 
     async function copyDiagLogs() {
       const txt = document.getElementById("diagLogsBox").textContent;
       await callNative("clipboard.copy", { text: txt });
-      showToast("📋 已复制诊断日志，可直接粘贴给 AI");
+      showToast("📋 已复制诊断日志");
     }
 
     async function clearDiagLogs() {

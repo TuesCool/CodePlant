@@ -21,7 +21,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.codeplant.portal.ui.OverlayController
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -452,21 +454,31 @@ class PortalAccessibilityService : AccessibilityService() {
         return tap(rect.centerX().toFloat(), rect.centerY().toFloat(), 55L)
     }
 
+    private suspend fun setClipboardSafely(text: String) {
+        withContext(Dispatchers.Main) {
+            runCatching {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("codeplant", text))
+            }
+        }
+    }
+
     private suspend fun writeToEditNode(node: AccessibilityNodeInfo, rect: Rect, text: String): Boolean {
         runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+        delay(120L)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)) {
             return true
         }
-        tap(rect.centerX().toFloat(), rect.centerY().toFloat(), 50L)
-        delay(160L)
+        tap(rect.centerX().toFloat(), rect.centerY().toFloat(), 65L)
+        delay(320L)
         if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)) {
             return true
         }
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("codeplant", text))
+        setClipboardSafely(text)
+        delay(120L)
         return runCatching { node.performAction(AccessibilityNodeInfo.ACTION_PASTE) }.getOrDefault(false)
     }
 
@@ -528,155 +540,395 @@ class PortalAccessibilityService : AccessibilityService() {
         val (w, h) = screenDims()
         val wechatPkg = "com.tencent.mm"
 
-        if (currentPackageName() != wechatPkg) {
-            OverlayController.updateStatus("拉起微信...")
-            if (!launchWeChat()) {
-                return MacroResult(false, "拉起微信失败，请开启「后台弹出界面：始终允许」", trace, System.currentTimeMillis() - started)
+        fun isWeChatForeground(): Boolean {
+            if (currentPackageName() == wechatPkg) return true
+            val wins = runCatching { windows }.getOrNull().orEmpty()
+            return wins.any { wInfo ->
+                wInfo.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    (wInfo.isActive || wInfo.isFocused) &&
+                    runCatching { wInfo.root?.packageName?.toString() }.getOrNull() == wechatPkg
             }
-            trace.add("拉起微信")
-            val launchDeadline = System.currentTimeMillis() + 3_500L
-            while (currentPackageName() != wechatPkg && System.currentTimeMillis() < launchDeadline) {
-                delay(100L)
-            }
-            awaitSettled(280L, 1_500L)
+        }
+
+        fun isOnWeChatMainTabs(): Boolean {
+            val minTabY = (h * 0.84f).toInt()
+            val hasContacts = findMatchingNode("通讯录", exact = true, minY = minTabY, skipEditText = true, preferPackage = wechatPkg) != null
+            val hasDiscover = findMatchingNode("发现", exact = true, minY = minTabY, skipEditText = true, preferPackage = wechatPkg) != null
+            val hasMe = findMatchingNode("我", exact = true, minY = minTabY, skipEditText = true, preferPackage = wechatPkg) != null
+            return hasContacts || hasDiscover || hasMe
         }
 
         fun isInsideTargetChat(): Boolean {
-            val headerHit = findMatchingNode(contact, minY = 0, maxY = 340, skipEditText = true, preferPackage = wechatPkg)
+            val headerHit = findMatchingNode(contact, minY = 0, maxY = (h * 0.16f).toInt(), skipEditText = true, preferPackage = wechatPkg)
             if (headerHit == null) return false
             return findVisibleEditText(minY = (h * 0.45f).toInt(), preferPackage = wechatPkg) != null ||
                 findMatchingNode("按住 说话", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg) != null ||
                 findMatchingNode("切换到键盘", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg) != null
         }
 
-        if (!isInsideTargetChat()) {
-            var enteredChat = false
-            OverlayController.updateStatus("定位「$contact」...")
-            val directRow = findMatchingNode(contact, minY = 230, maxY = h - 200, skipEditText = true, preferPackage = wechatPkg)
-            if (directRow != null) {
-                clickNodeSurgically(directRow.first, directRow.second)
-                trace.add("列表直点「$contact」")
-                awaitSettled(260L, 1_500L)
-                enteredChat = isInsideTargetChat()
-            }
-
-            if (!enteredChat) {
-                var searchBtn: Pair<AccessibilityNodeInfo, Rect>? = null
-                for (attempt in 0..2) {
-                    searchBtn = findMatchingNode(
-                        query = "搜索",
-                        exact = true,
-                        exclude = "更多",
-                        minY = 40,
-                        maxY = 340,
-                        maxX = w - 140,
-                        skipEditText = true,
-                        preferPackage = wechatPkg,
-                    )
-                    if (searchBtn != null) break
-                    pressSystemKey("back")
-                    trace.add("返回定位搜索栏")
-                    awaitSettled(260L, 1_200L)
+        try {
+            // 1) Calmly bring WeChat to foreground ONLY if it is not already active
+            if (!isWeChatForeground()) {
+                OverlayController.updateStatus("正在打开微信...")
+                if (!launchWeChat()) {
+                    return MacroResult(false, "拉起微信失败，请开启「后台弹出界面：始终允许」", trace, System.currentTimeMillis() - started)
                 }
-
-                if (searchBtn == null) {
-                    return MacroResult(false, "未找到微信顶部「搜索」按钮（已严格避开+号），请确认微信已登录并在消息页", trace, System.currentTimeMillis() - started)
+                trace.add("打开微信")
+                val launchDeadline = System.currentTimeMillis() + 5_000L
+                while (!isWeChatForeground() && System.currentTimeMillis() < launchDeadline) {
+                    delay(200L)
                 }
-
-                clickNodeSurgically(searchBtn.first, searchBtn.second)
-                trace.add("点击搜索 @(${searchBtn.second.centerX()},${searchBtn.second.centerY()})")
-
-                var searchEdit: Pair<AccessibilityNodeInfo, Rect>? = null
-                val editDeadline = System.currentTimeMillis() + 2_000L
-                while (System.currentTimeMillis() < editDeadline) {
-                    searchEdit = findVisibleEditText(minY = 0, preferPackage = wechatPkg)
-                    if (searchEdit != null) break
-                    delay(90L)
-                }
-                if (searchEdit == null) {
-                    return MacroResult(false, "打开搜索页后未检测到搜索输入框", trace, System.currentTimeMillis() - started)
-                }
-
-                writeToEditNode(searchEdit.first, searchEdit.second, contact)
-                trace.add("搜索「$contact」")
-
-                var resultRow: Pair<AccessibilityNodeInfo, Rect>? = null
-                val resDeadline = System.currentTimeMillis() + 2_400L
-                while (System.currentTimeMillis() < resDeadline) {
-                    resultRow = findMatchingNode(
-                        query = contact,
-                        exclude = "搜一搜",
-                        minY = searchEdit.second.bottom + 30,
-                        maxY = h - 180,
-                        skipEditText = true,
-                        preferPackage = wechatPkg,
-                    )
-                    if (resultRow != null) break
-                    delay(120L)
-                }
-                if (resultRow == null) {
-                    return MacroResult(false, "搜索结果中未找到「$contact」", trace, System.currentTimeMillis() - started)
-                }
-                clickNodeSurgically(resultRow.first, resultRow.second)
-                trace.add("进入「$contact」聊天页")
-                awaitSettled(260L, 1_400L)
-            }
-        } else {
-            trace.add("已在「$contact」窗口")
-        }
-
-        OverlayController.updateStatus("输入并发送消息...")
-        var chatInput: Pair<AccessibilityNodeInfo, Rect>? = null
-        val inputDeadline = System.currentTimeMillis() + 2_200L
-        while (System.currentTimeMillis() < inputDeadline) {
-            chatInput = findVisibleEditText(minY = (h * 0.42f).toInt(), preferPackage = wechatPkg)
-            if (chatInput != null) break
-            val kbSwitch = findMatchingNode("切换到键盘", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg)
-                ?: findMatchingNode("键盘", minY = (h * 0.6f).toInt(), maxX = 240, preferPackage = wechatPkg)
-            if (kbSwitch != null) {
-                clickNodeSurgically(kbSwitch.first, kbSwitch.second)
-                trace.add("语音切回键盘")
-                delay(200L)
+                delay(700L)
+                awaitSettled(450L, 2_200L)
             } else {
-                delay(100L)
+                trace.add("微信已在前台")
+                delay(450L)
             }
-        }
-        if (chatInput == null) {
-            return MacroResult(false, "未找到微信底部聊天输入框", trace, System.currentTimeMillis() - started)
-        }
 
-        if (!writeToEditNode(chatInput.first, chatInput.second, message)) {
-            return MacroResult(false, "向聊天输入框写入消息失败", trace, System.currentTimeMillis() - started)
-        }
-        trace.add("已填入文本")
+            if (!isWeChatForeground()) {
+                return MacroResult(false, "微信未切到前台，请检查系统后台弹出权限后重试", trace, System.currentTimeMillis() - started)
+            }
 
-        if (!autoSend) {
+            // 2) Navigate to target contact chat calmly (human young-adult rhythm, NEVER blind-press system Back out of WeChat!)
+            if (!isInsideTargetChat()) {
+                var enteredChat = false
+
+                // If currently inside a sub-page (NOT main 4-tab home), gently tap WeChat's own top-left "返回" button (max 2 times)
+                if (!isOnWeChatMainTabs()) {
+                    for (step in 0..1) {
+                        if (isOnWeChatMainTabs() || isInsideTargetChat() || !isWeChatForeground()) break
+                        val backBtn = findMatchingNode("返回", exact = true, minY = 0, maxY = (h * 0.16f).toInt(), maxX = (w * 0.25f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+                        if (backBtn != null) {
+                            OverlayController.updateStatus("返回微信消息页...")
+                            clickNodeSurgically(backBtn.first, backBtn.second)
+                            trace.add("点左上返回")
+                            delay(650L)
+                            awaitSettled(380L, 1_600L)
+                        } else {
+                            break
+                        }
+                    }
+                }
+
+                // Make sure we are on the "微信" tab if we are on 通讯录/发现/我
+                if (isOnWeChatMainTabs()) {
+                    val wxTab = findMatchingNode("微信", exact = true, minY = (h * 0.85f).toInt(), maxX = (w * 0.28f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+                    if (wxTab != null && !isInsideTargetChat()) {
+                        clickNodeSurgically(wxTab.first, wxTab.second)
+                        delay(500L)
+                    }
+                }
+
+                // 2a) Look for contact directly on the visible chat list first (like a human scanning the screen)
+                if (!isInsideTargetChat()) {
+                    OverlayController.updateStatus("寻找「$contact」...")
+                    val directRow = findMatchingNode(
+                        query = contact,
+                        minY = (h * 0.12f).toInt(),
+                        maxY = (h * 0.84f).toInt(),
+                        skipEditText = true,
+                        preferPackage = wechatPkg,
+                    )
+                    if (directRow != null) {
+                        clickNodeSurgically(directRow.first, directRow.second)
+                        trace.add("点击列表「$contact」")
+                        delay(750L)
+                        awaitSettled(420L, 1_800L)
+                        enteredChat = isInsideTargetChat()
+                    }
+                } else {
+                    enteredChat = true
+                }
+
+                // 2b) Otherwise use top magnifying-glass "搜索" (strictly excluding "+"/"更多")
+                if (!enteredChat) {
+                    OverlayController.updateStatus("点开微信搜索...")
+                    var searchBtn: Pair<AccessibilityNodeInfo, Rect>? = null
+                    val searchFindDeadline = System.currentTimeMillis() + 2_600L
+                    while (System.currentTimeMillis() < searchFindDeadline) {
+                        searchBtn = findMatchingNode(
+                            query = "搜索",
+                            exact = true,
+                            exclude = "更多",
+                            minY = 30,
+                            maxY = (h * 0.22f).toInt(),
+                            maxX = (w * 0.90f).toInt(),
+                            skipEditText = true,
+                            preferPackage = wechatPkg,
+                        )
+                        if (searchBtn != null) break
+                        delay(250L)
+                    }
+
+                    if (searchBtn == null) {
+                        return MacroResult(
+                            false,
+                            "已打开微信，但在当前页未找到顶部「搜索」按钮（已防止误按返回退出微信），请切回微信主消息页再试",
+                            trace,
+                            System.currentTimeMillis() - started,
+                        )
+                    }
+
+                    clickNodeSurgically(searchBtn.first, searchBtn.second)
+                    trace.add("点顶部搜索")
+                    delay(700L)
+
+                    var searchEdit: Pair<AccessibilityNodeInfo, Rect>? = null
+                    val editDeadline = System.currentTimeMillis() + 3_000L
+                    while (System.currentTimeMillis() < editDeadline) {
+                        searchEdit = findVisibleEditText(minY = 0, preferPackage = wechatPkg)
+                        if (searchEdit != null) break
+                        delay(200L)
+                    }
+                    if (searchEdit == null) {
+                        return MacroResult(false, "进入搜索页后未检测到搜索输入框", trace, System.currentTimeMillis() - started)
+                    }
+
+                    OverlayController.updateStatus("输入「$contact」...")
+                    delay(280L)
+                    writeToEditNode(searchEdit.first, searchEdit.second, contact)
+                    trace.add("搜索「$contact」")
+                    delay(950L)
+
+                    var resultRow: Pair<AccessibilityNodeInfo, Rect>? = null
+                    val resDeadline = System.currentTimeMillis() + 3_500L
+                    while (System.currentTimeMillis() < resDeadline) {
+                        resultRow = findMatchingNode(
+                            query = contact,
+                            exclude = "搜一搜",
+                            minY = searchEdit.second.bottom + 30,
+                            maxY = (h * 0.84f).toInt(),
+                            skipEditText = true,
+                            preferPackage = wechatPkg,
+                        )
+                        if (resultRow != null) break
+                        delay(240L)
+                    }
+                    if (resultRow == null) {
+                        return MacroResult(false, "搜索结果中未找到联系人「$contact」", trace, System.currentTimeMillis() - started)
+                    }
+
+                    OverlayController.updateStatus("进入「$contact」聊天...")
+                    clickNodeSurgically(resultRow.first, resultRow.second)
+                    trace.add("进入「$contact」聊天页")
+                    delay(850L)
+                    awaitSettled(420L, 1_800L)
+                }
+            } else {
+                trace.add("已在「$contact」聊天页")
+                delay(380L)
+            }
+
+            // 3) Calmly locate chat input box & type message
+            OverlayController.updateStatus("输入消息内容...")
+            var chatInput: Pair<AccessibilityNodeInfo, Rect>? = null
+            val inputDeadline = System.currentTimeMillis() + 3_200L
+            while (System.currentTimeMillis() < inputDeadline) {
+                chatInput = findVisibleEditText(minY = (h * 0.42f).toInt(), preferPackage = wechatPkg)
+                if (chatInput != null) break
+                val kbSwitch = findMatchingNode("切换到键盘", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg)
+                    ?: findMatchingNode("键盘", minY = (h * 0.6f).toInt(), maxX = 260, preferPackage = wechatPkg)
+                if (kbSwitch != null) {
+                    clickNodeSurgically(kbSwitch.first, kbSwitch.second)
+                    trace.add("语音切回键盘")
+                    delay(550L)
+                } else {
+                    delay(220L)
+                }
+            }
+            if (chatInput == null) {
+                return MacroResult(false, "未找到微信底部聊天输入框，请确认已进入聊天对话页", trace, System.currentTimeMillis() - started)
+            }
+
+            delay(250L)
+            if (!writeToEditNode(chatInput.first, chatInput.second, message)) {
+                return MacroResult(false, "向聊天输入框写入消息失败", trace, System.currentTimeMillis() - started)
+            }
+            trace.add("填入消息")
+
+            if (!autoSend) {
+                val elapsed = System.currentTimeMillis() - started
+                return MacroResult(true, "已为「$contact」填好草稿（耗时 ${elapsed}ms）", trace, elapsed)
+            }
+
+            // 4) Pause naturally so WeChat swaps "+" to the green "发送" button, then tap it
+            delay(550L)
+            OverlayController.updateStatus("点击发送...")
+            var sendBtn: Pair<AccessibilityNodeInfo, Rect>? = null
+            val sendDeadline = System.currentTimeMillis() + 2_200L
+            while (System.currentTimeMillis() < sendDeadline) {
+                sendBtn = findMatchingNode("发送", exact = true, minY = (h * 0.35f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+                if (sendBtn != null) break
+                delay(180L)
+            }
+            val sent = if (sendBtn != null) {
+                clickNodeSurgically(sendBtn.first, sendBtn.second)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { chatInput.first.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }.getOrDefault(false)
+            } else {
+                false
+            }
+            delay(400L)
             val elapsed = System.currentTimeMillis() - started
-            return MacroResult(true, "已为「$contact」填好草稿（耗时 ${elapsed}ms）", trace, elapsed)
+            trace.add(if (sent) "点击发送完成" else "未触发发送")
+            return MacroResult(
+                ok = sent,
+                message = if (sent) "已向微信「$contact」发送：${message.take(40)}（耗时 ${(elapsed / 1000.0).let { String.format("%.1f", it) }}s）" else "消息已填入输入框，但未触发发送按钮",
+                steps = trace,
+                elapsedMs = elapsed,
+            )
+        } catch (e: Exception) {
+            val elapsed = System.currentTimeMillis() - started
+            return MacroResult(false, "微信操控过程异常：${e.message ?: e.javaClass.simpleName}", trace, elapsed)
         }
+    }
 
-        var sendBtn: Pair<AccessibilityNodeInfo, Rect>? = null
-        val sendDeadline = System.currentTimeMillis() + 1_600L
-        while (System.currentTimeMillis() < sendDeadline) {
-            sendBtn = findMatchingNode("发送", exact = true, minY = (h * 0.35f).toInt(), skipEditText = true, preferPackage = wechatPkg)
-            if (sendBtn != null) break
-            delay(90L)
+    /**
+     * Visibly opens a real Music App on screen, skips splash ads, searches for the song (if specified),
+     * and taps the UI Play button at natural human pace.
+     */
+    suspend fun musicPlayMacro(
+        pkg: String,
+        appLabel: String,
+        songQuery: String,
+        action: String,
+        launchApp: () -> Boolean,
+    ): MacroResult {
+        val started = System.currentTimeMillis()
+        val trace = mutableListOf<String>()
+        val (w, h) = screenDims()
+
+        try {
+            if (currentPackageName() != pkg) {
+                OverlayController.updateStatus("打开「$appLabel」...")
+                if (!launchApp()) {
+                    return MacroResult(false, "拉起「$appLabel」失败，请检查「后台弹出界面」权限", trace, System.currentTimeMillis() - started)
+                }
+                trace.add("打开$appLabel")
+                val deadline = System.currentTimeMillis() + 5_500L
+                while (currentPackageName() != pkg && System.currentTimeMillis() < deadline) {
+                    delay(220L)
+                }
+                delay(1_200L)
+                awaitSettled(450L, 2_200L)
+            } else {
+                trace.add("$appLabel 已在前台")
+                delay(500L)
+            }
+
+            if (currentPackageName() != pkg) {
+                return MacroResult(false, "未能切入「$appLabel」前台界面（当前位于 ${currentPackageName().ifBlank { "未知页面" }}）", trace, System.currentTimeMillis() - started)
+            }
+
+            // Auto-skip splash ad if visible
+            val skipBtn = findMatchingNode("跳过", minY = 0, maxY = (h * 0.25f).toInt(), skipEditText = true, preferPackage = pkg)
+            if (skipBtn != null) {
+                clickNodeSurgically(skipBtn.first, skipBtn.second)
+                trace.add("跳过开屏页")
+                delay(900L)
+                awaitSettled(400L, 1_800L)
+            }
+
+            if (action == "pause" || action == "next" || action == "prev") {
+                val queryText = when (action) {
+                    "pause" -> listOf("暂停", "停止播放")
+                    "next" -> listOf("下一首", "下一曲")
+                    else -> listOf("上一首", "上一曲")
+                }
+                var clicked = false
+                for (q in queryText) {
+                    val btn = findMatchingNode(q, skipEditText = true, preferPackage = pkg)
+                    if (btn != null) {
+                        clickNodeSurgically(btn.first, btn.second)
+                        trace.add("点击界面「$q」")
+                        clicked = true
+                        delay(450L)
+                        break
+                    }
+                }
+                return MacroResult(clicked, if (clicked) "已在「$appLabel」界面执行 $action" else "已打开「$appLabel」，准备用媒体键控制 $action", trace, System.currentTimeMillis() - started)
+            }
+
+            // Action == play
+            if (songQuery.isNotBlank()) {
+                OverlayController.updateStatus("在 $appLabel 搜索「$songQuery」...")
+                val searchBar = findMatchingNode("搜索", minY = 40, maxY = (h * 0.24f).toInt(), preferPackage = pkg)
+                    ?: findVisibleEditText(minY = 40, preferPackage = pkg)
+                if (searchBar != null) {
+                    clickNodeSurgically(searchBar.first, searchBar.second)
+                    trace.add("点击搜索栏")
+                    delay(800L)
+
+                    var edit: Pair<AccessibilityNodeInfo, Rect>? = null
+                    val editEnd = System.currentTimeMillis() + 3_000L
+                    while (System.currentTimeMillis() < editEnd) {
+                        edit = findVisibleEditText(minY = 0, preferPackage = pkg)
+                        if (edit != null) break
+                        delay(200L)
+                    }
+                    if (edit != null) {
+                        writeToEditNode(edit.first, edit.second, songQuery)
+                        trace.add("输入「$songQuery」")
+                        delay(500L)
+                        val goSearch = findMatchingNode("搜索", exact = true, minY = 30, maxY = (h * 0.22f).toInt(), skipEditText = true, preferPackage = pkg)
+                        if (goSearch != null) {
+                            clickNodeSurgically(goSearch.first, goSearch.second)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            runCatching { edit.first.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }
+                        }
+                        trace.add("提交搜索")
+                        delay(1_400L)
+                        awaitSettled(450L, 2_200L)
+
+                        OverlayController.updateStatus("点击播放「$songQuery」...")
+                        val playResult = findMatchingNode("播放全部", minY = (h * 0.16f).toInt(), maxY = (h * 0.85f).toInt(), skipEditText = true, preferPackage = pkg)
+                            ?: findMatchingNode("播放", minY = (h * 0.18f).toInt(), maxY = (h * 0.85f).toInt(), skipEditText = true, preferPackage = pkg)
+                            ?: findMatchingNode(songQuery, minY = (h * 0.20f).toInt(), maxY = (h * 0.80f).toInt(), skipEditText = true, preferPackage = pkg)
+                        if (playResult != null) {
+                            clickNodeSurgically(playResult.first, playResult.second)
+                            trace.add("点击播放结果")
+                            delay(900L)
+                            return MacroResult(true, "已在「$appLabel」搜索并点播「$songQuery」", trace, System.currentTimeMillis() - started)
+                        }
+                    }
+                }
+            }
+
+            // No specific song (or search fallback): visibly find and tap Play / Daily Mix / Mini-player Play button
+            OverlayController.updateStatus("点击「$appLabel」播放按钮...")
+            val playCandidates = listOf("播放全部", "播放", "每日推荐", "私人漫游", "私人FM", "猜你喜欢")
+            for (label in playCandidates) {
+                val hit = findMatchingNode(
+                    query = label,
+                    exclude = "暂停",
+                    minY = (h * 0.12f).toInt(),
+                    maxY = (h * 0.96f).toInt(),
+                    skipEditText = true,
+                    preferPackage = pkg,
+                )
+                if (hit != null) {
+                    clickNodeSurgically(hit.first, hit.second)
+                    trace.add("点击「$label」")
+                    delay(1_000L)
+                    // If we entered a playlist card (e.g. 每日推荐), tap 播放全部 inside it
+                    if (label in setOf("每日推荐", "猜你喜欢")) {
+                        awaitSettled(400L, 1_800L)
+                        val innerPlay = findMatchingNode("播放全部", skipEditText = true, preferPackage = pkg)
+                            ?: findMatchingNode("播放", exclude = "暂停", minY = (h * 0.18f).toInt(), skipEditText = true, preferPackage = pkg)
+                        if (innerPlay != null) {
+                            clickNodeSurgically(innerPlay.first, innerPlay.second)
+                            trace.add("点击「播放全部」")
+                            delay(900L)
+                        }
+                    }
+                    return MacroResult(true, "已在「$appLabel」界面触发播放", trace, System.currentTimeMillis() - started)
+                }
+            }
+
+            return MacroResult(false, "已打开「$appLabel」，但首页未识别到「播放」按钮文字", trace, System.currentTimeMillis() - started)
+        } catch (e: Exception) {
+            return MacroResult(false, "音乐操控异常：${e.message ?: e.javaClass.simpleName}", trace, System.currentTimeMillis() - started)
         }
-        val sent = if (sendBtn != null) {
-            clickNodeSurgically(sendBtn.first, sendBtn.second)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching { chatInput.first.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }.getOrDefault(false)
-        } else {
-            false
-        }
-        val elapsed = System.currentTimeMillis() - started
-        trace.add(if (sent) "已发送(${elapsed}ms)" else "未触发发送")
-        return MacroResult(
-            ok = sent,
-            message = if (sent) "已向微信「$contact」发送：${message.take(40)}（耗时 ${elapsed}ms）" else "消息已填入但未触发发送按钮",
-            steps = trace,
-            elapsedMs = elapsed,
-        )
     }
 
     suspend fun runBatchSteps(stepsJson: JSONArray): MacroResult {
@@ -794,8 +1046,8 @@ class PortalAccessibilityService : AccessibilityService() {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
                 }
                 if (focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return true
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("codeplant", text))
+                setClipboardSafely(text)
+                delay(120L)
                 if (focused.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return true
             }
             return false
