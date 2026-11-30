@@ -38,7 +38,7 @@ class AppUpdateManager(private val appContext: Context) {
     private val updatesDir: File
         get() = File(appContext.filesDir, "updates").apply { mkdirs() }
 
-    private val webActiveDir: File
+    private val activeWebStorageDir: File
         get() = File(appContext.filesDir, "web_active").apply { mkdirs() }
 
     private val webPendingDir: File
@@ -48,7 +48,7 @@ class AppUpdateManager(private val appContext: Context) {
         // If user installed a newer native APK, invalidate any older web hot-update bundle
         val recordedCode = prefs.getInt("active_web_for_code", 0)
         if (recordedCode != 0 && recordedCode < BuildConfig.VERSION_CODE) {
-            File(webActiveDir, "index.html").delete()
+            File(activeWebStorageDir, "index.html").delete()
             prefs.edit()
                 .remove("active_web_version")
                 .putInt("active_web_for_code", BuildConfig.VERSION_CODE)
@@ -61,7 +61,7 @@ class AppUpdateManager(private val appContext: Context) {
     }
 
     fun getCurrentWebVersion(): String {
-        val activeFile = File(webActiveDir, "index.html")
+        val activeFile = File(activeWebStorageDir, "index.html")
         val forCode = prefs.getInt("active_web_for_code", 0)
         if (activeFile.exists() && activeFile.length() > 1024 && forCode == BuildConfig.VERSION_CODE) {
             return prefs.getString("active_web_version", BuildConfig.VERSION_NAME) ?: BuildConfig.VERSION_NAME
@@ -70,7 +70,7 @@ class AppUpdateManager(private val appContext: Context) {
     }
 
     fun getWebEntryUrl(): String {
-        val activeFile = File(webActiveDir, "index.html")
+        val activeFile = File(activeWebStorageDir, "index.html")
         val forCode = prefs.getInt("active_web_for_code", 0)
         return if (activeFile.exists() && activeFile.length() > 1024 && forCode == BuildConfig.VERSION_CODE) {
             "https://appassets.androidplatform.net/live/index.html"
@@ -79,7 +79,7 @@ class AppUpdateManager(private val appContext: Context) {
         }
     }
 
-    fun getWebActiveDir(): File = webActiveDir
+    fun getWebActiveDir(): File = activeWebStorageDir
 
     fun getLocalUpdateStateJson(): JSONObject = JSONObject().apply {
         val pendingType = prefs.getString("pending_type", "") ?: ""
@@ -278,7 +278,7 @@ class AppUpdateManager(private val appContext: Context) {
 
         if (type == "web") {
             val src = File(webPendingDir, "index.html")
-            val dst = File(webActiveDir, "index.html")
+            val dst = File(activeWebStorageDir, "index.html")
             src.copyTo(dst, overwrite = true)
             src.delete()
             prefs.edit()
