@@ -331,7 +331,7 @@ class WeChatEngine(
             JSONObject()
                 .put("ok", true)
                 .put("timelines", created)
-                .put("message", "✅ 已从「$chatName」捕捉并生成 ${created.length} 个项目推进时间线节点，到点将按你的说话风格温和 @对方提醒！")
+                .put("message", "✅ 已从「$chatName」捕捉并生成 ${created.length()} 个项目推进时间线节点，到点将按你的说话风格温和 @对方提醒！")
         } else {
             JSONObject().put("ok", false).put("error", "当前消息中暂未识别到明确时间节点，你也可以点击「＋ 新建时间线」手动设定到点 @提醒。")
         }
