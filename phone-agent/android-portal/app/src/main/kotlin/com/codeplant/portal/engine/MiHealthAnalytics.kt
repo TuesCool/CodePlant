@@ -34,6 +34,7 @@ class MiHealthAnalytics(private val appContext: Context, private val db: CodePla
         val health = buildHealthSummary()
         val tasksSummary = buildTaskAndProjectAnalytics()
         val captureSummary = buildTodayCaptureOverview()
+        val practiceNotes = buildPracticeNotesList()
 
         return JSONObject().apply {
             put("usagePermissionOk", hasUsageStatsPermission())
@@ -41,8 +42,24 @@ class MiHealthAnalytics(private val appContext: Context, private val db: CodePla
             put("health", health)
             put("tasksAnalytics", tasksSummary)
             put("captures", captureSummary)
+            put("vizNodes", db.listVizNodes(includeArchived = false))
+            put("practiceNotes", practiceNotes)
+            put("practiceProgress", db.listAllPracticeProgress())
+            put("storageMetrics", db.getStorageMetrics())
             put("generatedAt", CodePlantDb.isoNow())
         }
+    }
+
+    private fun buildPracticeNotesList(): JSONArray {
+        val all = db.listItems("kb", "话术对练", 50)
+        val out = JSONArray()
+        for (i in 0 until all.length()) {
+            val it = all.getJSONObject(i)
+            if (it.optString("tags").contains("话术对练") || it.optString("title").contains("话术对练")) {
+                out.put(it)
+            }
+        }
+        return out
     }
 
     private fun readTodayPhoneUsage(): JSONObject {

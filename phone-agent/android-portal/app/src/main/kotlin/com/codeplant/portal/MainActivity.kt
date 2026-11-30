@@ -260,6 +260,42 @@ class MainActivity : AppCompatActivity() {
             "item.delete" -> JSONObject().put("ok", runtime.db.deleteItem(p.optLong("id")))
             "item.captureUrl" -> runtime.syncHub.captureUrl(p.optString("url"), p.optString("tags"))
             "practice.evaluate" -> runtime.evaluatePractice(p.optLong("id"), p.optString("answer"))
+            "practice.challenge.start" -> runtime.generatePracticeChallenge(
+                domain = p.optString("domain", "职场推进"),
+                topic = p.optString("topic", "任务推进"),
+                level = p.optInt("level", 1),
+            )
+            "practice.challenge.submit" -> runtime.submitPracticeChallenge(
+                domain = p.optString("domain", "职场推进"),
+                topic = p.optString("topic", "任务推进"),
+                level = p.optInt("level", 1),
+                scenario = p.optString("scenario"),
+                example = p.optString("example"),
+                userAnswer = p.optString("answer"),
+            )
+            "viz.node.save" -> runtime.db.saveVizNode(
+                id = p.optLong("id", 0),
+                nodeType = p.optString("nodeType", "idea"),
+                title = p.optString("title"),
+                icon = p.optString("icon", "💡"),
+                content = p.optString("content"),
+                url = p.optString("url"),
+                customCategory = p.optString("category"),
+                customTopic = p.optString("topic"),
+            )
+            "viz.node.delete" -> JSONObject().put("ok", runtime.db.deleteVizNode(p.optLong("id")))
+            "viz.node.compact" -> runtime.db.compactOldVizNodes()
+            "viz.node.export" -> {
+                val md = runtime.db.exportVizNodesMarkdown()
+                val dir = java.io.File(filesDir, "exports").apply { mkdirs() }
+                val f = java.io.File(dir, "codeplant-viz-${com.codeplant.portal.engine.CodePlantDb.todayDateStr()}.md")
+                f.writeText(md, Charsets.UTF_8)
+                runOnUiThread {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("codeplant_export", md))
+                }
+                JSONObject().put("ok", true).put("filePath", f.absolutePath).put("markdown", md).put("message", "已导出 Markdown 并复制到剪贴板：${f.name}")
+            }
 
             // Search & Platform Sync
             "chongbuluo.search" -> runtime.syncHub.searchChongbuluo(p.optString("query"))

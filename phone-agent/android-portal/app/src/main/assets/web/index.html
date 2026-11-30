@@ -420,6 +420,42 @@
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     details > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); padding: 6px 0; }
+    .date-pick-bar {
+      width: 132px; min-height: 36px; padding: 0 10px; border-radius: 10px; flex-shrink: 0;
+      background: #0d1016; border: 1px solid rgba(255,255,255,0.14); color: var(--ink);
+      display: inline-flex; align-items: center; justify-content: space-between; gap: 6px;
+      font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .date-pick-bar .tri { color: #9ba4b5; font-size: 11px; }
+    .icon-chip {
+      width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border-strong);
+      background: #0d1016; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 16px; cursor: pointer; flex-shrink: 0;
+    }
+    .icon-chip.active { border-color: var(--accent); background: var(--accent-soft); }
+    .lv-pill {
+      padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: #0d1016;
+      color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .lv-pill.active { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
+    .lv-pill.cleared { border-color: rgba(46,229,157,0.45); color: var(--mint); }
+    .diag-item {
+      padding: 9px 10px; border-radius: 10px; background: #0b0e14; border: 1px solid var(--border);
+      margin-bottom: 7px; font-size: 12px; line-height: 1.5;
+    }
+    .diag-item.err { border-left: 3px solid var(--danger); }
+    .diag-item.warn { border-left: 3px solid var(--amber); }
+    .diag-item.info { border-left: 3px solid var(--sky); }
+    .zoom-crumb {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 10px; margin-bottom: 8px; border-radius: 10px;
+      background: rgba(20, 24, 34, 0.92); border: 1px solid var(--border); font-size: 11.5px;
+    }
+    .star-link-chip {
+      display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px;
+      background: rgba(88,166,255,0.12); border: 1px solid rgba(88,166,255,0.34); color: #bfe0ff;
+      font-size: 11.5px; cursor: pointer; white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -439,9 +475,8 @@
     <!-- Top Status Header -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-gem"></div>
         <div class="brand-txt">
-          <div class="brand-name">CODEPLANT <span id="topVerTag" class="ver-engraved">v1.2.0</span></div>
+          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.3.0</span></div>
           <div class="brand-sub" id="topMeta">glm-4.5 · 缓存 0%</div>
         </div>
       </div>
@@ -480,7 +515,11 @@
               <button type="button" class="seg-btn active" data-val="normal" onclick="pickTaskType('normal')">普通待办</button>
               <button type="button" class="seg-btn" data-val="project" onclick="pickTaskType('project')">🌿 项目待办</button>
             </div>
-            <input id="todoDue" type="date" style="width:132px;padding:7px 8px;font-size:12px;flex-shrink:0" />
+            <button type="button" class="date-pick-bar" id="todoDueBtn" onclick="openDueDatePicker()">
+              <span id="todoDueLabel" style="overflow:hidden;text-overflow:ellipsis">截止日期</span>
+              <span class="tri">▼</span>
+            </button>
+            <input id="todoDue" type="hidden" value="" />
           </div>
           <div class="row nowrap" style="margin-bottom:10px">
             <div class="seg" id="priSeg" style="flex:1;min-width:0">
@@ -518,7 +557,7 @@
           <div class="card-head">
             <div class="card-title">📈 周复盘与个人偏好</div>
             <div class="row nowrap" style="gap:6px">
-              <button class="btn sm" onclick="resetChat()">🧹 清空会话</button>
+              <button class="btn sm" onclick="clearWeeklyReview()">🧹 清空复盘</button>
               <button class="btn sm primary" onclick="loadWeeklyReview()">生成复盘</button>
             </div>
           </div>
@@ -555,17 +594,22 @@
           <button type="button" class="seg-btn" data-val="projects" onclick="setVizMode('projects')">🌿 项目链图</button>
         </div>
 
-        <!-- Mode A: Apple Watch Constellation Bubble Stage -->
+        <!-- Mode A: Apple Watch Constellation Bubble Stage (Single-tap zoom in, Two-finger pinch-in step back!) -->
         <div id="vizWatchWrap">
-          <div id="watchStage" class="watch-stage">
-            <div class="watch-hint" id="watchHint">滑动或轻倾手机漫游 · 停下点选气泡看明细</div>
+          <div id="vizZoomCrumb" class="zoom-crumb" style="display:none">
+            <span id="vizZoomText" style="color:#bfe0ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">层级 1</span>
+            <button class="btn xs" onclick="stepBackVizLevel()">← 返回上一级</button>
           </div>
 
-          <!-- Detail Drill-down Panel (shown when user taps a bubble, with Exit back button) -->
-          <div id="watchDetailCard" class="card" style="display:none">
+          <div id="watchStage" class="watch-stage">
+            <div class="watch-hint" id="watchHint">单指滑动/点击深入 · 轻倾跟随 · 双指往里捏返回上一级</div>
+          </div>
+
+          <!-- Level 1 / Level 2 Drill-down Panel -->
+          <div id="watchDetailCard" class="card" style="display:none" ontouchstart="onVizPinchStart(event)" ontouchmove="onVizPinchMove(event)" ontouchend="onVizPinchEnd(event)">
             <div class="card-head">
               <div class="card-title" id="watchDetailTitle">明细视图</div>
-              <button class="btn sm" onclick="closeWatchDetail()">← 返回星盘</button>
+              <button class="btn sm" onclick="stepBackVizLevel()">← 上一级</button>
             </div>
             <div class="seg" id="detailChartTypeSeg" style="margin-bottom:10px">
               <button type="button" class="seg-btn active" data-val="bar" onclick="setDetailChartType('bar')">柱状图</button>
@@ -602,8 +646,15 @@
           <div id="vizChartsContent"></div>
         </div>
 
-        <!-- Mode C: Project Task MindMap / Chain Graph -->
-        <div id="vizProjectsWrap" style="display:none">
+        <!-- Mode C: Project Chain + Star Chain Knowledge Graph (Supports two-finger pinch back!) -->
+        <div id="vizProjectsWrap" style="display:none" ontouchstart="onVizPinchStart(event)" ontouchmove="onVizPinchMove(event)" ontouchend="onVizPinchEnd(event)">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">✨ 灵感与链接星链图谱（一变二 · 二变多）</div>
+              <span class="mono-meta" id="starChainMeta">0 个节点</span>
+            </div>
+            <div id="starChainGraph"></div>
+          </div>
           <div class="card">
             <div class="card-head">
               <div class="card-title">🌿 项目推进链与破局图谱</div>
@@ -613,13 +664,50 @@
           </div>
         </div>
 
-        <!-- Compact Collapsible Execution Output (only when needed) -->
+        <!-- Compact Collapsible Execution Output -->
         <details id="cmdResultDetails" style="margin-top:4px">
           <summary>查看最近一次指令执行回执与微信联系人备注</summary>
           <div id="agentLog" class="log-box" style="margin:6px 0">等待指令...</div>
           <div class="row nowrap" style="margin-bottom:6px">
             <button class="btn sm sky" style="flex:1" onclick="openWeChatContactModal()">👤 添加微信备注/群名映射</button>
             <button class="btn sm danger" onclick="abortRun()">■ 急停</button>
+          </div>
+        </details>
+
+        <!-- Default-Collapsed Bottom Extension Drawer (Add Ideas / Links / Space-Saving Strategy) -->
+        <details id="vizExtendDetails" class="card" style="margin-top:10px;padding:11px 14px">
+          <summary style="font-weight:700;color:var(--ink);font-size:13.5px;padding:2px 0">＋ 拓展选项（添加想法 / 场景链接 / 防膨胀空间策略）</summary>
+          <div style="margin-top:10px">
+            <div class="seg" id="extTypeSeg" style="margin-bottom:9px">
+              <button type="button" class="seg-btn active" data-val="idea" onclick="pickExtType('idea')">💡 日常想法</button>
+              <button type="button" class="seg-btn" data-val="link" onclick="pickExtType('link')">🔗 场景链接</button>
+              <button type="button" class="seg-btn" data-val="space" onclick="pickExtType('space')">🗜️ 空间策略</button>
+            </div>
+
+            <!-- Add Idea / Link Form -->
+            <div id="extAddForm">
+              <div class="item-sub" style="margin-bottom:6px">选择星盘/星链图标：</div>
+              <div class="row" id="extIconRow" style="margin-bottom:8px;gap:6px"></div>
+              <input id="extTitle" placeholder="星盘显示字样（如：链接 / AI工具 / 装修想法）" style="margin-bottom:7px" />
+              <input id="extUrl" placeholder="链接地址 https://...（选「场景链接」时填写）" style="margin-bottom:7px;display:none" />
+              <textarea id="extContent" rows="3" placeholder="写下日常想法，或说明该链接在什么场景下用来做什么..." style="margin-bottom:8px"></textarea>
+              <button class="btn primary full" onclick="saveVizExtNode()">✨ 保存并自动分类联结（保存后自动收起）</button>
+            </div>
+
+            <!-- Text Bloat Prevention & Storage Strategy Panel -->
+            <div id="extSpacePanel" style="display:none">
+              <div class="banner sky" style="margin-bottom:8px">
+                <strong>防文字膨胀三层策略（使用方法）：</strong><br/>
+                1. <strong>摘要按需加载</strong>：星盘与星链仅展示精简标题与时间胶囊，全文点入后再加载，绝不臃肿。<br/>
+                2. <strong>30天冷数据压缩归档</strong>：点击下方「一键压缩归档」，将超 30 天长文本折叠为月度摘要卡存入知识库，星盘永保轻快且可搜。<br/>
+                3. <strong>本地导出备份</strong>：一键导出为结构化 Markdown 文件并复制剪贴板，随时迁移至 Obsidian/Notion。
+              </div>
+              <div class="mono-meta" id="storageMetricsLine" style="margin-bottom:9px;white-space:normal">当前占用统计加载中...</div>
+              <div class="row nowrap">
+                <button class="btn sm amber" style="flex:1" onclick="compactVizStorage()">🗜️ 归档30天前长文</button>
+                <button class="btn sm mint" style="flex:1" onclick="exportVizMarkdown()">📤 导出 Markdown</button>
+              </div>
+            </div>
           </div>
         </details>
       </section>
@@ -648,9 +736,68 @@
         <div class="card">
           <div class="card-head">
             <div class="card-title">🗣️ 每日话术对练</div>
-            <span class="mono-meta" id="practiceCountMeta">0 条待练</span>
+            <span class="mono-meta" id="practiceCountMeta">自动存笔记</span>
           </div>
-          <div id="practiceList"></div>
+
+          <div class="seg" id="practiceModeSeg" style="margin-bottom:9px">
+            <button type="button" class="seg-btn active" data-val="cards" onclick="setPracticeMode('cards')">日常对练卡</button>
+            <button type="button" class="seg-btn" data-val="rpg" onclick="setPracticeMode('rpg')">🎮 领域闯关</button>
+          </div>
+
+          <!-- Collapsible Domain & Topic Selector (expands naturally without disturbing other cards!) -->
+          <details id="practiceDomainDetails" style="margin-bottom:9px;background:#0d1016;border:1px solid var(--border);border-radius:11px;padding:6px 10px">
+            <summary style="color:var(--ink);font-weight:600;display:flex;justify-content:space-between;align-items:center">
+              <span id="practiceSelSummary">领域与话题：职场推进 · 任务推进</span>
+              <span style="color:#9ba4b5;font-size:11px">▼ 展开</span>
+            </summary>
+            <div style="margin-top:8px">
+              <div class="item-sub" style="margin-bottom:5px">1. 选择领域（支持拓展）：</div>
+              <div class="row" id="domainChips" style="margin-bottom:8px;gap:6px"></div>
+              <div class="item-sub" style="margin-bottom:5px">2. 选择话题：</div>
+              <div class="row" id="topicChips" style="margin-bottom:8px;gap:6px"></div>
+              <div class="row nowrap" style="margin-bottom:4px">
+                <input id="customTopicInput" placeholder="拓展自定义话题（选填）" style="flex:1;padding:7px 9px;font-size:12px" />
+                <button class="btn xs sky" onclick="addCustomPracticeTopic()">＋ 拓展</button>
+              </div>
+            </div>
+          </details>
+
+          <!-- Regular Practice Cards View -->
+          <div id="practiceCardsWrap">
+            <div id="practiceList"></div>
+          </div>
+
+          <!-- RPG Level Challenge View (Memory-based, Free Entry/Exit!) -->
+          <div id="practiceRpgWrap" style="display:none">
+            <div class="item-sub" style="margin-bottom:6px">选择关卡等级（记忆已通关进度，重闯自动换新变式，随时可退出）：</div>
+            <div class="row" id="rpgLevelRow" style="margin-bottom:9px;gap:5px"></div>
+            <div class="row nowrap" style="margin-bottom:9px">
+              <button class="btn sm primary" style="flex:1" id="btnStartChallenge" onclick="startRpgChallenge()">🎯 出题开练</button>
+              <button class="btn sm" onclick="exitRpgChallenge()">退出闯关</button>
+            </div>
+            <div id="rpgStageBox" style="display:none">
+              <div class="list-item" style="border-color:rgba(255,90,38,0.38)">
+                <div class="item-top">
+                  <strong id="rpgStageLabel" style="font-size:12.5px;color:#ffb494">Lv.1</strong>
+                  <span class="badge sky" id="rpgVariantTag">首闯</span>
+                </div>
+                <div id="rpgScenarioText" class="item-sub" style="color:var(--ink);font-size:13px;margin-top:6px"></div>
+                <div id="rpgGoalText" class="item-sub" style="color:var(--sky);margin-top:4px"></div>
+                <details style="margin-top:6px">
+                  <summary>查看参考示范与本关技巧</summary>
+                  <div id="rpgExampleText" class="item-sub" style="color:var(--mint);margin-top:4px"></div>
+                  <div id="rpgTipText" class="item-sub" style="color:var(--amber);margin-top:3px"></div>
+                </details>
+              </div>
+              <textarea id="rpgAnswerInput" rows="3" placeholder="输入你的实战回复（提交后自动打分并保存进知识库笔记）..." style="margin-bottom:8px"></textarea>
+              <div class="row nowrap" style="margin-bottom:8px">
+                <button class="btn sm primary" style="flex:1" onclick="submitRpgAnswer()">提交过关</button>
+                <button class="btn sm sky" onclick="startRpgChallenge()">换一题</button>
+                <button class="btn sm mint" onclick="nextRpgLevel()">下一关 →</button>
+              </div>
+              <div id="rpgFeedbackBox" class="banner mint" style="display:none;margin-bottom:0"></div>
+            </div>
+          </div>
         </div>
 
         <div class="card">
@@ -926,7 +1073,7 @@
           </div>
         </div>
 
-        <!-- Diagnostics -->
+        <!-- Diagnostics (Structured Exception + Action + Possible Solutions) -->
         <div class="card">
           <div class="card-head">
             <div class="card-title">🩺 诊断与运行日志</div>
@@ -935,7 +1082,12 @@
               <button class="btn sm danger" onclick="clearDiagLogs()">清空</button>
             </div>
           </div>
-          <pre id="diagLogsBox" class="log-box" style="height:135px">等待日志...</pre>
+          <div class="seg" id="diagFilterSeg" style="margin-bottom:8px">
+            <button type="button" class="seg-btn active" data-val="issues" onclick="setDiagFilter('issues')">异常与方案</button>
+            <button type="button" class="seg-btn" data-val="all" onclick="setDiagFilter('all')">全部日志</button>
+          </div>
+          <div id="diagStructuredBox" style="max-height:220px;overflow-y:auto"></div>
+          <pre id="diagLogsBox" style="display:none"></pre>
         </div>
       </section>
     </main>
@@ -1205,6 +1357,8 @@
         renderUpdateCard();
         triggerRestartButtonPulse();
         showToast("✨ 新版本已就绪，点击「立即重启生效」");
+      } else if (event === "viz_focus") {
+        focusVizBySearchQuery(data.query || "");
       } else if (event === "status_changed") {
         refreshStatus();
       }
@@ -1213,7 +1367,7 @@
     window.__onAndroidBack = function () {
       const sheet = document.getElementById("sheetMask");
       if (sheet.classList.contains("open")) { closeSheet(); return true; }
-      if (currentTab === "viz" && activeWatchTopic) { closeWatchDetail(); return true; }
+      if (currentTab === "viz" && vizZoomStack.length > 0) { stepBackVizLevel(); return true; }
       if (currentTab !== "today") { switchTab("today"); return true; }
       return false;
     };
@@ -1508,20 +1662,80 @@
       refreshStatus();
     }
 
-    // ---------- TAB 2: Apple Watch Constellation + Multi-Chart + Project MindMap ----------
+    // ---------- TAB 2: Multi-Level Apple Watch Constellation + Pinch-In Zoom + Star Chain + Custom Extension ----------
+    let vizZoomStack = []; // [] = Level 0; [{level:1, kind, id, label, query}] = Level 1; [..., {level:2, node}] = Level 2
+    let pinchStartDist = 0;
+    let pinchTriggered = false;
+    let extType = "idea";
+    let extIcon = "💡";
+    const EXT_ICONS = ["💡", "🔗", "📌", "🧠", "🚀", "📚", "🎯", "🌿", "🎵", "⚡"];
+
+    function onVizPinchStart(e) {
+      if (e.touches && e.touches.length === 2) {
+        watchDragging = false;
+        pinchTriggered = false;
+        pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }
+    function onVizPinchMove(e) {
+      if (e.touches && e.touches.length === 2 && pinchStartDist > 30 && !pinchTriggered) {
+        const cur = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        if (cur / pinchStartDist < 0.78) {
+          pinchTriggered = true;
+          stepBackVizLevel();
+        }
+      }
+    }
+    function onVizPinchEnd() { pinchStartDist = 0; }
+
+    function pushVizLevel(entry) {
+      vizZoomStack.push(entry);
+      activeWatchTopic = entry.id || entry.kind;
+      renderVizZoomState();
+    }
+
+    function stepBackVizLevel() {
+      if (!vizZoomStack.length) {
+        showToast("已处于星盘最外层（第 1 级）");
+        return;
+      }
+      vizZoomStack.pop();
+      activeWatchTopic = vizZoomStack.length ? (vizZoomStack[vizZoomStack.length - 1].id || vizZoomStack[vizZoomStack.length - 1].kind) : null;
+      renderVizZoomState();
+    }
+
+    function focusVizBySearchQuery(query) {
+      const q = (query || "").trim();
+      if (!q) return;
+      switchTab("viz");
+      setVizMode("watch");
+      vizZoomStack = [{ level: 1, kind: "search", id: "search", label: `搜索聚焦：${q}`, query: q }];
+      activeWatchTopic = "search";
+      renderVizZoomState();
+    }
+
     function buildWatchBubblesData() {
       const viz = appState?.vizDashboard || {};
       const health = viz.health || {};
       const usage = viz.phoneUsage || {};
       const ta = viz.tasksAnalytics || {};
       const cap = viz.captures || {};
+      const pNotes = viz.practiceNotes || [];
+      const customNodes = viz.vizNodes || [];
       const sleepH = health.sleepMin ? (health.sleepMin / 60).toFixed(1) + "h" : "待同步";
       const screenH = usage.authorized ? (usage.totalScreenMin / 60).toFixed(1) + "h" : "点授权";
-      return [
+
+      const base = [
         { id: "tasks",    ico: "🎯", label: "完成率",   val: `${ta.completionRate || 0}%`, grad: "linear-gradient(145deg,#ff6a33,#c9370f)", gx: 0, gy: 0 },
         { id: "sleep",    ico: "🌙", label: "睡眠结构", val: sleepH, grad: "linear-gradient(145deg,#6366f1,#4338ca)", gx: -1, gy: -0.7 },
         { id: "workout",  ico: "🏃", label: "运动心率", val: health.weekWorkoutMin ? `${health.weekWorkoutMin}m` : "待同步", grad: "linear-gradient(145deg,#10b981,#047857)", gx: 1, gy: -0.7 },
-        { id: "aerobic",  ico: "❤️", label: "有氧无氧", val: health.latestAvgHr ? `${health.latestAvgHr}bpm` : "心率区", grad: "linear-gradient(145deg,#f43f5e,#be123c)", gx: 1.15, gy: 0.45 },
+        { id: "practice", ico: "🗣️", label: "话术笔记", val: `${pNotes.length}条`, grad: "linear-gradient(145deg,#f43f5e,#be123c)", gx: 1.15, gy: 0.45 },
         { id: "projects", ico: "🌿", label: "项目链",   val: `${(ta.projects || []).length}项`, grad: "linear-gradient(145deg,#14b8a6,#0f766e)", gx: -1.15, gy: 0.45 },
         { id: "capture",  ico: "🔖", label: "今日收集", val: `${cap.todayCount || 0}条`, grad: "linear-gradient(145deg,#3b82f6,#1d4ed8)", gx: 0, gy: -1.25 },
         { id: "screen",   ico: "📱", label: "手机时长", val: screenH, grad: "linear-gradient(145deg,#f59e0b,#b45309)", gx: -0.6, gy: 1.2 },
@@ -1529,6 +1743,31 @@
         { id: "overdue",  ico: "⏰", label: "逾期归因", val: `${(ta.overdue || []).length}项`, grad: "linear-gradient(145deg,#ec4899,#9d174d)", gx: -1.75, gy: -0.15 },
         { id: "plan",     ico: "⚡", label: "运动计划", val: health.weekWorkoutCount ? `${health.weekWorkoutCount}次/周` : "调优", grad: "linear-gradient(145deg,#0ea5e9,#0369a1)", gx: 1.75, gy: -0.15 }
       ];
+
+      // Group user-added custom nodes by their displayed keyword/title so e.g. "链接" shows directly as a bubble!
+      const grouped = new Map();
+      customNodes.forEach((n) => {
+        const key = n.title || (n.nodeType === "link" ? "链接" : "想法");
+        if (!grouped.has(key)) grouped.set(key, { icon: n.icon || "💡", items: [] });
+        grouped.get(key).items.push(n);
+      });
+      const ringCoords = [
+        [-1.65, -1.05], [1.65, -1.05], [-1.55, 1.15], [1.55, 1.15], [0, 1.75], [0, -1.95]
+      ];
+      let cIdx = 0;
+      grouped.forEach((grp, key) => {
+        const pt = ringCoords[cIdx % ringCoords.length];
+        base.push({
+          id: "custom:" + key,
+          ico: grp.icon,
+          label: key.slice(0, 6),
+          val: `${grp.items.length}条`,
+          grad: "linear-gradient(145deg,#06b6d4,#1d4ed8)",
+          gx: pt[0], gy: pt[1]
+        });
+        cIdx++;
+      });
+      return base;
     }
 
     let watchBubblesMounted = false;
@@ -1541,6 +1780,7 @@
         usageBtn.textContent = viz.usagePermissionOk ? "✓ 时长已连" : "📱 时长授权";
         usageBtn.className = "btn sm " + (viz.usagePermissionOk ? "mint" : "");
       }
+      renderExtControls();
 
       document.getElementById("vizWatchWrap").style.display = vizMode === "watch" ? "block" : "none";
       document.getElementById("vizChartsWrap").style.display = vizMode === "charts" ? "block" : "none";
@@ -1548,24 +1788,44 @@
 
       if (vizMode === "watch") {
         mountWatchConstellation();
-        if (activeWatchTopic) renderWatchDetailPanel(activeWatchTopic);
+        renderVizZoomState();
       } else if (vizMode === "charts") {
         renderChartsHub();
       } else if (vizMode === "projects") {
+        renderStarChainGraph();
         renderProjectChainGraph();
       }
+    }
+
+    function renderVizZoomState() {
+      const crumb = document.getElementById("vizZoomCrumb");
+      const crumbTxt = document.getElementById("vizZoomText");
+      const card = document.getElementById("watchDetailCard");
+      if (!vizZoomStack.length) {
+        crumb.style.display = "none";
+        card.style.display = "none";
+        return;
+      }
+      const top = vizZoomStack[vizZoomStack.length - 1];
+      crumb.style.display = "flex";
+      crumbTxt.textContent = "总星盘 → " + vizZoomStack.map((z) => z.label || z.id).join(" → ");
+      card.style.display = "block";
+      renderWatchDetailPanel(top);
     }
 
     function setVizMode(m) { vizMode = m; setSeg("vizModeSeg", m); renderVisualization(); }
     function setVizCategory(c) { vizCategory = c; setSeg("vizCatSeg", c); renderChartsHub(); }
     function setVizChartShape(s) { vizChartShape = s; setSeg("vizChartShapeSeg", s); renderChartsHub(); }
-    function setDetailChartType(t) { detailChartType = t; setSeg("detailChartTypeSeg", t); if (activeWatchTopic) renderWatchDetailPanel(activeWatchTopic); }
+    function setDetailChartType(t) { detailChartType = t; setSeg("detailChartTypeSeg", t); renderVizZoomState(); }
 
     function mountWatchConstellation() {
       const stage = document.getElementById("watchStage");
       const data = buildWatchBubblesData();
       if (!watchBubblesMounted) {
         watchBubblesMounted = true;
+        stage.addEventListener("touchstart", onVizPinchStart, { passive: true });
+        stage.addEventListener("touchmove", onVizPinchMove, { passive: true });
+        stage.addEventListener("touchend", onVizPinchEnd, { passive: true });
         stage.addEventListener("pointerdown", (e) => {
           watchDragging = true;
           watchMovedDist = 0;
@@ -1577,8 +1837,8 @@
           const dx = e.clientX - watchLastPt.x;
           const dy = e.clientY - watchLastPt.y;
           watchMovedDist += Math.hypot(dx, dy);
-          watchOffset.x = Math.max(-130, Math.min(130, watchOffset.x + dx));
-          watchOffset.y = Math.max(-110, Math.min(110, watchOffset.y + dy));
+          watchOffset.x = Math.max(-155, Math.min(155, watchOffset.x + dx));
+          watchOffset.y = Math.max(-135, Math.min(135, watchOffset.y + dy));
           watchVel = { x: dx * 0.45, y: dy * 0.45 };
           watchLastPt = { x: e.clientX, y: e.clientY };
           layoutWatchBubbles();
@@ -1588,7 +1848,6 @@
           watchDragging = false;
           requestAnimationFrame(tickWatchInertia);
         });
-        // Gyroscope / Tilt Posture Response!
         window.addEventListener("deviceorientation", (ev) => {
           if (currentTab !== "viz" || vizMode !== "watch" || watchDragging) return;
           const gamma = Math.max(-35, Math.min(35, ev.gamma || 0));
@@ -1599,10 +1858,10 @@
         });
       }
 
-      // Sync bubble DOM nodes
-      const existing = stage.querySelectorAll(".watch-bubble");
-      if (existing.length !== data.length) {
-        existing.forEach((n) => n.remove());
+      const sig = data.map((b) => b.id).join("|");
+      if (stage.dataset.sig !== sig) {
+        stage.dataset.sig = sig;
+        stage.querySelectorAll(".watch-bubble").forEach((n) => n.remove());
         data.forEach((b) => {
           const el = document.createElement("div");
           el.className = "watch-bubble";
@@ -1613,14 +1872,15 @@
           el.innerHTML = `<span class="wb-ico">${b.ico}</span><span class="wb-lbl">${esc(b.label)}</span><span class="wb-val">${esc(b.val)}</span>`;
           el.addEventListener("click", () => {
             if (watchMovedDist > 10) return;
-            openWatchDetail(b.id);
+            pushVizLevel({ level: 1, kind: b.id.startsWith("custom:") ? "custom" : "topic", id: b.id, label: b.label });
+            document.getElementById("watchDetailCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
           });
           stage.appendChild(el);
         });
       } else {
+        const nodes = stage.querySelectorAll(".watch-bubble");
         data.forEach((b, idx) => {
-          const el = existing[idx];
-          if (el) el.querySelector(".wb-val").textContent = b.val;
+          if (nodes[idx]) nodes[idx].querySelector(".wb-val").textContent = b.val;
         });
       }
       layoutWatchBubbles();
@@ -1629,10 +1889,9 @@
     function tickWatchInertia() {
       if (watchDragging) return;
       if (Math.abs(watchVel.x) < 0.3 && Math.abs(watchVel.y) < 0.3) return;
-      watchOffset.x = Math.max(-130, Math.min(130, watchOffset.x + watchVel.x));
-      watchOffset.y = Math.max(-110, Math.min(110, watchOffset.y + watchVel.y));
-      watchVel.x *= 0.88;
-      watchVel.y *= 0.88;
+      watchOffset.x = Math.max(-155, Math.min(155, watchOffset.x + watchVel.x));
+      watchOffset.y = Math.max(-135, Math.min(135, watchOffset.y + watchVel.y));
+      watchVel.x *= 0.88; watchVel.y *= 0.88;
       layoutWatchBubbles();
       requestAnimationFrame(tickWatchInertia);
     }
@@ -1640,33 +1899,19 @@
     function layoutWatchBubbles() {
       const stage = document.getElementById("watchStage");
       if (!stage) return;
-      const w = stage.clientWidth || 340;
-      const h = stage.clientHeight || 340;
-      const cx = w / 2, cy = h / 2 - 6;
-      const spacing = 86;
+      const w = stage.clientWidth || 340, h = stage.clientHeight || 340;
+      const cx = w / 2, cy = h / 2 - 6, spacing = 84;
       stage.querySelectorAll(".watch-bubble").forEach((el) => {
-        const gx = parseFloat(el.dataset.gx || "0");
-        const gy = parseFloat(el.dataset.gy || "0");
+        const gx = parseFloat(el.dataset.gx || "0"), gy = parseFloat(el.dataset.gy || "0");
         const px = cx + gx * spacing + watchOffset.x + watchTilt.x;
         const py = cy + gy * spacing + watchOffset.y + watchTilt.y;
         const dist = Math.hypot(px - cx, py - cy);
-        const scale = Math.max(0.56, Math.min(1.18, 1.18 - dist / 245));
-        const alpha = Math.max(0.45, Math.min(1, 1.05 - dist / 300));
+        const scale = Math.max(0.54, Math.min(1.18, 1.18 - dist / 255));
+        const alpha = Math.max(0.45, Math.min(1, 1.05 - dist / 310));
         el.style.transform = `translate3d(${(px - 39).toFixed(1)}px, ${(py - 39).toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
         el.style.opacity = alpha.toFixed(2);
         el.style.zIndex = String(Math.round(scale * 100));
       });
-    }
-
-    function openWatchDetail(topicId) {
-      activeWatchTopic = topicId;
-      document.getElementById("watchDetailCard").style.display = "block";
-      renderWatchDetailPanel(topicId);
-      document.getElementById("watchDetailCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-    function closeWatchDetail() {
-      activeWatchTopic = null;
-      document.getElementById("watchDetailCard").style.display = "none";
     }
 
     // Pure Native SVG Chart Renderers (Zero external libraries!)
@@ -1853,10 +2098,100 @@
       }
     }
 
-    function renderWatchDetailPanel(topicId) {
+    function renderWatchDetailPanel(entry) {
+      const viz = appState?.vizDashboard || {};
+      const bodyEl = document.getElementById("watchDetailBody");
+      const chartSeg = document.getElementById("detailChartTypeSeg");
+      const topicId = typeof entry === "string" ? entry : (entry.id || entry.kind);
+
+      // Level 2: Single Custom Node View / Edit / Export
+      if (entry.level === 2 && entry.node) {
+        const n = entry.node;
+        document.getElementById("watchDetailTitle").textContent = `${n.icon || "💡"} ${n.title}`;
+        chartSeg.style.display = "none";
+        const allNodes = viz.vizNodes || [];
+        const relIds = n.relatedIds || [];
+        const relNodes = allNodes.filter((x) => relIds.includes(x.id));
+        bodyEl.innerHTML = `
+          <div class="badges" style="margin-bottom:8px">
+            <span class="badge sky">${esc(n.category)}</span>
+            <span class="badge violet">${esc(n.topic)}</span>
+            <span class="badge">${esc((n.updatedAt || "").replace("T", " ").slice(0, 16))}</span>
+          </div>
+          <div class="item-sub" style="margin-bottom:8px;color:#93c5fd">📌 事件标记：${esc(n.eventLabel || "")}</div>
+          <input id="edVizTitle" value="${esc(n.title)}" style="margin-bottom:7px" />
+          ${n.nodeType === "link" || n.url ? `<input id="edVizUrl" value="${esc(n.url || "")}" placeholder="https://..." style="margin-bottom:7px" />` : `<input id="edVizUrl" type="hidden" value="" />`}
+          <textarea id="edVizContent" rows="4" style="margin-bottom:8px">${esc(n.content || "")}</textarea>
+          <div class="row nowrap" style="margin-bottom:8px">
+            <button class="btn sm primary" style="flex:1" onclick="updateVizNodeInline(${n.id}, '${esc(n.nodeType)}', '${esc(n.icon || "💡")}')">💾 保存修改</button>
+            ${n.url ? `<a class="btn sm sky" href="${esc(n.url)}">🔗 打开链接</a>` : ""}
+            <button class="btn sm mint" onclick="exportVizMarkdown()">📤 导出</button>
+            <button class="btn sm danger" onclick="deleteVizNodeById(${n.id})">删</button>
+          </div>
+          ${relNodes.length ? `<div class="item-sub" style="margin-top:6px;margin-bottom:5px">✨ 星链自动关联（点击跳转）：</div><div class="row">${relNodes.map((r) => `<span class="star-link-chip" onclick="openVizNodeLevel2(${r.id})">${esc(r.icon)} ${esc(r.title)}</span>`).join("")}</div>` : ""}
+        `;
+        return;
+      }
+
+      // Level 1: Search Zoom Preview (triggered by bottom command search!)
+      if (topicId === "search") {
+        const q = (entry.query || "").toLowerCase();
+        document.getElementById("watchDetailTitle").textContent = `🔍 星盘放大聚焦：${entry.query}`;
+        chartSeg.style.display = "none";
+        const matchedNodes = (viz.vizNodes || []).filter((n) => `${n.title} ${n.content} ${n.category} ${n.topic} ${n.url}`.toLowerCase().includes(q));
+        const matchedPractice = (viz.practiceNotes || []).filter((p) => `${p.title} ${p.content} ${p.tags} ${p.updatedAt}`.toLowerCase().includes(q));
+        const matchedTasks = (appState?.tasks || []).filter((t) => `${t.title} ${t.notes} ${t.blocker}`.toLowerCase().includes(q));
+        bodyEl.innerHTML = `
+          <div class="item-sub" style="margin-bottom:8px">单指点选下方任意结果深入查看/编辑，双指往里捏合退回总星盘：</div>
+          ${matchedNodes.map((n) => `<div class="list-item" onclick="openVizNodeLevel2(${n.id})" style="cursor:pointer"><div class="item-top"><span class="item-title">${esc(n.icon)} ${esc(n.title)}</span><span class="badge sky">${esc(n.category)}</span></div><div class="item-sub">${esc(n.eventLabel)}</div><div class="item-sub">${esc((n.content || n.url || "").slice(0, 90))}</div></div>`).join("")}
+          ${matchedPractice.map((p) => `<div class="list-item"><div class="item-title">🗣️ ${esc(p.title)}</div><div class="item-sub" style="white-space:pre-line">${esc(p.content).slice(0, 160)}</div></div>`).join("")}
+          ${matchedTasks.map((t) => `<div class="list-item"><div class="item-title">📋 ${esc(t.title)}</div><div class="item-sub">状态：${esc(t.status)} · ${esc(t.priority)}</div></div>`).join("")}
+          ${(!matchedNodes.length && !matchedPractice.length && !matchedTasks.length) ? `<div class="item-sub" style="text-align:center;padding:16px 0">未在当前星盘节点与笔记中匹配到「${esc(entry.query)}」，可在最下方「＋ 拓展选项」中新建该话题节点！</div>` : ""}
+        `;
+        return;
+      }
+
+      // Level 1: Custom Star Node Group (Ideas / Links added via Extension Drawer!)
+      if (String(topicId).startsWith("custom:")) {
+        const key = String(topicId).slice(7);
+        const nodes = (viz.vizNodes || []).filter((n) => (n.title || "") === key);
+        document.getElementById("watchDetailTitle").textContent = `${nodes[0]?.icon || "✨"} ${key}（${nodes.length} 条记录）`;
+        chartSeg.style.display = "none";
+        bodyEl.innerHTML = `
+          <div class="item-sub" style="margin-bottom:8px">点击任意时间节点进入查看、编辑或导出；双指往里捏合退回总星盘：</div>
+          ${nodes.map((n) => `
+            <div class="list-item" onclick="openVizNodeLevel2(${n.id})" style="cursor:pointer">
+              <div class="item-top">
+                <div class="item-title">${esc(n.icon)} ${esc(n.title)}</div>
+                <span class="badge sky">${esc(n.category)}</span>
+              </div>
+              <div class="item-sub" style="color:#93c5fd">${esc(n.eventLabel)}</div>
+              ${n.url ? `<div class="item-sub" style="color:var(--sky)">🔗 ${esc(n.url)}</div>` : ""}
+              <div class="item-sub">${esc((n.content || "").slice(0, 110))}</div>
+            </div>`).join("")}
+          <button class="btn sm mint full" style="margin-top:6px" onclick="exportVizMarkdown()">📤 一键导出全部想法与链接</button>
+        `;
+        return;
+      }
+
+      // Level 1: 话术对练笔记检索（支持按时间或内容实时检索！）
+      if (topicId === "practice") {
+        document.getElementById("watchDetailTitle").textContent = "🗣️ 话术对练笔记与时间检索";
+        chartSeg.style.display = "none";
+        bodyEl.innerHTML = `
+          <div class="row nowrap" style="margin-bottom:8px">
+            <input id="practiceNoteSearch" placeholder="按日期(如 2026-12)或内容关键词检索..." oninput="renderPracticeNotesSearch()" style="flex:1;padding:8px 10px;font-size:12.5px" />
+          </div>
+          <div id="practiceNotesBox"></div>
+        `;
+        renderPracticeNotesSearch();
+        return;
+      }
+
+      // Level 1: Standard Analytics Topics (Sleep / Workout / Tasks / Screen / Music / Overdue / Capture)
+      chartSeg.style.display = "flex";
       const ds = getTopicDataset(topicId);
       document.getElementById("watchDetailTitle").textContent = ds.title;
-      const viz = appState?.vizDashboard || {};
       let extraHtml = "";
       if (topicId === "overdue" || topicId === "tasks") {
         const overdue = viz.tasksAnalytics?.overdue || [];
@@ -1870,13 +2205,156 @@
         }
       }
       if (topicId === "projects") {
-        extraHtml = `<div style="margin-top:10px"><button class="btn sm violet full" onclick="setVizMode('projects')">展开完整项目思维链图 →</button></div>`;
+        extraHtml = `<div style="margin-top:10px"><button class="btn sm violet full" onclick="setVizMode('projects')">展开完整星链与项目链图 →</button></div>`;
       }
-      document.getElementById("watchDetailBody").innerHTML = `
+      bodyEl.innerHTML = `
         <div class="chart-box">${renderSvgChart(ds.series, detailChartType, ds.unit)}</div>
         <div class="banner sky" style="margin-top:10px;margin-bottom:0;white-space:pre-line">${esc(ds.note)}</div>
         ${extraHtml}
       `;
+    }
+
+    function renderPracticeNotesSearch() {
+      const q = (document.getElementById("practiceNoteSearch")?.value || "").trim().toLowerCase();
+      const list = (appState?.vizDashboard?.practiceNotes || []).filter((p) =>
+        !q || `${p.title} ${p.content} ${p.tags} ${p.createdAt} ${p.updatedAt}`.toLowerCase().includes(q)
+      );
+      const box = document.getElementById("practiceNotesBox");
+      if (!box) return;
+      if (!list.length) {
+        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:14px 0">暂无匹配的对练笔记，前往「收集 → 每日话术对练」完成一次对练即可自动沉淀！</div>`;
+        return;
+      }
+      box.innerHTML = list.map((p) => `
+        <div class="list-item">
+          <div class="item-top">
+            <div class="item-title">${esc(p.title)}</div>
+            <span class="badge sky">${esc((p.updatedAt || "").slice(0, 10))}</span>
+          </div>
+          <div class="item-sub" style="white-space:pre-line;color:#d6deeb;margin-top:5px">${esc(p.content)}</div>
+        </div>`).join("");
+    }
+
+    function openVizNodeLevel2(nodeId) {
+      const all = appState?.vizDashboard?.vizNodes || [];
+      const node = all.find((x) => x.id === nodeId);
+      if (!node) return;
+      if (vizMode !== "watch") setVizMode("watch");
+      pushVizLevel({ level: 2, kind: "node", id: "node:" + nodeId, label: node.title, node });
+    }
+
+    async function updateVizNodeInline(id, nodeType, icon) {
+      const title = document.getElementById("edVizTitle").value.trim();
+      const url = document.getElementById("edVizUrl").value.trim();
+      const content = document.getElementById("edVizContent").value.trim();
+      const updated = await callNative("viz.node.save", { id, nodeType, title, icon, url, content });
+      if (vizZoomStack.length && vizZoomStack[vizZoomStack.length - 1].level === 2) {
+        vizZoomStack[vizZoomStack.length - 1].node = updated;
+      }
+      showToast("✅ 已更新节点并重新计算星链关联");
+      refreshStatus();
+    }
+
+    async function deleteVizNodeById(id) {
+      await callNative("viz.node.delete", { id });
+      stepBackVizLevel();
+      showToast("已删除节点");
+      refreshStatus();
+    }
+
+    function renderStarChainGraph() {
+      const nodes = appState?.vizDashboard?.vizNodes || [];
+      document.getElementById("starChainMeta").textContent = `${nodes.length} 个节点`;
+      const box = document.getElementById("starChainGraph");
+      if (!box) return;
+      if (!nodes.length) {
+        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:12px 0">展开最下方「＋ 拓展选项」添加日常想法或场景链接，系统会自动按话题归类并生成「一变二、二变多」知识星链！</div>`;
+        return;
+      }
+      const byCat = new Map();
+      nodes.forEach((n) => {
+        const c = n.category || "日常灵感";
+        if (!byCat.has(c)) byCat.set(c, []);
+        byCat.get(c).push(n);
+      });
+      let html = "";
+      byCat.forEach((arr, cat) => {
+        html += `<div class="list-item" style="border-color:rgba(88,166,255,0.34)">
+          <div class="item-top"><strong style="font-size:13px;color:#93c5fd">✦ ${esc(cat)} 星簇</strong><span class="badge sky">${arr.length} 节点</span></div>
+          <div class="chain-rail" style="margin-top:8px">
+            ${arr.map((n) => {
+              const relCnt = (n.relatedIds || []).length;
+              return `<div class="chain-node" style="cursor:pointer" onclick="openVizNodeLevel2(${n.id})">
+                <div class="item-top">
+                  <span style="font-size:13px;font-weight:700">${esc(n.icon)} ${esc(n.title)}</span>
+                  <span class="badge violet">联结 ${relCnt}</span>
+                </div>
+                <div class="item-sub" style="color:#93c5fd;font-size:11px">${esc(n.eventLabel)}</div>
+                <div class="item-sub">${esc((n.content || n.url || "").slice(0, 88))}</div>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>`;
+      });
+      box.innerHTML = html;
+    }
+
+    function renderExtControls() {
+      const iconRow = document.getElementById("extIconRow");
+      if (iconRow && !iconRow.children.length) {
+        iconRow.innerHTML = EXT_ICONS.map((ic) => `<button type="button" class="icon-chip ${ic === extIcon ? "active" : ""}" onclick="pickExtIcon('${ic}')">${ic}</button>`).join("");
+      }
+      const sm = appState?.vizDashboard?.storageMetrics;
+      const line = document.getElementById("storageMetricsLine");
+      if (sm && line) {
+        line.textContent = `当前存储：星盘节点 ${sm.vizNodesCount} 条 · 知识库 ${sm.itemsCount} 条 · 总字数 ${sm.totalChars} 字（约 ${sm.approxKb} KB，SQLite 极轻负载）`;
+      }
+    }
+    function pickExtType(t) {
+      extType = t; setSeg("extTypeSeg", t);
+      document.getElementById("extAddForm").style.display = t === "space" ? "none" : "block";
+      document.getElementById("extSpacePanel").style.display = t === "space" ? "block" : "none";
+      document.getElementById("extUrl").style.display = t === "link" ? "block" : "none";
+      if (t === "link") {
+        pickExtIcon("🔗");
+        if (!document.getElementById("extTitle").value.trim()) document.getElementById("extTitle").placeholder = "如：链接 / AI工具导航 / 学习资源链接";
+      } else if (t === "idea") {
+        pickExtIcon("💡");
+      }
+    }
+    function pickExtIcon(ic) {
+      extIcon = ic;
+      document.querySelectorAll("#extIconRow .icon-chip").forEach((b) => b.classList.toggle("active", b.textContent === ic));
+    }
+    async function saveVizExtNode() {
+      const title = document.getElementById("extTitle").value.trim();
+      const url = document.getElementById("extUrl").value.trim();
+      const content = document.getElementById("extContent").value.trim();
+      if (!title && !content && !url) return showToast("请填写字样、链接或内容", true);
+      const saved = await callNative("viz.node.save", {
+        nodeType: extType === "link" ? "link" : "idea",
+        title: title || (extType === "link" ? "链接" : "想法"),
+        icon: extIcon,
+        url,
+        content
+      });
+      document.getElementById("extTitle").value = "";
+      document.getElementById("extUrl").value = "";
+      document.getElementById("extContent").value = "";
+      // Auto-collapse and hide drawer immediately after saving!
+      const det = document.getElementById("vizExtendDetails");
+      if (det) det.open = false;
+      showToast(`✨ 已归类为「${saved.category}」并接入星盘/星链`);
+      refreshStatus();
+    }
+    async function compactVizStorage() {
+      const res = await callNative("viz.node.compact");
+      showToast(res.message || "已完成空间压缩归档");
+      refreshStatus();
+    }
+    async function exportVizMarkdown() {
+      const res = await callNative("viz.node.export");
+      showToast(res.message || "已导出 Markdown 并复制到剪贴板");
     }
 
     function renderChartsHub() {
@@ -2084,6 +2562,35 @@
       document.getElementById("diagLogsBox").textContent = logs.length
         ? logs.map((l) => `[${l.createdAt.slice(11)}] [${l.level}] ${l.message}`).join("\n")
         : "暂无诊断日志";
+      renderStructuredDiagLogs(logs);
+    }
+
+    let diagFilter = "issues";
+    function setDiagFilter(f) { diagFilter = f; setSeg("diagFilterSeg", f); renderStructuredDiagLogs(appState?.runLogs || []); }
+    function renderStructuredDiagLogs(logs) {
+      const box = document.getElementById("diagStructuredBox");
+      if (!box) return;
+      const filtered = diagFilter === "issues" ? logs.filter((l) => l.level === "ERR" || l.level === "WARN") : logs;
+      if (!filtered.length) {
+        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:12px 0">${diagFilter === "issues" ? "✅ 当前暂无异常问题，系统运行健康！" : "暂无运行日志"}</div>`;
+        return;
+      }
+      box.innerHTML = filtered.slice(0, 35).map((l) => {
+        const cls = l.level === "ERR" ? "err" : l.level === "WARN" ? "warn" : "info";
+        const parts = String(l.message || "").split("|").map((s) => s.trim());
+        const mainMsg = parts[0] || l.message;
+        const actionPart = parts.find((p) => p.startsWith("动作：")) || "";
+        const fixPart = parts.find((p) => p.startsWith("可能方案：")) || "";
+        return `<div class="diag-item ${cls}">
+          <div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:3px">
+            <span class="badge ${l.level === "ERR" ? "danger" : l.level === "WARN" ? "P1" : "sky"}">${esc(l.level)}</span>
+            <span class="mono-meta">${esc((l.createdAt || "").replace("T", " ").slice(5, 19))}</span>
+          </div>
+          <div style="color:var(--ink);font-weight:600">${esc(mainMsg)}</div>
+          ${actionPart ? `<div style="color:var(--sky);font-size:11.5px;margin-top:2px">⚙️ ${esc(actionPart)}</div>` : ""}
+          ${fixPart ? `<div style="color:var(--mint);font-size:11.5px;margin-top:2px">💡 ${esc(fixPart)}</div>` : ""}
+        </div>`;
+      }).join("");
     }
 
     function markEpDirty() { epDraftDirty = true; }
@@ -2379,6 +2886,8 @@
         dueAt: document.getElementById("todoDue").value || ""
       });
       document.getElementById("todoTitle").value = "";
+      document.getElementById("todoDue").value = "";
+      document.getElementById("todoDueLabel").textContent = "截止日期";
       showToast(selTaskType === "project" ? "🌿 已创建项目待办，可点击 ＋ 添加推进环节" : "✅ 已创建待办");
       refreshStatus();
     }
@@ -2425,10 +2934,173 @@
     }
     async function setConfirmMode(mode) { setSeg("confirmModeSeg", mode); await callNative("config.save", { confirmMode: mode }); showToast("✅ 确认模式已切换"); }
 
+    // ---------- Custom Dark Date Picker (replaces ugly native date arrow!) ----------
+    function fmtDateOffset(days) {
+      const d = new Date(); d.setDate(d.getDate() + days);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+    function openDueDatePicker() {
+      const cur = document.getElementById("todoDue").value || "";
+      const today = fmtDateOffset(0), tomorrow = fmtDateOffset(1), in3 = fmtDateOffset(3), in7 = fmtDateOffset(7);
+      openSheet("📅 选择截止日期", `
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn sm primary" onclick="applyDueDate('${today}')">今天 (${today.slice(5)})</button>
+          <button class="btn sm sky" onclick="applyDueDate('${tomorrow}')">明天 (${tomorrow.slice(5)})</button>
+          <button class="btn sm" onclick="applyDueDate('${in3}')">3天后 (${in3.slice(5)})</button>
+          <button class="btn sm" onclick="applyDueDate('${in7}')">7天后 (${in7.slice(5)})</button>
+          <button class="btn sm danger" onclick="applyDueDate('')">不设截止</button>
+        </div>
+        <div class="item-sub" style="margin-bottom:6px">或手动指定日期（YYYY-MM-DD）：</div>
+        <div class="row nowrap">
+          <input id="manualDueInput" value="${esc(cur || tomorrow)}" placeholder="2026-12-05" style="flex:1" />
+          <button class="btn sm mint" onclick="applyDueDate(document.getElementById('manualDueInput').value.trim())">确定</button>
+        </div>
+      `);
+    }
+    function applyDueDate(val) {
+      document.getElementById("todoDue").value = val;
+      document.getElementById("todoDueLabel").textContent = val ? val.slice(5) : "截止日期";
+      closeSheet();
+    }
+
+    function clearWeeklyReview() {
+      document.getElementById("reviewBox").textContent = "已清空复盘内容，需要时点击右上角「生成复盘」即可重新生成。";
+      showToast("🧹 已清空复盘窗口");
+    }
+
+    // ---------- Practice Domain-Topic Taxonomy & RPG Level Challenge ----------
+    const PRACTICE_TAXONOMY = {
+      "职场推进": ["任务推进", "温和拒绝加塞", "向上汇报进度", "跨部门催办", "复盘担责不背锅"],
+      "情侣关系": ["土味情话", "哄人降温", "纪念日表达", "日常升温", "异地安抚"],
+      "生活社交": ["各类人群打招呼", "饭局破冰寒暄", "礼貌结束尬聊", "高情商夸人", "敏感提问化解"],
+      "商务谈判": ["报价拉扯", "客诉安抚", "初次破冰建联", "推进签约"],
+      "拓展预留": ["即兴演讲开场", "亲子沟通引导"]
+    };
+    const RPG_LEVELS = [
+      { lv: 1, name: "Lv.1 入门" },
+      { lv: 2, name: "Lv.2 常规" },
+      { lv: 3, name: "Lv.3 进阶" },
+      { lv: 4, name: "Lv.4 特殊" },
+      { lv: 5, name: "Lv.5 游刃有余" }
+    ];
+    let practiceMode = "cards";
+    let selPracticeDomain = "职场推进";
+    let selPracticeTopic = "任务推进";
+    let selRpgLevel = 1;
+    let currentRpgChallenge = null;
+
+    function setPracticeMode(m) {
+      practiceMode = m; setSeg("practiceModeSeg", m);
+      document.getElementById("practiceCardsWrap").style.display = m === "cards" ? "block" : "none";
+      document.getElementById("practiceRpgWrap").style.display = m === "rpg" ? "block" : "none";
+      renderPracticeTaxonomyUi();
+    }
+    function pickPracticeDomain(d) {
+      selPracticeDomain = d;
+      const list = PRACTICE_TAXONOMY[d] || [];
+      selPracticeTopic = list[0] || "通用话题";
+      renderPracticeTaxonomyUi();
+    }
+    function pickPracticeTopic(t) {
+      selPracticeTopic = t;
+      renderPracticeTaxonomyUi();
+      const det = document.getElementById("practiceDomainDetails");
+      if (det) det.open = false;
+    }
+    function addCustomPracticeTopic() {
+      const val = document.getElementById("customTopicInput").value.trim();
+      if (!val) return showToast("请输入想拓展的新话题名称", true);
+      if (!PRACTICE_TAXONOMY[selPracticeDomain]) PRACTICE_TAXONOMY[selPracticeDomain] = [];
+      if (!PRACTICE_TAXONOMY[selPracticeDomain].includes(val)) PRACTICE_TAXONOMY[selPracticeDomain].push(val);
+      selPracticeTopic = val;
+      document.getElementById("customTopicInput").value = "";
+      renderPracticeTaxonomyUi();
+      showToast(`✅ 已在「${selPracticeDomain}」下拓展话题：${val}`);
+    }
+    function pickRpgLevel(lv) { selRpgLevel = lv; renderPracticeTaxonomyUi(); }
+
+    function renderPracticeTaxonomyUi() {
+      const sum = document.getElementById("practiceSelSummary");
+      if (sum) sum.textContent = `领域与话题：${selPracticeDomain} · ${selPracticeTopic}`;
+      const dBox = document.getElementById("domainChips");
+      if (dBox) {
+        dBox.innerHTML = Object.keys(PRACTICE_TAXONOMY).map((d) =>
+          `<button type="button" class="lv-pill ${d === selPracticeDomain ? "active" : ""}" onclick="pickPracticeDomain('${esc(d)}')">${esc(d)}</button>`
+        ).join("");
+      }
+      const tBox = document.getElementById("topicChips");
+      if (tBox) {
+        tBox.innerHTML = (PRACTICE_TAXONOMY[selPracticeDomain] || []).map((t) =>
+          `<button type="button" class="lv-pill ${t === selPracticeTopic ? "active" : ""}" onclick="pickPracticeTopic('${esc(t)}')">${esc(t)}</button>`
+        ).join("");
+      }
+      const lvBox = document.getElementById("rpgLevelRow");
+      if (lvBox) {
+        const allProg = appState?.vizDashboard?.practiceProgress || [];
+        const curProg = allProg.find((p) => p.domain === selPracticeDomain && p.topic === selPracticeTopic);
+        const cleared = curProg?.clearedLevels || [];
+        lvBox.innerHTML = RPG_LEVELS.map((item) => {
+          const isCleared = cleared.includes(item.lv);
+          return `<button type="button" class="lv-pill ${item.lv === selRpgLevel ? "active" : ""} ${isCleared ? "cleared" : ""}" onclick="pickRpgLevel(${item.lv})">${isCleared ? "✓ " : ""}${esc(item.name)}</button>`;
+        }).join("");
+      }
+    }
+
+    async function startRpgChallenge() {
+      const btn = document.getElementById("btnStartChallenge");
+      if (btn) { btn.disabled = true; btn.textContent = "出题中..."; }
+      try {
+        const res = await callNative("practice.challenge.start", { domain: selPracticeDomain, topic: selPracticeTopic, level: selRpgLevel });
+        currentRpgChallenge = res;
+        document.getElementById("rpgStageBox").style.display = "block";
+        document.getElementById("rpgStageLabel").textContent = res.levelLabel || `Lv.${selRpgLevel}`;
+        document.getElementById("rpgVariantTag").textContent = res.isRetryVariant ? "🔄 记忆变式考验" : "✨ 新关卡";
+        document.getElementById("rpgScenarioText").textContent = res.scenario || "";
+        document.getElementById("rpgGoalText").textContent = "🎯 通关目标：" + (res.goal || "");
+        document.getElementById("rpgExampleText").textContent = "参考示范：" + (res.example || "");
+        document.getElementById("rpgTipText").textContent = "核心要点：" + (res.tip || "");
+        document.getElementById("rpgAnswerInput").value = "";
+        document.getElementById("rpgFeedbackBox").style.display = "none";
+      } catch (e) { showToast(e.message || "出题失败", true); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = "🎯 出题开练"; } }
+    }
+
+    async function submitRpgAnswer() {
+      if (!currentRpgChallenge) return showToast("请先点击「出题开练」", true);
+      const ans = document.getElementById("rpgAnswerInput").value.trim();
+      if (!ans) return showToast("请先写下你的实战回复", true);
+      const fb = document.getElementById("rpgFeedbackBox");
+      fb.style.display = "block"; fb.textContent = "⏳ 正在评审并自动保存至知识库笔记...";
+      try {
+        const res = await callNative("practice.challenge.submit", {
+          domain: selPracticeDomain, topic: selPracticeTopic, level: selRpgLevel,
+          scenario: currentRpgChallenge.scenario, example: currentRpgChallenge.example, answer: ans
+        });
+        fb.className = "banner " + (res.passed ? "mint" : "amber");
+        fb.textContent = `${res.passed ? "🏆 通关成功！" : "💪 差一点就过关！"} 得分 ${res.score} 分（已自动存入笔记与可视化）\n${res.feedback}`;
+        showToast(res.passed ? `🏆 Lv.${selRpgLevel} 通关并已存入笔记！` : "已保存记录，可点「换一题」或自由退出");
+        refreshStatus();
+      } catch (e) { fb.textContent = "❌ " + e.message; }
+    }
+
+    function nextRpgLevel() {
+      selRpgLevel = Math.min(5, selRpgLevel + 1);
+      renderPracticeTaxonomyUi();
+      startRpgChallenge();
+    }
+
+    function exitRpgChallenge() {
+      currentRpgChallenge = null;
+      document.getElementById("rpgStageBox").style.display = "none";
+      setPracticeMode("cards");
+      showToast("已自由退出闯关模式");
+    }
+
     function renderPractice(items) {
-      document.getElementById("practiceCountMeta").textContent = `${items.length} 条可练`;
+      document.getElementById("practiceCountMeta").textContent = `${items.length} 条可练 · 自动存笔记`;
+      renderPracticeTaxonomyUi();
       const box = document.getElementById("practiceList");
-      if (!items.length) return (box.innerHTML = `<div class="item-sub">暂无话术或语录卡片，在上方录入后即可开始艾宾浩斯对练。</div>`);
+      if (!items.length) return (box.innerHTML = `<div class="item-sub">暂无话术或语录卡片，可切换到「🎮 领域闯关」直接开练！</div>`);
       box.innerHTML = items.slice(0, 5).map((it) => `<div class="list-item"><div class="item-top"><div class="item-title">${esc(it.title)}</div><button class="btn sm primary" onclick="openPracticeModal(${it.id})">对练</button></div><div class="item-sub">${esc(it.content).slice(0, 90)}</div><div class="badges"><span class="badge sky">阶段 #${(it.reviewStage || 0) + 1}</span><span class="badge">下次复习 ${esc(it.nextReviewAt || "今日")}</span></div></div>`).join("");
     }
     function renderKb(items) {

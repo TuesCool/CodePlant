@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 2) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -43,6 +43,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
             """.trimIndent(),
         )
         createV2Tables(db)
+        createV3Tables(db)
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS plan_slots (
@@ -116,11 +117,51 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Strictly non-destructive upgrade: NEVER drop user tasks, items, or history!
+        // Strictly non-destructive upgrade: NEVER drop user tasks, items, progress, or history!
         if (oldVersion < 2) {
             runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN task_type TEXT DEFAULT 'normal'") }
             createV2Tables(db)
         }
+        if (oldVersion < 3) {
+            createV3Tables(db)
+        }
+    }
+
+    private fun createV3Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS practice_progress (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                domain TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                current_level INTEGER DEFAULT 1,
+                cleared_levels_json TEXT DEFAULT '[]',
+                history_json TEXT DEFAULT '[]',
+                best_score INTEGER DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                UNIQUE(domain, topic)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS viz_nodes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                node_type TEXT NOT NULL DEFAULT 'idea',
+                title TEXT NOT NULL,
+                icon TEXT DEFAULT '💡',
+                category TEXT DEFAULT '综合灵感',
+                topic TEXT DEFAULT '',
+                content TEXT DEFAULT '',
+                url TEXT DEFAULT '',
+                event_label TEXT DEFAULT '',
+                related_ids TEXT DEFAULT '[]',
+                archived INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
     }
 
     private fun createV2Tables(db: SQLiteDatabase) {
@@ -851,13 +892,341 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
     }
 
     fun appendRunLog(level: String, message: String) {
+        val enriched = if (level == "ERR" || level == "WARN") enrichDiagnosticMessage(message) else message
         val cv = ContentValues().apply {
             put("level", level)
-            put("message", message.take(500))
+            put("message", enriched.take(650))
             put("created_at", isoNow())
         }
         writableDatabase.insert("run_logs", null, cv)
         writableDatabase.execSQL("DELETE FROM run_logs WHERE id NOT IN (SELECT id FROM run_logs ORDER BY id DESC LIMIT 200)")
+    }
+
+    private fun enrichDiagnosticMessage(raw: String): String {
+        if (raw.contains("可能方案：") || raw.contains("建议：")) return raw
+        val low = raw.lowercase()
+        val (action, fix) = when {
+            low.contains("401") || low.contains("invalid_api_key") || low.contains("unauthorized") ->
+                "模型 API 鉴权" to "API Key 无效或已失效，请在「设置 → 主模型/辅模型」核对 Key 后重新保存并测试连通。"
+            low.contains("402") || low.contains("429") || low.contains("quota") || low.contains("balance") || low.contains("rate") ->
+                "模型额度调度" to "当前模型额度耗尽或限流，请补充已连通的「辅模型」或更换其他已存 Key 的主模型。"
+            low.contains("无障碍") || low.contains("accessibility") ->
+                "无障碍控屏通道" to "前往「设置 → 手机权限状态」先放行受限设置，再开启 CodePlant 无障碍控屏服务。"
+            low.contains("微信") && low.contains("多") ->
+                "微信联系人消歧" to "检测到多个近似联系人/群聊，请补充更完整备注名或在「可视化 → 微信备注映射」绑定唯一标识。"
+            low.contains("timeout") || low.contains("timed out") || low.contains("connect") || low.contains("unknownhost") ->
+                "网络请求" to "网络连接超时或无法访问目标域名，请切换 Wi-Fi/5G 或检查是否需要代理访问海外模型/文档。"
+            low.contains("后台弹出") || low.contains("前台") ->
+                "应用拉起切换" to "在小米手机「应用设置 → 权限管理 → 后台弹出界面」中将 CodePlant 设为「始终允许」。"
+            else ->
+                "端侧任务执行" to "可先点击「复制」导出日志排查，或检查模型连通与权限状态后重试。"
+        }
+        return "【异常】$raw | 动作：$action | 可能方案：$fix"
+    }
+
+    // ==================== Practice RPG Memory (Survives Updates!) ====================
+
+    fun getPracticeProgress(domain: String, topic: String): JSONObject {
+        readableDatabase.rawQuery(
+            "SELECT * FROM practice_progress WHERE domain = ? AND topic = ? LIMIT 1",
+            arrayOf(domain, topic),
+        ).use { c ->
+            if (c.moveToFirst()) {
+                return JSONObject()
+                    .put("domain", c.getString(c.getColumnIndexOrThrow("domain")))
+                    .put("topic", c.getString(c.getColumnIndexOrThrow("topic")))
+                    .put("currentLevel", c.getInt(c.getColumnIndexOrThrow("current_level")))
+                    .put("clearedLevels", runCatching { JSONArray(c.getString(c.getColumnIndexOrThrow("cleared_levels_json"))) }.getOrElse { JSONArray() })
+                    .put("history", runCatching { JSONArray(c.getString(c.getColumnIndexOrThrow("history_json"))) }.getOrElse { JSONArray() })
+                    .put("bestScore", c.getInt(c.getColumnIndexOrThrow("best_score")))
+                    .put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at")))
+            }
+        }
+        return JSONObject()
+            .put("domain", domain)
+            .put("topic", topic)
+            .put("currentLevel", 1)
+            .put("clearedLevels", JSONArray())
+            .put("history", JSONArray())
+            .put("bestScore", 0)
+            .put("updatedAt", "")
+    }
+
+    fun listAllPracticeProgress(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM practice_progress ORDER BY updated_at DESC LIMIT 80", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("domain", c.getString(c.getColumnIndexOrThrow("domain")))
+                        .put("topic", c.getString(c.getColumnIndexOrThrow("topic")))
+                        .put("currentLevel", c.getInt(c.getColumnIndexOrThrow("current_level")))
+                        .put("clearedLevels", runCatching { JSONArray(c.getString(c.getColumnIndexOrThrow("cleared_levels_json"))) }.getOrElse { JSONArray() })
+                        .put("bestScore", c.getInt(c.getColumnIndexOrThrow("best_score")))
+                        .put("attemptsCount", runCatching { JSONArray(c.getString(c.getColumnIndexOrThrow("history_json"))).length() }.getOrDefault(0))
+                        .put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at"))),
+                )
+            }
+        }
+        return arr
+    }
+
+    fun recordPracticeChallengeResult(
+        domain: String,
+        topic: String,
+        level: Int,
+        question: String,
+        userAnswer: String,
+        feedback: String,
+        score: Int,
+        passed: Boolean,
+    ): JSONObject {
+        val cur = getPracticeProgress(domain, topic)
+        val cleared = cur.optJSONArray("clearedLevels") ?: JSONArray()
+        val clearedSet = mutableSetOf<Int>()
+        for (i in 0 until cleared.length()) clearedSet.add(cleared.optInt(i))
+        if (passed) clearedSet.add(level)
+        val nextLevel = if (passed) maxOf(cur.optInt("currentLevel", 1), (level + 1).coerceAtMost(5)) else cur.optInt("currentLevel", 1)
+        val best = maxOf(cur.optInt("bestScore", 0), score)
+
+        val hist = cur.optJSONArray("history") ?: JSONArray()
+        hist.put(
+            JSONObject()
+                .put("level", level)
+                .put("question", question.take(180))
+                .put("answer", userAnswer.take(240))
+                .put("score", score)
+                .put("passed", passed)
+                .put("at", isoNow()),
+        )
+        // Keep last 20 attempts in memory for angle-variation
+        val trimmedHist = JSONArray()
+        val startIdx = (hist.length() - 20).coerceAtLeast(0)
+        for (i in startIdx until hist.length()) trimmedHist.put(hist.get(i))
+
+        val now = isoNow()
+        val cv = ContentValues().apply {
+            put("domain", domain)
+            put("topic", topic)
+            put("current_level", nextLevel)
+            put("cleared_levels_json", JSONArray(clearedSet.sorted()).toString())
+            put("history_json", trimmedHist.toString())
+            put("best_score", best)
+            put("updated_at", now)
+        }
+        writableDatabase.insertWithOnConflict("practice_progress", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        return getPracticeProgress(domain, topic)
+    }
+
+    // ==================== Visualization Custom Nodes (Ideas / Links) + Auto-Clustering Star Chain ====================
+
+    private fun inferCategoryAndTopic(title: String, content: String, url: String): Pair<String, String> {
+        val hay = "$title $content $url".lowercase()
+        return when {
+            Regex("ai|llm|gpt|claude|gemini|deepseek|glm|qwen|prompt|agent|模型|代码|开发|github").containsMatchIn(hay) -> "AI与效率" to "技术工具"
+            Regex("工作|项目|周报|汇报|职场|客户|会议|需求|排期|推进|协作").containsMatchIn(hay) -> "职场项目" to "任务推进"
+            Regex("运动|跑步|健身|睡眠|心率|有氧|无氧|饮食|手环|健康").containsMatchIn(hay) -> "健康运动" to "体能状态"
+            Regex("情侣|恋爱|情话|对象|约会|伴侣|纪念日|情感").containsMatchIn(hay) -> "情感关系" to "亲密互动"
+            Regex("买|钱|理财|基金|投资|消费|记账|省钱|租房|装修").containsMatchIn(hay) -> "生活财务" to "生活规划"
+            Regex("书|课|学习|论文|教程|笔记|文章|知识|复习|英语").containsMatchIn(hay) -> "学习成长" to "知识沉淀"
+            Regex("音乐|电影|视频|游戏|旅行|拍照|美食|做饭|咖啡").containsMatchIn(hay) -> "生活娱乐" to "兴趣体验"
+            else -> "日常灵感" to title.take(8).ifBlank { "随手记" }
+        }
+    }
+
+    fun saveVizNode(
+        id: Long = 0,
+        nodeType: String = "idea",
+        title: String,
+        icon: String = "💡",
+        content: String = "",
+        url: String = "",
+        customCategory: String = "",
+        customTopic: String = "",
+    ): JSONObject {
+        val now = isoNow()
+        val (autoCat, autoTopic) = inferCategoryAndTopic(title, content, url)
+        val finalCat = customCategory.trim().ifBlank { autoCat }
+        val finalTopic = customTopic.trim().ifBlank { autoTopic }
+        val typeLabel = if (nodeType == "link") "场景链接" else if (nodeType == "custom") "自定义主题" else "日常想法"
+        val eventLabel = "${now.replace('T', ' ').take(16)} 新增$typeLabel · $finalCat"
+
+        val cv = ContentValues().apply {
+            put("node_type", nodeType)
+            put("title", title.trim().ifBlank { if (nodeType == "link") "链接" else "想法" })
+            put("icon", icon.ifBlank { if (nodeType == "link") "🔗" else "💡" })
+            put("category", finalCat)
+            put("topic", finalTopic)
+            put("content", content.trim())
+            put("url", url.trim())
+            put("event_label", eventLabel)
+            put("updated_at", now)
+        }
+        val finalId = if (id > 0L) {
+            writableDatabase.update("viz_nodes", cv, "id = ?", arrayOf(id.toString()))
+            id
+        } else {
+            cv.put("created_at", now)
+            cv.put("archived", 0)
+            cv.put("related_ids", "[]")
+            writableDatabase.insert("viz_nodes", null, cv)
+        }
+        recomputeVizRelations()
+        return getVizNodeById(finalId) ?: JSONObject().put("id", finalId).put("title", title)
+    }
+
+    fun getVizNodeById(id: Long): JSONObject? {
+        readableDatabase.rawQuery("SELECT * FROM viz_nodes WHERE id = ?", arrayOf(id.toString())).use { c ->
+            if (!c.moveToFirst()) return null
+            return cursorToVizNode(c)
+        }
+    }
+
+    fun deleteVizNode(id: Long): Boolean {
+        val ok = writableDatabase.delete("viz_nodes", "id = ?", arrayOf(id.toString())) > 0
+        if (ok) recomputeVizRelations()
+        return ok
+    }
+
+    fun listVizNodes(includeArchived: Boolean = false, query: String = ""): JSONArray {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        if (!includeArchived) where.add("archived = 0")
+        if (query.isNotBlank()) {
+            val like = "%${query.trim()}%"
+            where.add("(title LIKE ? OR content LIKE ? OR category LIKE ? OR topic LIKE ? OR url LIKE ?)")
+            repeat(5) { args.add(like) }
+        }
+        val sql = buildString {
+            append("SELECT * FROM viz_nodes")
+            if (where.isNotEmpty()) append(" WHERE ").append(where.joinToString(" AND "))
+            append(" ORDER BY updated_at DESC LIMIT 160")
+        }
+        val arr = JSONArray()
+        readableDatabase.rawQuery(sql, args.toTypedArray()).use { c ->
+            while (c.moveToNext()) arr.put(cursorToVizNode(c))
+        }
+        return arr
+    }
+
+    /**
+     * Automatically links nodes sharing category, topic, or significant keywords so Star Chain grows 1 -> 2 -> many!
+     */
+    private fun recomputeVizRelations() {
+        val all = mutableListOf<JSONObject>()
+        readableDatabase.rawQuery("SELECT * FROM viz_nodes WHERE archived = 0 ORDER BY id DESC LIMIT 120", null).use { c ->
+            while (c.moveToNext()) all.add(cursorToVizNode(c))
+        }
+        for (a in all) {
+            val aId = a.optLong("id")
+            val aCat = a.optString("category")
+            val aTopic = a.optString("topic")
+            val aTokens = extractTokens("${a.optString("title")} ${a.optString("content")} $aTopic")
+            val rel = mutableListOf<Long>()
+            for (b in all) {
+                val bId = b.optLong("id")
+                if (bId == aId) continue
+                var score = 0
+                if (aCat.isNotBlank() && aCat == b.optString("category")) score += 3
+                if (aTopic.isNotBlank() && aTopic == b.optString("topic")) score += 4
+                val bTokens = extractTokens("${b.optString("title")} ${b.optString("content")} ${b.optString("topic")}")
+                val overlap = aTokens.intersect(bTokens).size
+                score += overlap * 2
+                if (score >= 3) rel.add(bId)
+                if (rel.size >= 6) break
+            }
+            val cv = ContentValues().apply { put("related_ids", JSONArray(rel).toString()) }
+            writableDatabase.update("viz_nodes", cv, "id = ?", arrayOf(aId.toString()))
+        }
+    }
+
+    private fun extractTokens(s: String): Set<String> {
+        val clean = s.lowercase().replace(Regex("[^a-z0-9\\u4e00-\\u9fa5]+"), " ")
+        val out = HashSet<String>()
+        clean.split(" ").filter { it.length >= 2 }.forEach { w ->
+            out.add(w)
+            if (w.length >= 4 && w.all { it.code > 127 }) {
+                for (i in 0 until w.length - 1 step 2) out.add(w.substring(i, (i + 2).coerceAtMost(w.length)))
+            }
+        }
+        return out
+    }
+
+    /**
+     * Space-saving compression strategy: archives long old nodes (>30 days) into a compact summary digest!
+     */
+    fun compactOldVizNodes(): JSONObject {
+        val cutoff = addDaysIso(-30)
+        val candidates = mutableListOf<JSONObject>()
+        readableDatabase.rawQuery(
+            "SELECT * FROM viz_nodes WHERE archived = 0 AND updated_at < ? ORDER BY updated_at ASC",
+            arrayOf(cutoff),
+        ).use { c ->
+            while (c.moveToNext()) candidates.add(cursorToVizNode(c))
+        }
+        if (candidates.isEmpty()) {
+            return JSONObject().put("ok", true).put("archivedCount", 0).put("message", "当前没有超过 30 天的旧节点，空间已保持轻量状态！")
+        }
+        val digest = buildString {
+            appendLine("# 历史星盘灵感与链接归档摘要（${todayDateStr()}）")
+            candidates.forEach { n ->
+                appendLine("- [${n.optString("category")}] ${n.optString("title")}：${n.optString("content").take(80)} ${n.optString("url")}")
+            }
+        }
+        saveItem(kind = "kb", category = "archive", title = "星盘历史归档摘要 (${todayDateStr()})", content = digest, tags = "归档,星盘压缩")
+        val cv = ContentValues().apply { put("archived", 1) }
+        writableDatabase.update("viz_nodes", cv, "archived = 0 AND updated_at < ?", arrayOf(cutoff))
+        return JSONObject().put("ok", true).put("archivedCount", candidates.size).put("message", "已将 ${candidates.size} 条超 30 天旧节点压缩归档到知识库，星盘恢复轻快！")
+    }
+
+    fun exportVizNodesMarkdown(): String {
+        val nodes = listVizNodes(includeArchived = true)
+        return buildString {
+            appendLine("# CodePlant 星盘想法与场景链接导出 (${todayDateStr()})")
+            appendLine()
+            for (i in 0 until nodes.length()) {
+                val n = nodes.getJSONObject(i)
+                appendLine("## ${n.optString("icon")} ${n.optString("title")} [${n.optString("category")} · ${n.optString("topic")}]")
+                appendLine("- 事件：${n.optString("eventLabel")}")
+                if (n.optString("url").isNotBlank()) appendLine("- 链接：${n.optString("url")}")
+                if (n.optString("content").isNotBlank()) appendLine("- 内容：${n.optString("content")}")
+                appendLine()
+            }
+        }
+    }
+
+    fun getStorageMetrics(): JSONObject {
+        var vizCount = 0
+        var vizChars = 0
+        readableDatabase.rawQuery("SELECT COUNT(*), COALESCE(SUM(LENGTH(content)+LENGTH(title)),0) FROM viz_nodes", null).use { c ->
+            if (c.moveToFirst()) { vizCount = c.getInt(0); vizChars = c.getInt(1) }
+        }
+        var itemCount = 0
+        var itemChars = 0
+        readableDatabase.rawQuery("SELECT COUNT(*), COALESCE(SUM(LENGTH(content)+LENGTH(title)),0) FROM items", null).use { c ->
+            if (c.moveToFirst()) { itemCount = c.getInt(0); itemChars = c.getInt(1) }
+        }
+        return JSONObject()
+            .put("vizNodesCount", vizCount)
+            .put("itemsCount", itemCount)
+            .put("totalChars", vizChars + itemChars)
+            .put("approxKb", ((vizChars + itemChars) * 2 / 1024).coerceAtLeast(4))
+    }
+
+    private fun cursorToVizNode(c: android.database.Cursor): JSONObject = JSONObject().apply {
+        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+        put("nodeType", c.getString(c.getColumnIndexOrThrow("node_type")))
+        put("title", c.getString(c.getColumnIndexOrThrow("title")))
+        put("icon", c.getString(c.getColumnIndexOrThrow("icon")))
+        put("category", c.getString(c.getColumnIndexOrThrow("category")))
+        put("topic", c.getString(c.getColumnIndexOrThrow("topic")))
+        put("content", c.getString(c.getColumnIndexOrThrow("content")))
+        put("url", c.getString(c.getColumnIndexOrThrow("url")))
+        put("eventLabel", c.getString(c.getColumnIndexOrThrow("event_label")))
+        put("relatedIds", runCatching { JSONArray(c.getString(c.getColumnIndexOrThrow("related_ids"))) }.getOrElse { JSONArray() })
+        put("archived", c.getInt(c.getColumnIndexOrThrow("archived")) == 1)
+        put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
+        put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at")))
     }
 
     fun listRunLogs(limit: Int = 80): JSONArray {

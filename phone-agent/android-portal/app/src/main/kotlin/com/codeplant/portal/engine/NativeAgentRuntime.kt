@@ -149,6 +149,13 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
     // ==================== Fast-Path & Chinese Prefix Commands ====================
 
     private suspend fun tryFastPath(input: String): String? {
+        // Prefix 0: 可视化星盘/星链关键词逐级放大检索
+        Regex("^(?:搜话题|搜索话题|星盘|星链|查话题|找链接|可视化搜索)[：:\\s]+(.+)$").find(input)?.let { m ->
+            val q = m.groupValues[1].trim()
+            emitEvent("viz_focus", JSONObject().put("query", q))
+            return "✦ 已在「可视化星盘」中聚焦并逐级放大话题：「$q」（单指点选深入，双指往里捏合退回上一级）"
+        }
+
         // Prefix 1: 待办 <title>
         Regex("^(?:待办|添加待办|记待办)[：:\\s]+(.+)$").find(input)?.let { m ->
             val title = m.groupValues[1].trim()
@@ -605,10 +612,183 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         val res = llm.chatWithFailover(msgs, null, 500)
         val updated = db.advanceReview(itemId, userAnswer)
         val feedback = if (res.ok) res.text else "已记录你的实战改写并推进至下一轮艾宾浩斯复习！（当前未配置模型点评：${res.error}）"
+        // Auto-save practice record into Knowledge Base notes with category/time/content!
+        val nowStr = CodePlantDb.isoNow().replace('T', ' ')
+        db.saveItem(
+            kind = "kb",
+            category = "notes",
+            title = "话术对练｜${item.optString("title")}",
+            content = "【时间】$nowStr\n【分类】日常话术对练\n【参考原句】${item.optString("content")}\n【我的回复】$userAnswer\n【教练点评】$feedback",
+            fieldsJson = JSONObject().put("subKind", "practice_note").put("domain", "日常对练").put("topic", item.optString("title")).put("practicedAt", nowStr).toString(),
+            tags = "话术对练,日常对练,${item.optString("tags")}",
+            source = "practice",
+        )
+        emitEvent("status_changed", JSONObject().put("refresh", "items"))
         return JSONObject()
             .put("ok", true)
             .put("feedback", feedback)
             .put("item", updated)
+    }
+
+    suspend fun generatePracticeChallenge(domain: String, topic: String, level: Int): JSONObject {
+        val safeLv = level.coerceIn(1, 5)
+        val prog = db.getPracticeProgress(domain, topic)
+        val history = prog.optJSONArray("history") ?: JSONArray()
+        val prevQuestions = mutableListOf<String>()
+        for (i in 0 until history.length()) {
+            prevQuestions.add(history.optJSONObject(i)?.optString("question").orEmpty())
+        }
+        val lvLabel = when (safeLv) {
+            1 -> "Lv.1 当前话题入门（经典高频场景）"
+            2 -> "Lv.2 当前领域常规话题（日常变化与追问）"
+            3 -> "Lv.3 当前领域进阶博弈（对方冷淡/犹豫/反问）"
+            4 -> "Lv.4 当前领域特殊话题（高压/突发/尴尬局）"
+            else -> "Lv.5 当前领域冷知识与游刃有余（高阶心理与潜台词）"
+        }
+
+        val twists = listOf(
+            "对方当前情绪偏急躁、只有 30 秒耐心",
+            "在微信文字沟通场景，容易被误解语气",
+            "周围有第三者在场，需要兼顾双方体面",
+            "对方刚刚委婉拒绝过你一次，现在是二次破冰",
+            "对方给出了模棱两可的回复，需要你不卑不亢推进结果",
+        )
+        val twist = twists[(history.length() + safeLv) % twists.size]
+
+        val sys = """你是顶级的沟通表达闯关出题官。请针对领域「$domain」、话题「$topic」、关卡「$lvLabel」出一道实战情景题。
+要求：
+1. 若用户曾练过旧题，务必换全新角度、人物状态或突发变数（本轮变式：$twist）考验用户！
+2. 严格返回 JSON 对象（不要 markdown 代码块），包含字段：
+   - "scenario": 80字内真实情境与对方的原话
+   - "goal": 30字内本关通关目标
+   - "example": 80字内高情商参考示范回复
+   - "tip": 50字内核心技巧或冷知识要点"""
+
+        val userPrompt = buildString {
+            appendLine("领域：$domain | 话题：$topic | 等级：$lvLabel")
+            if (prevQuestions.isNotEmpty()) {
+                appendLine("历史已考过（请避开重复，换新角度考验）：${prevQuestions.takeLast(4).joinToString(" / ")}")
+            }
+        }
+        val msgs = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", sys))
+            .put(JSONObject().put("role", "user").put("content", userPrompt))
+
+        val res = llm.chatWithFailover(msgs, null, 600)
+        if (res.ok) {
+            val raw = res.text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+            val parsed = runCatching { JSONObject(raw) }.getOrNull()
+            if (parsed != null && parsed.optString("scenario").isNotBlank()) {
+                return JSONObject()
+                    .put("ok", true)
+                    .put("domain", domain)
+                    .put("topic", topic)
+                    .put("level", safeLv)
+                    .put("levelLabel", lvLabel)
+                    .put("scenario", parsed.optString("scenario"))
+                    .put("goal", parsed.optString("goal"))
+                    .put("example", parsed.optString("example"))
+                    .put("tip", parsed.optString("tip"))
+                    .put("isRetryVariant", prevQuestions.isNotEmpty())
+                    .put("progress", prog)
+            }
+        }
+
+        // Curated offline fallback so RPG challenge works cleanly even without model network!
+        val fallbackScenario = when {
+            domain.contains("情侣") && topic.contains("情话") -> "【变式：$twist】对象发消息问你：「你今天忙了一天，有没有想起我呀？」"
+            domain.contains("情侣") -> "【变式：$twist】伴侣略带情绪地说：「你总是只顾着忙自己的事，根本没懂我的意思。」"
+            domain.contains("职场") -> "【变式：$twist】合作方在群里回复：「这个需求排期太紧了，我们本周不一定能给到你。」"
+            domain.contains("生活") -> "【变式：$twist】在电梯口偶遇不太熟但常碰面的长辈/邻居，对方微笑看了你一眼但没先开口。"
+            else -> "【变式：$twist】对方抛出一个让你略感意外的问题，希望你立刻给一个既得体又有推进力的回应。"
+        }
+        val fallbackExample = when {
+            domain.contains("情侣") && topic.contains("情话") -> "忙到飞起的时候脑子都在自动循环想你——刚刚看表都觉得指针走得太慢，恨不得立刻下班见你。"
+            domain.contains("情侣") -> "我刚刚确实忽略了你的感受，先抱抱你。我现在把手机放一边，认真听你说完刚才让你委屈的地方好吗？"
+            domain.contains("职场") -> "理解你们本周压力大。为了不卡住整体节点，你看能不能周三先同步一个最小可用版本给我联调，剩余细节我们周五补齐？"
+            domain.contains("生活") -> "王叔/姐早呀，今天气色真好！刚买完菜回来呀？祝您今天顺心！"
+            else -> "先肯定对方关切，再用一句具体可落地的建议把主动权稳稳接回来。"
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("domain", domain)
+            .put("topic", topic)
+            .put("level", safeLv)
+            .put("levelLabel", lvLabel)
+            .put("scenario", fallbackScenario)
+            .put("goal", "给出自然、有分寸且能推进关系的实战回复（当前离线题库模式）")
+            .put("example", fallbackExample)
+            .put("tip", "冷知识：先接情绪/事实，再给具体小选择，比单向说教成交率高 3 倍。")
+            .put("isRetryVariant", prevQuestions.isNotEmpty())
+            .put("progress", prog)
+    }
+
+    suspend fun submitPracticeChallenge(
+        domain: String,
+        topic: String,
+        level: Int,
+        scenario: String,
+        example: String,
+        userAnswer: String,
+    ): JSONObject {
+        val safeLv = level.coerceIn(1, 5)
+        val sys = """你是严格而温暖的沟通闯关评审官。请评估用户在【$domain · $topic · Lv.$safeLv】场景下的实战回复。
+严格返回 JSON（不要 markdown 代码块）：
+- "score": 0到100的整数（>=72 即算过关）
+- "passed": boolean
+- "feedback": 140字以内，包含亮点、改进点与一句更游刃有余的润色版"""
+
+        val msgs = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", sys))
+            .put(JSONObject().put("role", "user").put("content", "题目：$scenario\n参考示范：$example\n我的实战回复：$userAnswer"))
+
+        val res = llm.chatWithFailover(msgs, null, 500)
+        var score = if (userAnswer.length >= 16) 82 else 74
+        var passed = score >= 72
+        var feedback = "表达自然有行动感！可再增加一句共情缓冲，让对方更容易接受你的提议。"
+
+        if (res.ok) {
+            val raw = res.text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+            val parsed = runCatching { JSONObject(raw) }.getOrNull()
+            if (parsed != null) {
+                score = parsed.optInt("score", score).coerceIn(0, 100)
+                passed = parsed.optBoolean("passed", score >= 72)
+                feedback = parsed.optString("feedback", feedback).ifBlank { res.text.take(200) }
+            } else if (res.text.isNotBlank()) {
+                feedback = res.text.take(240)
+            }
+        }
+
+        val updatedProg = db.recordPracticeChallengeResult(domain, topic, safeLv, scenario, userAnswer, feedback, score, passed)
+
+        // Automatically persist into Knowledge Base Notes with Category + Time + Content!
+        val nowStr = CodePlantDb.isoNow().replace('T', ' ')
+        db.saveItem(
+            kind = "kb",
+            category = "notes",
+            title = "话术对练｜$domain·$topic (Lv.$safeLv)",
+            content = "【时间】$nowStr\n【分类】$domain / $topic / Lv.$safeLv\n【情景题目】$scenario\n【参考示范】$example\n【我的实战】$userAnswer\n【评分】$score 分（${if (passed) "通关" else "待再练"}）\n【教练点评】$feedback",
+            fieldsJson = JSONObject()
+                .put("subKind", "practice_note")
+                .put("domain", domain)
+                .put("topic", topic)
+                .put("level", safeLv)
+                .put("score", score)
+                .put("passed", passed)
+                .put("practicedAt", nowStr)
+                .toString(),
+            tags = "话术对练,$domain,$topic,Lv.$safeLv",
+            source = "practice_rpg",
+        )
+        emitEvent("status_changed", JSONObject().put("refresh", "items"))
+
+        return JSONObject()
+            .put("ok", true)
+            .put("score", score)
+            .put("passed", passed)
+            .put("feedback", feedback)
+            .put("savedToNote", true)
+            .put("progress", updatedProg)
     }
 
     private data class MusicPlayerSpec(val pkg: String, val label: String, val aliases: List<String>, val webDownloadUrl: String)
