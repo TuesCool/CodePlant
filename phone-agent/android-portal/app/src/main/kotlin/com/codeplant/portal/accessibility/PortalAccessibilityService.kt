@@ -22,7 +22,9 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.codeplant.portal.ui.OverlayController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -1028,6 +1030,369 @@ class PortalAccessibilityService : AccessibilityService() {
         }
     }
 
+    // ==================== Extended WeChat Full-Operation Primitives (@Mention, Voice, Call, Scrape) ====================
+
+    private suspend fun ensureWeChatChatRoom(
+        contact: String,
+        contactAliases: List<String>,
+        launchWeChat: () -> Boolean,
+        trace: MutableList<String>,
+    ): Pair<Boolean, String> {
+        val (w, h) = screenDims()
+        val wechatPkg = "com.tencent.mm"
+
+        fun isWeChatFg(): Boolean = currentPackageName() == wechatPkg
+        fun isMainTabs(): Boolean {
+            val minTabY = (h * 0.84f).toInt()
+            return findMatchingNode("通讯录", exact = true, minY = minTabY, skipEditText = true, preferPackage = wechatPkg) != null ||
+                findMatchingNode("发现", exact = true, minY = minTabY, skipEditText = true, preferPackage = wechatPkg) != null
+        }
+        fun isInTarget(): Boolean {
+            val hdr = findRankedContactCandidates(contact, contactAliases, 0, (h * 0.16f).toInt(), wechatPkg)
+            if (hdr.isEmpty() || hdr.first().third.second < 76) return false
+            return findVisibleEditText((h * 0.45f).toInt(), wechatPkg) != null ||
+                findMatchingNode("按住 说话", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg) != null ||
+                findMatchingNode("切换到键盘", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg) != null
+        }
+
+        if (!isWeChatFg()) {
+            OverlayController.updateStatus("打开微信...")
+            if (!launchWeChat()) return false to "拉起微信失败，请开启「后台弹出界面：始终允许」"
+            trace.add("打开微信")
+            val end = System.currentTimeMillis() + 5_000L
+            while (!isWeChatFg() && System.currentTimeMillis() < end) delay(200L)
+            delay(700L)
+            awaitSettled(420L, 2_000L)
+        }
+        if (!isWeChatFg()) return false to "微信未切到前台"
+        if (isInTarget()) {
+            trace.add("已在「$contact」聊天页")
+            return true to contact
+        }
+
+        if (!isMainTabs()) {
+            for (i in 0..1) {
+                if (isMainTabs() || isInTarget() || !isWeChatFg()) break
+                val backBtn = findMatchingNode("返回", exact = true, minY = 0, maxY = (h * 0.16f).toInt(), maxX = (w * 0.25f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+                if (backBtn != null) {
+                    clickNodeSurgically(backBtn.first, backBtn.second)
+                    delay(650L)
+                    awaitSettled(380L, 1_500L)
+                } else break
+            }
+        }
+        if (isMainTabs()) {
+            findMatchingNode("微信", exact = true, minY = (h * 0.85f).toInt(), maxX = (w * 0.28f).toInt(), skipEditText = true, preferPackage = wechatPkg)?.let {
+                clickNodeSurgically(it.first, it.second)
+                delay(480L)
+            }
+        }
+
+        // Try visible chat list first
+        val listCands = findRankedContactCandidates(contact, contactAliases, (h * 0.12f).toInt(), (h * 0.84f).toInt(), wechatPkg)
+        val topL = listCands.firstOrNull()
+        val secL = listCands.getOrNull(1)
+        if (topL != null && topL.third.second >= 80 && (secL == null || topL.third.second - secL.third.second >= 12)) {
+            clickNodeSurgically(topL.first, topL.second)
+            trace.add("列表定位「${topL.third.first}」")
+            delay(750L)
+            awaitSettled(400L, 1_600L)
+            if (isInTarget()) return true to topL.third.first
+        }
+
+        // Structural Search Bar navigation
+        var searchBtn: Pair<AccessibilityNodeInfo, Rect>? = null
+        val sEnd = System.currentTimeMillis() + 2_500L
+        while (System.currentTimeMillis() < sEnd) {
+            searchBtn = findMatchingNode("搜索", exact = true, exclude = "更多", minY = 30, maxY = (h * 0.22f).toInt(), maxX = (w * 0.90f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+            if (searchBtn != null) break
+            delay(250L)
+        }
+        if (searchBtn == null) return false to "未找到微信顶部搜索按钮"
+        clickNodeSurgically(searchBtn.first, searchBtn.second)
+        trace.add("点顶部搜索")
+        delay(700L)
+
+        var edit: Pair<AccessibilityNodeInfo, Rect>? = null
+        val eEnd = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < eEnd) {
+            edit = findVisibleEditText(0, wechatPkg)
+            if (edit != null) break
+            delay(200L)
+        }
+        if (edit == null) return false to "搜索输入框未出现"
+        val term = contactAliases.firstOrNull { it.isNotBlank() } ?: contact
+        writeToEditNode(edit.first, edit.second, term)
+        trace.add("搜索「$term」")
+        delay(1_000L)
+
+        var ranked: List<Triple<AccessibilityNodeInfo, Rect, Pair<String, Int>>> = emptyList()
+        val rEnd = System.currentTimeMillis() + 3_200L
+        while (System.currentTimeMillis() < rEnd) {
+            ranked = findRankedContactCandidates(contact, contactAliases, edit.second.bottom + 30, (h * 0.84f).toInt(), wechatPkg)
+            if (ranked.isNotEmpty()) break
+            delay(240L)
+        }
+        if (ranked.isEmpty()) return false to "未找到「$contact」"
+        val top = ranked[0]
+        val sec = ranked.getOrNull(1)
+        if (sec != null && sec.third.second >= 78 && top.third.second - sec.third.second < 12) {
+            val names = ranked.take(3).joinToString(" / ") { it.third.first }
+            return false to "匹配到多个近似对象（$names），为防误发已暂停，请指定更准确名称"
+        }
+        clickNodeSurgically(top.first, top.second)
+        trace.add("进入「${top.third.first}」")
+        delay(850L)
+        awaitSettled(420L, 1_800L)
+        return true to top.third.first
+    }
+
+    /**
+     * Real Native WeChat Group @Mention (@single / @multiple / @all) + Message Send!
+     */
+    suspend fun wechatMentionSendMacro(
+        chatName: String,
+        mentions: List<String>,
+        message: String,
+        contactAliases: List<String>,
+        launchWeChat: () -> Boolean,
+    ): MacroResult {
+        val started = System.currentTimeMillis()
+        val trace = mutableListOf<String>()
+        val (_, h) = screenDims()
+        val wechatPkg = "com.tencent.mm"
+
+        try {
+            val (entered, resolvedName) = ensureWeChatChatRoom(chatName, contactAliases, launchWeChat, trace)
+            if (!entered) return MacroResult(false, resolvedName, trace, System.currentTimeMillis() - started)
+
+            // Ensure keyboard EditText is visible
+            var chatInput = findVisibleEditText((h * 0.42f).toInt(), wechatPkg)
+            if (chatInput == null) {
+                findMatchingNode("切换到键盘", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg)?.let {
+                    clickNodeSurgically(it.first, it.second)
+                    delay(550L)
+                }
+                chatInput = findVisibleEditText((h * 0.42f).toInt(), wechatPkg)
+            }
+            if (chatInput == null) return MacroResult(false, "未找到聊天输入框", trace, System.currentTimeMillis() - started)
+
+            // Trigger WeChat native '@' picker for each requested mention!
+            var accumulatedPrefix = ""
+            for (rawTarget in mentions) {
+                val target = rawTarget.trim().removePrefix("@")
+                if (target.isEmpty()) continue
+                val isAll = target in setOf("所有人", "全部", "全部人", "全体", "all", "everyone")
+                OverlayController.updateStatus("群内 @${if (isAll) "所有人" else target}...")
+                chatInput = findVisibleEditText((h * 0.42f).toInt(), wechatPkg) ?: break
+                val curText = chatInput.first.text?.toString().orEmpty()
+                writeToEditNode(chatInput.first, chatInput.second, "$curText@")
+                delay(850L)
+
+                // Check if WeChat opened "选择提醒的人" picker
+                val pickerTitle = findMatchingNode("选择提醒的人", minY = 0, maxY = (h * 0.22f).toInt(), preferPackage = wechatPkg)
+                if (pickerTitle != null) {
+                    val want = if (isAll) "所有人" else target
+                    var hit = findMatchingNode(want, minY = (h * 0.14f).toInt(), maxY = (h * 0.88f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+                    if (hit == null && !isAll) {
+                        val pickerSearch = findVisibleEditText(0, wechatPkg)
+                        if (pickerSearch != null) {
+                            writeToEditNode(pickerSearch.first, pickerSearch.second, target)
+                            delay(750L)
+                            hit = findMatchingNode(target, minY = pickerSearch.second.bottom + 20, maxY = (h * 0.86f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+                        }
+                    }
+                    if (hit != null) {
+                        clickNodeSurgically(hit.first, hit.second)
+                        trace.add("原生选择 @$want")
+                        delay(700L)
+                    } else {
+                        pressSystemKey("back")
+                        delay(500L)
+                        accumulatedPrefix += "@$want "
+                        trace.add("文本回退 @$want")
+                    }
+                } else {
+                    accumulatedPrefix += "@${if (isAll) "所有人" else target} "
+                }
+            }
+
+            chatInput = findVisibleEditText((h * 0.42f).toInt(), wechatPkg)
+                ?: return MacroResult(false, "返回聊天页后未找到输入框", trace, System.currentTimeMillis() - started)
+            val existing = chatInput.first.text?.toString().orEmpty()
+            val finalBody = if (existing.isNotBlank()) "$existing $message".trim() else "$accumulatedPrefix$message".trim()
+            writeToEditNode(chatInput.first, chatInput.second, finalBody)
+            trace.add("填入消息正文")
+            delay(550L)
+
+            val sendBtn = findMatchingNode("发送", exact = true, minY = (h * 0.35f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+            val sent = if (sendBtn != null) {
+                clickNodeSurgically(sendBtn.first, sendBtn.second)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { chatInput.first.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }.getOrDefault(false)
+            } else false
+            delay(400L)
+            val elapsed = System.currentTimeMillis() - started
+            return MacroResult(
+                sent,
+                if (sent) "已在「$resolvedName」完成 @提醒并发送：${message.take(40)}" else "消息已填入但未触发发送",
+                trace + if (sent) "已发送" else "未发送",
+                elapsed,
+            )
+        } catch (e: Exception) {
+            return MacroResult(false, "群 @ 发送异常：${e.message}", trace, System.currentTimeMillis() - started)
+        }
+    }
+
+    /**
+     * Real WeChat Voice Message Sender: switches to "按住 说话", holds button continuously while playing synthesized voice!
+     */
+    suspend fun wechatVoiceSendMacro(
+        contact: String,
+        durationMs: Long,
+        contactAliases: List<String>,
+        launchWeChat: () -> Boolean,
+        playVoiceNow: () -> Unit,
+    ): MacroResult {
+        val started = System.currentTimeMillis()
+        val trace = mutableListOf<String>()
+        val (_, h) = screenDims()
+        val wechatPkg = "com.tencent.mm"
+
+        try {
+            val (entered, resolvedName) = ensureWeChatChatRoom(contact, contactAliases, launchWeChat, trace)
+            if (!entered) return MacroResult(false, resolvedName, trace, System.currentTimeMillis() - started)
+
+            var holdBtn = findMatchingNode("按住 说话", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg)
+            if (holdBtn == null) {
+                val voiceSwitch = findMatchingNode("切换到按住说话", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg)
+                    ?: findMatchingNode("语音", minY = (h * 0.65f).toInt(), maxX = 240, skipEditText = true, preferPackage = wechatPkg)
+                if (voiceSwitch != null) {
+                    clickNodeSurgically(voiceSwitch.first, voiceSwitch.second)
+                    trace.add("切至语音输入")
+                    delay(600L)
+                    holdBtn = findMatchingNode("按住 说话", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg)
+                }
+            }
+            if (holdBtn == null) {
+                return MacroResult(false, "未检测到微信底部「按住 说话」按钮，请确认已授予微信麦克风权限", trace, System.currentTimeMillis() - started)
+            }
+
+            OverlayController.updateStatus("🎙️ 正在录发语音至「$resolvedName」...")
+            val holdDuration = (durationMs + 900L).coerceIn(1_800L, 52_000L)
+            var heldOk = false
+            coroutineScope {
+                launch(Dispatchers.Main) {
+                    delay(320L)
+                    playVoiceNow()
+                }
+                heldOk = holdPress(holdBtn.second.centerX().toFloat(), holdBtn.second.centerY().toFloat(), holdDuration)
+            }
+            delay(450L)
+            val elapsed = System.currentTimeMillis() - started
+            trace.add("按住说话 ${(holdDuration / 1000.0).let { String.format("%.1f", it) }}s 并松手发送")
+            return MacroResult(
+                heldOk,
+                if (heldOk) "已向「$resolvedName」录发语音消息（时长 ${(durationMs / 1000.0).let { String.format("%.1f", it) }}s）" else "语音长按手势被中断",
+                trace,
+                elapsed,
+            )
+        } catch (e: Exception) {
+            return MacroResult(false, "微信发语音异常：${e.message}", trace, System.currentTimeMillis() - started)
+        }
+    }
+
+    /**
+     * WeChat Voice / Video Call Macro (always gated by user confirmation before execution!).
+     */
+    suspend fun wechatCallMacro(
+        contact: String,
+        isVideo: Boolean,
+        contactAliases: List<String>,
+        launchWeChat: () -> Boolean,
+    ): MacroResult {
+        val started = System.currentTimeMillis()
+        val trace = mutableListOf<String>()
+        val (w, h) = screenDims()
+        val wechatPkg = "com.tencent.mm"
+
+        try {
+            val (entered, resolvedName) = ensureWeChatChatRoom(contact, contactAliases, launchWeChat, trace)
+            if (!entered) return MacroResult(false, resolvedName, trace, System.currentTimeMillis() - started)
+
+            OverlayController.updateStatus("打开通话菜单...")
+            val plusBtn = findMatchingNode("更多功能按钮", minY = (h * 0.6f).toInt(), preferPackage = wechatPkg)
+                ?: findMatchingNode("更多", minY = (h * 0.65f).toInt(), maxY = h, preferPackage = wechatPkg)
+            if (plusBtn == null) return MacroResult(false, "未找到聊天页右下角「+」功能栏", trace, System.currentTimeMillis() - started)
+            clickNodeSurgically(plusBtn.first, plusBtn.second)
+            trace.add("点开+功能栏")
+            delay(750L)
+
+            val callEntry = findMatchingNode("视频通话", minY = (h * 0.45f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+                ?: findMatchingNode("语音通话", minY = (h * 0.45f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+            if (callEntry == null) return MacroResult(false, "未在「+」面板中找到通话入口（群聊需选成员）", trace, System.currentTimeMillis() - started)
+            clickNodeSurgically(callEntry.first, callEntry.second)
+            trace.add("点击通话入口")
+            delay(700L)
+
+            val modeText = if (isVideo) "视频通话" else "语音通话"
+            val modeBtn = findMatchingNode(modeText, minY = (h * 0.55f).toInt(), skipEditText = true, preferPackage = wechatPkg)
+            if (modeBtn != null) {
+                clickNodeSurgically(modeBtn.first, modeBtn.second)
+                trace.add("发起$modeText")
+                delay(500L)
+            }
+            val elapsed = System.currentTimeMillis() - started
+            return MacroResult(true, "已向微信「$resolvedName」发起$modeText", trace, elapsed)
+        } catch (e: Exception) {
+            return MacroResult(false, "发起微信通话异常：${e.message}", trace, System.currentTimeMillis() - started)
+        }
+    }
+
+    /**
+     * Active WeChat Chat Content Scraper (scrolls calmly & collects visible message lines + URLs).
+     */
+    suspend fun wechatScrapeChatMacro(
+        chatName: String,
+        maxScrolls: Int,
+        contactAliases: List<String>,
+        launchWeChat: () -> Boolean,
+    ): Pair<MacroResult, List<String>> {
+        val started = System.currentTimeMillis()
+        val trace = mutableListOf<String>()
+        val (w, h) = screenDims()
+        val collected = LinkedHashSet<String>()
+
+        try {
+            val (entered, resolvedName) = ensureWeChatChatRoom(chatName, contactAliases, launchWeChat, trace)
+            if (!entered) return MacroResult(false, resolvedName, trace, System.currentTimeMillis() - started) to emptyList()
+
+            val scrolls = maxScrolls.coerceIn(1, 5)
+            for (s in 0 until scrolls) {
+                OverlayController.updateStatus("抓取「$resolvedName」第 ${s + 1}/$scrolls 屏...")
+                val snap = captureSnapshot()
+                snap.nodes.forEach { n ->
+                    if (n.centerY() in (h * 0.13f).toInt()..(h * 0.84f).toInt() && !n.editable) {
+                        val txt = n.text.trim()
+                        if (txt.length >= 2 && txt !in setOf("发送", "按住 说话", "微信")) {
+                            collected.add(txt)
+                        }
+                    }
+                }
+                if (s < scrolls - 1) {
+                    swipe(w * 0.5f, h * 0.30f, w * 0.5f, h * 0.72f, 360L)
+                    delay(700L)
+                    awaitSettled(360L, 1_500L)
+                }
+            }
+            val elapsed = System.currentTimeMillis() - started
+            trace.add("共抓取 ${collected.size} 条聊天内容")
+            return MacroResult(true, "已抓取「$resolvedName」${collected.size} 条消息", trace, elapsed) to collected.toList()
+        } catch (e: Exception) {
+            return MacroResult(false, "抓取聊天记录异常：${e.message}", trace, System.currentTimeMillis() - started) to collected.toList()
+        }
+    }
+
     suspend fun runBatchSteps(stepsJson: JSONArray): MacroResult {
         val started = System.currentTimeMillis()
         val trace = mutableListOf<String>()
@@ -1080,6 +1445,32 @@ class PortalAccessibilityService : AccessibilityService() {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(20L, 2_000L))
         return dispatch(GestureDescription.Builder().addStroke(stroke).build())
+    }
+
+    suspend fun holdPress(x: Float, y: Float, holdMs: Long): Boolean {
+        val safeHold = holdMs.coerceIn(900L, 55_000L)
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, safeHold)
+        return dispatchLong(GestureDescription.Builder().addStroke(stroke).build(), safeHold + 3_000L)
+    }
+
+    private suspend fun dispatchLong(gesture: GestureDescription, timeoutMs: Long): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        val ok = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    deferred.complete(true)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    deferred.complete(false)
+                }
+            },
+            null,
+        )
+        if (!ok) return false
+        return withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
     }
 
     suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 300L): Boolean {

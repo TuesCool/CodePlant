@@ -101,6 +101,32 @@ class SecureConfigStore(context: Context) {
         get() = prefs.getString("desktop_tidy_plan", "按高频效率 / 沟通社交 / 影音娱乐 / 工具财务四象限分类，首屏仅留 8 个高频入口 + 文件夹") ?: ""
         set(v) = prefs.edit().putString("desktop_tidy_plan", v).apply()
 
+    // Voice synthesis / voice-changer & Owner Speaking Style (for polite WeChat @ reminders)
+    var voicePreset: String
+        get() = prefs.getString("voice_preset", "natural") ?: "natural"
+        set(v) = prefs.edit().putString("voice_preset", v).apply()
+
+    var voiceCloneUrl: String
+        get() = prefs.getString("voice_clone_url", "") ?: ""
+        set(v) = prefs.edit().putString("voice_clone_url", v.trim()).apply()
+
+    var voiceCloneKey: String
+        get() = prefs.getString("voice_clone_key", "") ?: ""
+        set(v) {
+            if (!v.contains("...") && !v.contains("***")) prefs.edit().putString("voice_clone_key", v.trim()).apply()
+        }
+
+    var voiceCloneVoiceId: String
+        get() = prefs.getString("voice_clone_voice_id", "") ?: ""
+        set(v) = prefs.edit().putString("voice_clone_voice_id", v.trim()).apply()
+
+    var ownerSpeakingStyle: String
+        get() = prefs.getString(
+            "owner_speaking_style",
+            "语气温和礼貌、接地气、先肯定对方辛苦再顺带同步进展节点，常用「辛苦啦」「方便的话麻烦看下」「有需要配合的地方随时喊我哈」，守职场规矩不生硬催促。",
+        ) ?: ""
+        set(v) = prefs.edit().putString("owner_speaking_style", v.trim()).apply()
+
     // ==================== Persistent Multi-Provider Key Vault ====================
 
     private fun readProviderVault(): JSONObject {

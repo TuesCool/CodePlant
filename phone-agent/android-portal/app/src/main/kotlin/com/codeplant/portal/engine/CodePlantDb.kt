@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 3) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -44,6 +44,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         )
         createV2Tables(db)
         createV3Tables(db)
+        createV4Tables(db)
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS plan_slots (
@@ -125,6 +126,43 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         if (oldVersion < 3) {
             createV3Tables(db)
         }
+        if (oldVersion < 4) {
+            createV4Tables(db)
+        }
+    }
+
+    private fun createV4Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS wechat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_name TEXT NOT NULL,
+                sender TEXT DEFAULT '',
+                content TEXT NOT NULL,
+                is_group INTEGER DEFAULT 0,
+                extracted_urls TEXT DEFAULT '',
+                source TEXT DEFAULT 'notify',
+                created_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS wechat_timelines (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_name TEXT NOT NULL,
+                chat_name TEXT NOT NULL,
+                target_person TEXT DEFAULT '',
+                milestone_title TEXT NOT NULL,
+                remind_at TEXT NOT NULL,
+                tone_style TEXT DEFAULT '温和职场',
+                draft_message TEXT DEFAULT '',
+                auto_send INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'pending',
+                created_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
     }
 
     private fun createV3Tables(db: SQLiteDatabase) {
@@ -889,6 +927,135 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
             }
         }
         return arr
+    }
+
+    // ==================== WeChat Captured Messages & Project Push Timelines ====================
+
+    fun recordWeChatMessage(
+        chatName: String,
+        sender: String,
+        content: String,
+        isGroup: Boolean,
+        source: String = "notify",
+    ) {
+        val urls = Regex("https?://[^\\s\\u4e00-\\u9fa5]+").findAll(content).map { it.value }.distinct().joinToString(",")
+        val cv = ContentValues().apply {
+            put("chat_name", chatName.trim().take(100))
+            put("sender", sender.trim().take(80))
+            put("content", content.trim().take(1000))
+            put("is_group", if (isGroup) 1 else 0)
+            put("extracted_urls", urls.take(500))
+            put("source", source)
+            put("created_at", isoNow())
+        }
+        writableDatabase.insert("wechat_messages", null, cv)
+        writableDatabase.execSQL("DELETE FROM wechat_messages WHERE id NOT IN (SELECT id FROM wechat_messages ORDER BY id DESC LIMIT 400)")
+    }
+
+    fun listWeChatMessages(chatFilter: String = "", limit: Int = 50): JSONArray {
+        val arr = JSONArray()
+        val sql = if (chatFilter.isBlank()) {
+            "SELECT * FROM wechat_messages ORDER BY id DESC LIMIT $limit"
+        } else {
+            "SELECT * FROM wechat_messages WHERE chat_name LIKE ? OR sender LIKE ? OR content LIKE ? ORDER BY id DESC LIMIT $limit"
+        }
+        val args = if (chatFilter.isBlank()) null else arrayOf("%$chatFilter%", "%$chatFilter%", "%$chatFilter%")
+        readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        .put("chatName", c.getString(c.getColumnIndexOrThrow("chat_name")))
+                        .put("sender", c.getString(c.getColumnIndexOrThrow("sender")))
+                        .put("content", c.getString(c.getColumnIndexOrThrow("content")))
+                        .put("isGroup", c.getInt(c.getColumnIndexOrThrow("is_group")) == 1)
+                        .put("extractedUrls", c.getString(c.getColumnIndexOrThrow("extracted_urls")))
+                        .put("source", c.getString(c.getColumnIndexOrThrow("source")))
+                        .put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at"))),
+                )
+            }
+        }
+        return arr
+    }
+
+    fun addWeChatTimeline(
+        projectName: String,
+        chatName: String,
+        targetPerson: String,
+        milestoneTitle: String,
+        remindAt: String,
+        toneStyle: String = "温和职场",
+        draftMessage: String = "",
+        autoSend: Boolean = false,
+    ): JSONObject {
+        val now = isoNow()
+        val cv = ContentValues().apply {
+            put("project_name", projectName.trim().ifBlank { chatName.trim() })
+            put("chat_name", chatName.trim())
+            put("target_person", targetPerson.trim())
+            put("milestone_title", milestoneTitle.trim())
+            put("remind_at", remindAt.trim())
+            put("tone_style", toneStyle.trim().ifBlank { "温和职场" })
+            put("draft_message", draftMessage.trim())
+            put("auto_send", if (autoSend) 1 else 0)
+            put("status", "pending")
+            put("created_at", now)
+        }
+        val id = writableDatabase.insert("wechat_timelines", null, cv)
+        return getWeChatTimelineById(id) ?: JSONObject().put("id", id)
+    }
+
+    fun getWeChatTimelineById(id: Long): JSONObject? {
+        readableDatabase.rawQuery("SELECT * FROM wechat_timelines WHERE id = ?", arrayOf(id.toString())).use { c ->
+            if (!c.moveToFirst()) return null
+            return cursorToTimeline(c)
+        }
+    }
+
+    fun listWeChatTimelines(limit: Int = 50): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM wechat_timelines ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'notified' THEN 1 ELSE 2 END, remind_at ASC LIMIT $limit", null).use { c ->
+            while (c.moveToNext()) arr.put(cursorToTimeline(c))
+        }
+        return arr
+    }
+
+    fun listDueWeChatTimelines(nowIsoPrefix: String): List<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        readableDatabase.rawQuery(
+            "SELECT * FROM wechat_timelines WHERE status = 'pending' AND remind_at != '' AND remind_at <= ? ORDER BY remind_at ASC LIMIT 10",
+            arrayOf(nowIsoPrefix),
+        ).use { c ->
+            while (c.moveToNext()) out.add(cursorToTimeline(c))
+        }
+        return out
+    }
+
+    fun updateWeChatTimeline(id: Long, status: String? = null, draftMessage: String? = null, autoSend: Boolean? = null): Boolean {
+        val cv = ContentValues().apply {
+            status?.let { put("status", it) }
+            draftMessage?.let { put("draft_message", it) }
+            autoSend?.let { put("auto_send", if (it) 1 else 0) }
+        }
+        return writableDatabase.update("wechat_timelines", cv, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun deleteWeChatTimeline(id: Long): Boolean {
+        return writableDatabase.delete("wechat_timelines", "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    private fun cursorToTimeline(c: android.database.Cursor): JSONObject = JSONObject().apply {
+        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+        put("projectName", c.getString(c.getColumnIndexOrThrow("project_name")))
+        put("chatName", c.getString(c.getColumnIndexOrThrow("chat_name")))
+        put("targetPerson", c.getString(c.getColumnIndexOrThrow("target_person")))
+        put("milestoneTitle", c.getString(c.getColumnIndexOrThrow("milestone_title")))
+        put("remindAt", c.getString(c.getColumnIndexOrThrow("remind_at")))
+        put("toneStyle", c.getString(c.getColumnIndexOrThrow("tone_style")))
+        put("draftMessage", c.getString(c.getColumnIndexOrThrow("draft_message")))
+        put("autoSend", c.getInt(c.getColumnIndexOrThrow("auto_send")) == 1)
+        put("status", c.getString(c.getColumnIndexOrThrow("status")))
+        put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
     }
 
     fun appendRunLog(level: String, message: String) {

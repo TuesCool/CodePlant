@@ -404,6 +404,64 @@ class MainActivity : AppCompatActivity() {
                 tags = p.optString("tags"),
                 isGroup = p.optBoolean("isGroup", false),
             )
+            "wechat.send" -> {
+                val mentionsArr = p.optJSONArray("mentions")
+                val mentions = mutableListOf<String>()
+                if (mentionsArr != null) {
+                    for (i in 0 until mentionsArr.length()) mentions.add(mentionsArr.optString(i))
+                }
+                runtime.wechat.sendChatOrMention(
+                    target = p.optString("target"),
+                    message = p.optString("message"),
+                    mentions = mentions,
+                    preferDirectReply = p.optBoolean("preferDirectReply", true),
+                )
+            }
+            "wechat.voice.preview" -> runtime.voice.previewVoice(p.optString("text"), p.optString("preset"))
+            "wechat.voice.send" -> runtime.wechat.sendVoiceMessage(p.optString("target"), p.optString("text"), p.optString("preset"))
+            "wechat.call" -> runtime.wechat.startCall(p.optString("target"), p.optString("mode", "voice"))
+            "wechat.broadcast" -> {
+                val rawTargets = p.optString("targets").split(Regex("[,，、\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
+                runtime.wechat.broadcastSend(rawTargets, p.optString("message"))
+            }
+            "wechat.scrape" -> runtime.wechat.scrapeAndOrganizeChat(
+                chatName = p.optString("chatName"),
+                maxScrolls = p.optInt("maxScrolls", 2),
+                uploadFeishu = p.optBoolean("uploadFeishu", false),
+            )
+            "wechat.timeline.extract" -> runtime.wechat.extractTimelineFromChat(
+                chatName = p.optString("chatName"),
+                projectName = p.optString("projectName"),
+            )
+            "wechat.timeline.add" -> {
+                val target = p.optString("targetPerson")
+                val title = p.optString("milestoneTitle")
+                val remindAt = p.optString("remindAt")
+                val draft = p.optString("draftMessage").ifBlank {
+                    runtime.wechat.composePoliteReminderText(target, title, remindAt)
+                }
+                runtime.db.addWeChatTimeline(
+                    projectName = p.optString("projectName"),
+                    chatName = p.optString("chatName"),
+                    targetPerson = target,
+                    milestoneTitle = title,
+                    remindAt = remindAt,
+                    toneStyle = p.optString("toneStyle", "模仿当事人温和风"),
+                    draftMessage = draft,
+                    autoSend = p.optBoolean("autoSend", false),
+                )
+            }
+            "wechat.timeline.trigger" -> runtime.wechat.triggerTimelineReminder(p.optLong("id"))
+            "wechat.timeline.toggleAuto" -> JSONObject().put("ok", runtime.db.updateWeChatTimeline(p.optLong("id"), autoSend = p.optBoolean("autoSend")))
+            "wechat.timeline.delete" -> JSONObject().put("ok", runtime.db.deleteWeChatTimeline(p.optLong("id")))
+            "voice.config.save" -> {
+                if (p.has("preset")) runtime.cfg.voicePreset = p.optString("preset")
+                if (p.has("cloneUrl")) runtime.cfg.voiceCloneUrl = p.optString("cloneUrl")
+                if (p.has("cloneKey")) runtime.cfg.voiceCloneKey = p.optString("cloneKey")
+                if (p.has("cloneVoiceId")) runtime.cfg.voiceCloneVoiceId = p.optString("cloneVoiceId")
+                if (p.has("ownerStyle")) runtime.cfg.ownerSpeakingStyle = p.optString("ownerStyle")
+                JSONObject().put("ok", true)
+            }
             "desktop.preview" -> runtime.previewDesktopTidyPlan()
             "perm.usageStats" -> {
                 runOnUiThread { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }

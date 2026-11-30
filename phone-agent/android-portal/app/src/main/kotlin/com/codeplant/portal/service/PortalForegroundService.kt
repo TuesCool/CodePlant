@@ -133,6 +133,36 @@ class PortalForegroundService : Service() {
                                 }
                             }
                         }
+
+                        // Check due WeChat Project Timelines (polite owner-style @reminders!)
+                        val nowYmdHm = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+                        val dueTimelines = rt.db.listDueWeChatTimelines(nowYmdHm)
+                        for (tl in dueTimelines) {
+                            val tlId = tl.optLong("id")
+                            val chatName = tl.optString("chatName")
+                            val target = tl.optString("targetPerson")
+                            val title = tl.optString("milestoneTitle")
+                            val auto = tl.optBoolean("autoSend", false)
+                            if (auto) {
+                                rt.db.updateWeChatTimeline(tlId, status = "sending")
+                                val res = rt.wechat.triggerTimelineReminder(tlId)
+                                NativeNotifier.showReminder(
+                                    applicationContext,
+                                    (4000 + tlId).toInt(),
+                                    if (res.optBoolean("ok")) "✅ 已自动温和 @提醒（$chatName）" else "⚠️ 自动 @提醒待处理（$chatName）",
+                                    if (res.optBoolean("ok")) "已向 @$target 发送【$title】推进提醒" else res.optString("error").ifBlank { res.optString("message") },
+                                )
+                            } else {
+                                rt.db.updateWeChatTimeline(tlId, status = "notified")
+                                NativeNotifier.showReminder(
+                                    applicationContext,
+                                    (4000 + tlId).toInt(),
+                                    "💬 项目时间线到点：$chatName",
+                                    "节点「$title」已到点，点开 CodePlant 可一键以你的语气温和 @$target 发送提醒！",
+                                )
+                            }
+                            rt.emitEvent("status_changed", org.json.JSONObject().put("source", "wechat_timeline"))
+                        }
                     }
                 }
                 delay(45_000L)

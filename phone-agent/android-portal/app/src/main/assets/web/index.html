@@ -476,7 +476,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-txt">
-          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.3.0</span></div>
+          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.4.0</span></div>
           <div class="brand-sub" id="topMeta">glm-4.5 · 缓存 0%</div>
         </div>
       </div>
@@ -589,9 +589,10 @@
       <section id="page-viz" class="page">
         <!-- View Mode Switcher -->
         <div class="seg" id="vizModeSeg" style="margin-bottom:10px">
-          <button type="button" class="seg-btn active" data-val="watch" onclick="setVizMode('watch')">✦ 星盘浏览</button>
-          <button type="button" class="seg-btn" data-val="charts" onclick="setVizMode('charts')">📊 多维图表</button>
-          <button type="button" class="seg-btn" data-val="projects" onclick="setVizMode('projects')">🌿 项目链图</button>
+          <button type="button" class="seg-btn active" data-val="watch" onclick="setVizMode('watch')">✦ 星盘</button>
+          <button type="button" class="seg-btn" data-val="charts" onclick="setVizMode('charts')">📊 图表</button>
+          <button type="button" class="seg-btn" data-val="projects" onclick="setVizMode('projects')">🌿 项目链</button>
+          <button type="button" class="seg-btn" data-val="wechat" onclick="setVizMode('wechat')">💬 微信</button>
         </div>
 
         <!-- Mode A: Apple Watch Constellation Bubble Stage (Single-tap zoom in, Two-finger pinch-in step back!) -->
@@ -661,6 +662,109 @@
               <span class="mono-meta" id="projCountMeta">0 个项目</span>
             </div>
             <div id="projectChainGraph"></div>
+          </div>
+        </div>
+
+        <!-- Mode D: WeChat 4-Layer Safe Hybrid Console & Project Timeline Reminder -->
+        <div id="vizWechatWrap" style="display:none">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">💬 微信全能控制台（四层安全混合架构）</div>
+              <span class="badge mint" id="wcDirectBadge">直回通道 0</span>
+            </div>
+            <div class="item-sub" id="wcDirectListHint" style="margin-bottom:8px">优先走系统通知直回（零开界面 &lt;150ms），未命中再平滑切入微信状态机。</div>
+
+            <div class="seg" id="wcSubModeSeg" style="margin-bottom:10px">
+              <button type="button" class="seg-btn active" data-val="chat" onclick="setWcSubMode('chat')">💬 聊天/@人</button>
+              <button type="button" class="seg-btn" data-val="voice" onclick="setWcSubMode('voice')">🎙️ 语音变声</button>
+              <button type="button" class="seg-btn" data-val="call" onclick="setWcSubMode('call')">📞 电话/群发</button>
+              <button type="button" class="seg-btn" data-val="scrape" onclick="setWcSubMode('scrape')">📥 抓取归档</button>
+            </div>
+
+            <!-- Sub-mode 1: Text & Group @Mentions -->
+            <div id="wcPanelChat">
+              <input id="wcTargetInput" placeholder="联系人备注 / 昵称 / 群名（如：文件传输助手 或 产品项目群）" style="margin-bottom:7px" />
+              <input id="wcMentionsInput" placeholder="@提醒对象（选填，多人用逗号隔开，填「所有人」则 @所有人）" style="margin-bottom:7px" />
+              <textarea id="wcMsgInput" rows="2" placeholder="要发送的消息正文..." style="margin-bottom:8px"></textarea>
+              <div class="row nowrap">
+                <button class="btn primary" style="flex:1" onclick="runWcSend(true)">⚡ 智能发送（优先直回）</button>
+                <button class="btn sm sky" onclick="runWcSend(false)">微信界面发</button>
+              </div>
+            </div>
+
+            <!-- Sub-mode 2: Voice Message with Voice Changer / Cloning -->
+            <div id="wcPanelVoice" style="display:none">
+              <input id="wcVoiceTarget" placeholder="接收语音的联系人或群名（如：文件传输助手）" style="margin-bottom:7px" />
+              <textarea id="wcVoiceText" rows="2" placeholder="输入想说的话，系统将用所选声线/克隆音色合成并长按发送语音..." style="margin-bottom:7px"></textarea>
+              <div class="seg" id="wcVoicePresetSeg" style="margin-bottom:8px">
+                <button type="button" class="seg-btn active" data-val="natural" onclick="pickWcVoicePreset('natural')">自然</button>
+                <button type="button" class="seg-btn" data-val="warm" onclick="pickWcVoicePreset('warm')">温和</button>
+                <button type="button" class="seg-btn" data-val="deep" onclick="pickWcVoicePreset('deep')">沉稳</button>
+                <button type="button" class="seg-btn" data-val="bright" onclick="pickWcVoicePreset('bright')">清亮</button>
+                <button type="button" class="seg-btn" data-val="playful" onclick="pickWcVoicePreset('playful')">俏皮</button>
+              </div>
+              <div class="row nowrap">
+                <button class="btn sm sky" onclick="previewWcVoice()">🔊 试听声线</button>
+                <button class="btn primary" style="flex:1" onclick="runWcVoiceSend()">🎙️ 合成并发送微信语音</button>
+              </div>
+              <div class="item-sub" style="margin-top:6px">提示：未 Root 设备通过外放合成音频 + 同步长按「按住 说话」实现，建议在安静环境使用；可在「设置」接入声音克隆 API。</div>
+            </div>
+
+            <!-- Sub-mode 3: Voice/Video/System Call + Safe Batch Broadcast -->
+            <div id="wcPanelCall" style="display:none">
+              <input id="wcCallTarget" placeholder="拨打对象（微信备注/昵称，或直接填手机号）" style="margin-bottom:7px" />
+              <div class="row nowrap" style="margin-bottom:10px">
+                <button class="btn sm mint" style="flex:1" onclick="runWcCall('voice')">🎙️ 微信语音</button>
+                <button class="btn sm sky" style="flex:1" onclick="runWcCall('video')">📹 微信视频</button>
+                <button class="btn sm amber" style="flex:1" onclick="runWcCall('phone')">☎️ 系统拨号</button>
+              </div>
+              <div class="item-sub" style="margin-bottom:5px;color:var(--ink);font-weight:600">安全拟人节奏群发（逐个发送，防风控）</div>
+              <input id="wcBroadcastTargets" placeholder="多个联系人/群名，用逗号分隔（如：张三, 李四, 产品群）" style="margin-bottom:7px" />
+              <textarea id="wcBroadcastMsg" rows="2" placeholder="群发正文内容..." style="margin-bottom:8px"></textarea>
+              <button class="btn primary full" onclick="runWcBroadcast()">📣 启动安全节奏群发</button>
+            </div>
+
+            <!-- Sub-mode 4: Scrape, Extract Links & Upload -->
+            <div id="wcPanelScrape" style="display:none">
+              <input id="wcScrapeChat" placeholder="目标群聊或联系人名称（留空则优先汇总后台被动沉淀的消息）" style="margin-bottom:7px" />
+              <div class="row nowrap" style="margin-bottom:8px">
+                <button class="btn primary" style="flex:1" onclick="runWcScrape(false)">📥 抓取并归类入库</button>
+                <button class="btn sm sky" onclick="runWcScrape(true)">☁️ 抓取+传飞书</button>
+              </div>
+              <button class="btn sm mint full" onclick="runWcTimelineExtract()">🗓️ 从群消息提取项目事件与时间线</button>
+            </div>
+          </div>
+
+          <!-- Project Timeline & Polite Owner-Style @Reminder -->
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">🗓️ 项目推进时间线 · 当事人温和 @提醒</div>
+              <span class="mono-meta" id="wcTimelineCount">0 个节点</span>
+            </div>
+            <details id="wcAddTimelineDetails" style="margin-bottom:9px;background:#0d1016;border:1px solid var(--border);border-radius:11px;padding:7px 10px">
+              <summary style="color:var(--ink);font-weight:600">＋ 手动添加时间线提醒节点</summary>
+              <div style="margin-top:8px">
+                <input id="tlProject" placeholder="项目名称（如：A项目上线）" style="margin-bottom:6px" />
+                <div class="row nowrap" style="margin-bottom:6px">
+                  <input id="tlChat" placeholder="微信群名/对象" style="flex:1;min-width:0" />
+                  <input id="tlTarget" placeholder="要 @谁（选填）" style="flex:1;min-width:0" />
+                </div>
+                <input id="tlMilestone" placeholder="推进节点事项（如：确认接口联调进度）" style="margin-bottom:6px" />
+                <input id="tlRemindAt" placeholder="提醒时间 YYYY-MM-DD HH:mm（如 2026-12-01 14:30）" style="margin-bottom:6px" />
+                <textarea id="tlDraft" rows="2" placeholder="温和提醒文案（留空则按「当事人说话风格」自动生成）" style="margin-bottom:7px"></textarea>
+                <button class="btn primary full" onclick="addWcTimeline()">✨ 保存时间线节点</button>
+              </div>
+            </details>
+            <div id="wcTimelineList"></div>
+          </div>
+
+          <!-- Passively Captured Recent WeChat Messages -->
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">📨 最近捕获的群/私聊消息</div>
+              <span class="mono-meta" id="wcMsgCount">0 条</span>
+            </div>
+            <div id="wcRecentMsgList"></div>
           </div>
         </div>
 
@@ -1072,6 +1176,36 @@
             <button class="btn sm" onclick="saveConn('metaso')">保存秘塔 Key</button>
           </div>
         </div>
+
+        <!-- Voice Changer / Voice Cloning & Owner Speaking Style -->
+        <details class="card" id="voiceStyleDetails">
+          <summary style="font-weight:700;color:var(--ink);font-size:14px;padding:2px 0;display:flex;justify-content:space-between;align-items:center">
+            <span>🎙️ 语音变声、声音克隆与当事人说话风格</span>
+            <span class="badge sky" id="voicePresetBadge">natural</span>
+          </summary>
+          <div style="margin-top:10px">
+            <div class="item-sub" style="margin-bottom:6px">默认本地 TTS 声线预设（零服务器离线可用）：</div>
+            <div class="seg" id="cfgVoicePresetSeg" style="margin-bottom:9px">
+              <button type="button" class="seg-btn active" data-val="natural" onclick="pickCfgVoicePreset('natural')">自然</button>
+              <button type="button" class="seg-btn" data-val="warm" onclick="pickCfgVoicePreset('warm')">温和</button>
+              <button type="button" class="seg-btn" data-val="deep" onclick="pickCfgVoicePreset('deep')">沉稳</button>
+              <button type="button" class="seg-btn" data-val="bright" onclick="pickCfgVoicePreset('bright')">清亮</button>
+              <button type="button" class="seg-btn" data-val="playful" onclick="pickCfgVoicePreset('playful')">俏皮</button>
+            </div>
+            <div class="item-sub" style="margin-bottom:5px">可选：外部声音克隆 TTS API（兼容 OpenAI `/audio/speech`、FishAudio、CosyVoice）：</div>
+            <input id="cfgVoiceCloneUrl" placeholder="克隆 API 地址（选填，留空用本机变声）" style="margin-bottom:6px" />
+            <div class="row nowrap" style="margin-bottom:6px">
+              <input id="cfgVoiceCloneKey" type="password" placeholder="API Key（选填）" style="flex:1;min-width:0" />
+              <input id="cfgVoiceCloneId" placeholder="音色/Voice ID" style="flex:1;min-width:0" />
+            </div>
+            <div class="item-sub" style="margin-bottom:5px">当事人说话风格（项目时间线到点 @提醒时自动模仿你的语气）：</div>
+            <textarea id="cfgOwnerStyle" rows="3" placeholder="例如：礼貌简短、带一点轻松感、先表达理解辛苦再温和确认时间节点，避免生硬催促..." style="margin-bottom:8px"></textarea>
+            <div class="row nowrap">
+              <button class="btn sm sky" onclick="previewCfgVoice()">🔊 试听当前声线</button>
+              <button class="btn primary" style="flex:1" onclick="saveVoiceStyleConfig()">💾 保存声线与风格配置</button>
+            </div>
+          </div>
+        </details>
 
         <!-- Diagnostics (Structured Exception + Action + Possible Solutions) -->
         <div class="card">
@@ -1785,6 +1919,7 @@
       document.getElementById("vizWatchWrap").style.display = vizMode === "watch" ? "block" : "none";
       document.getElementById("vizChartsWrap").style.display = vizMode === "charts" ? "block" : "none";
       document.getElementById("vizProjectsWrap").style.display = vizMode === "projects" ? "block" : "none";
+      document.getElementById("vizWechatWrap").style.display = vizMode === "wechat" ? "block" : "none";
 
       if (vizMode === "watch") {
         mountWatchConstellation();
@@ -1794,6 +1929,8 @@
       } else if (vizMode === "projects") {
         renderStarChainGraph();
         renderProjectChainGraph();
+      } else if (vizMode === "wechat") {
+        renderWechatHub();
       }
     }
 
@@ -2532,6 +2669,7 @@
       setSeg("confirmModeSeg", appState.confirmMode || "sensitive");
       if (document.activeElement?.id !== "prefsInput") document.getElementById("prefsInput").value = appState.preferencesMd || "";
       if (document.activeElement?.id !== "desktopPlanInput") document.getElementById("desktopPlanInput").value = appState.desktopTidyPlan || "";
+      hydrateVoiceStyleSettings();
 
       [
         { key: "primary", valId: "valPrimary", tagId: "primaryAuthTag", barId: "barPrimary" },
@@ -3209,6 +3347,273 @@
       await callNative("chat.reset");
       const box = document.getElementById("agentLog"); if (box) box.textContent = "会话已清空。";
       showToast("🧹 已清空会话上下文");
+    }
+
+    // ==================== Mode D: WeChat 4-Layer Hub & Voice/Style Config ====================
+    let wcSubMode = "chat";
+    let wcVoicePreset = "natural";
+    let cfgVoicePreset = "natural";
+
+    function setWcSubMode(m) {
+      wcSubMode = m;
+      setSeg("wcSubModeSeg", m);
+      ["chat", "voice", "call", "scrape"].forEach((k) => {
+        const el = document.getElementById("wcPanel" + k.charAt(0).toUpperCase() + k.slice(1));
+        if (el) el.style.display = k === m ? "block" : "none";
+      });
+    }
+
+    function pickWcVoicePreset(p) {
+      wcVoicePreset = p;
+      setSeg("wcVoicePresetSeg", p);
+    }
+
+    function pickCfgVoicePreset(p) {
+      cfgVoicePreset = p;
+      setSeg("cfgVoicePresetSeg", p);
+      const b = document.getElementById("voicePresetBadge");
+      if (b) b.textContent = p;
+    }
+
+    function hydrateVoiceStyleSettings() {
+      const vc = appState?.voiceConfig || {};
+      const activeId = document.activeElement?.id || "";
+      if (vc.preset) {
+        cfgVoicePreset = vc.preset;
+        setSeg("cfgVoicePresetSeg", vc.preset);
+        const b = document.getElementById("voicePresetBadge");
+        if (b) b.textContent = vc.preset;
+      }
+      const urlEl = document.getElementById("cfgVoiceCloneUrl");
+      if (urlEl && activeId !== "cfgVoiceCloneUrl") urlEl.value = vc.cloneUrl || "";
+      const keyEl = document.getElementById("cfgVoiceCloneKey");
+      if (keyEl && activeId !== "cfgVoiceCloneKey" && vc.cloneKeyMasked) keyEl.placeholder = "已保存: " + vc.cloneKeyMasked + "（留空保留）";
+      const idEl = document.getElementById("cfgVoiceCloneId");
+      if (idEl && activeId !== "cfgVoiceCloneId") idEl.value = vc.cloneVoiceId || "";
+      const styleEl = document.getElementById("cfgOwnerStyle");
+      if (styleEl && activeId !== "cfgOwnerStyle") styleEl.value = vc.ownerStyle || "";
+    }
+
+    async function previewCfgVoice() {
+      const res = await callNative("wechat.voice.preview", {
+        text: "你好，这是当前选定声线的试听效果，我们可以按节奏稳步推进。",
+        preset: cfgVoicePreset,
+      });
+      showToast(res.message || (res.ok ? "🔊 正在试听声线" : "试听失败"), !res.ok);
+    }
+
+    async function saveVoiceStyleConfig() {
+      const payload = {
+        preset: cfgVoicePreset,
+        cloneUrl: document.getElementById("cfgVoiceCloneUrl").value.trim(),
+        cloneVoiceId: document.getElementById("cfgVoiceCloneId").value.trim(),
+        ownerStyle: document.getElementById("cfgOwnerStyle").value.trim(),
+      };
+      const rawKey = document.getElementById("cfgVoiceCloneKey").value.trim();
+      if (rawKey) payload.cloneKey = rawKey;
+      await callNative("voice.config.save", payload);
+      document.getElementById("cfgVoiceCloneKey").value = "";
+      showToast("✅ 声线、克隆配置与当事人说话风格已保存");
+      refreshStatus();
+    }
+
+    function renderWechatHub() {
+      const directChats = appState?.wechatDirectReplyChats || [];
+      const badge = document.getElementById("wcDirectBadge");
+      if (badge) {
+        badge.textContent = `直回通道 ${directChats.length}`;
+        badge.className = "badge " + (directChats.length > 0 ? "mint" : "sky");
+      }
+      const hint = document.getElementById("wcDirectListHint");
+      if (hint) {
+        hint.textContent = directChats.length > 0
+          ? "当前可零开屏直回（<150ms）：" + directChats.slice(0, 6).join(" · ")
+          : "暂无未读微信通知直回通道；发消息时将自动切入拟人节奏微信状态机。";
+      }
+
+      const vc = appState?.voiceConfig || {};
+      if (vc.preset && !wcVoicePreset) pickWcVoicePreset(vc.preset);
+
+      // Render Project Timeline List
+      const timelines = appState?.wechatTimelines || [];
+      const tlCount = document.getElementById("wcTimelineCount");
+      if (tlCount) tlCount.textContent = `${timelines.length} 个节点`;
+      const tlBox = document.getElementById("wcTimelineList");
+      if (tlBox) {
+        if (!timelines.length) {
+          tlBox.innerHTML = `<div class="empty">暂无项目推进时间线。点击上方「从群消息提取」或「＋ 手动添加」即可创建到点温和 @提醒。</div>`;
+        } else {
+          tlBox.innerHTML = timelines.map((tl) => {
+            const st = tl.status || "pending";
+            const stCls = st === "sent" ? "mint" : st === "notified" ? "amber" : "sky";
+            const stTxt = st === "sent" ? "已发送" : st === "notified" ? "已提醒" : "待到期";
+            const autoTag = tl.autoSend ? `<span class="badge mint">到点自动发</span>` : `<span class="badge">到点先通知</span>`;
+            const targetBadge = tl.targetPerson ? `<span class="badge amber">@${esc(tl.targetPerson)}</span>` : "";
+            return `
+              <div class="list-item">
+                <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+                  <div class="item-title" style="margin:0">${esc(tl.projectName || tl.chatName)} · ${esc(tl.milestoneTitle)}</div>
+                  <span class="badge ${stCls}">${stTxt}</span>
+                </div>
+                <div class="row" style="gap:5px;margin-bottom:5px">
+                  <span class="badge sky">⏰ ${esc(tl.remindAt || "未设时间")}</span>
+                  <span class="badge">💬 ${esc(tl.chatName)}</span>
+                  ${targetBadge}
+                  ${autoTag}
+                </div>
+                <div class="item-sub" style="margin-bottom:7px;color:#cfd6e4">「${esc(tl.draftMessage || "到点将按当事人温和风格自动拟定文案")}」</div>
+                <div class="row nowrap">
+                  <button class="btn xs primary" onclick="triggerWcTimeline(${tl.id})">⚡ 立即 @提醒</button>
+                  <button class="btn xs sky" onclick="toggleWcTimelineAuto(${tl.id}, ${!tl.autoSend})">${tl.autoSend ? "改为先通知" : "开启到点自动发"}</button>
+                  <button class="btn xs danger" onclick="deleteWcTimeline(${tl.id})">删除</button>
+                </div>
+              </div>`;
+          }).join("");
+        }
+      }
+
+      // Render Passively Captured WeChat Messages
+      const msgs = appState?.wechatMessages || [];
+      const msgCount = document.getElementById("wcMsgCount");
+      if (msgCount) msgCount.textContent = `${msgs.length} 条`;
+      const msgBox = document.getElementById("wcRecentMsgList");
+      if (msgBox) {
+        if (!msgs.length) {
+          msgBox.innerHTML = `<div class="empty">暂未捕获微信消息。开启「通知监听权限」后，微信来信与群消息将 24 小时被动沉淀于此（零风控）。</div>`;
+        } else {
+          msgBox.innerHTML = msgs.slice(0, 15).map((m) => {
+            const urls = (m.extractedUrls || "").trim();
+            const safeChat = esc(m.chatName || "").replace(/'/g, "\\'");
+            const safeSender = esc(m.sender || "").replace(/'/g, "\\'");
+            return `
+              <div class="list-item">
+                <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:3px">
+                  <div class="item-title" style="margin:0">${m.isGroup ? "👥 " : "👤 "}${esc(m.chatName)}${m.sender && m.sender !== m.chatName ? " · " + esc(m.sender) : ""}</div>
+                  <span class="mono-meta">${esc((m.createdAt || "").slice(5, 16).replace("T", " "))}</span>
+                </div>
+                <div class="item-sub" style="color:#d6dce8;margin-bottom:5px">${esc(m.content)}</div>
+                ${urls ? `<div class="item-sub" style="color:#7fc4ff;margin-bottom:5px">🔗 ${esc(urls)}</div>` : ""}
+                <div class="row nowrap">
+                  <button class="btn xs sky" onclick="prefillWcReply('${safeChat}', '${m.isGroup ? safeSender : ""}')">↩ 回复${m.isGroup && m.sender ? " @" + esc(m.sender) : ""}</button>
+                  <button class="btn xs" onclick="copyTextQuick(${JSON.stringify(m.content || "")})">📋 复制</button>
+                </div>
+              </div>`;
+          }).join("");
+        }
+      }
+    }
+
+    function prefillWcReply(chatName, mentionPerson) {
+      setWcSubMode("chat");
+      document.getElementById("wcTargetInput").value = chatName || "";
+      document.getElementById("wcMentionsInput").value = mentionPerson || "";
+      document.getElementById("wcMsgInput").focus();
+      showToast(`已填入「${chatName}」${mentionPerson ? " @" + mentionPerson : ""}`);
+    }
+
+    async function copyTextQuick(text) {
+      await callNative("clipboard.copy", { text: String(text || "") });
+      showToast("📋 已复制到剪贴板");
+    }
+
+    async function runWcSend(preferDirect) {
+      const target = document.getElementById("wcTargetInput").value.trim();
+      const msg = document.getElementById("wcMsgInput").value.trim();
+      const rawMentions = document.getElementById("wcMentionsInput").value.trim();
+      if (!target || !msg) return showToast("请填写联系人/群名与消息正文", true);
+      const mentions = rawMentions ? rawMentions.split(/[,，、\s]+/).map((s) => s.replace(/^@/, "").trim()).filter(Boolean) : [];
+      showToast("🚀 正在执行微信发送...");
+      const res = await callNative("wechat.send", { target, message: msg, mentions, preferDirectReply: preferDirect });
+      showToast(res.message || (res.ok ? "✅ 发送完成" : "发送未完成"), !res.ok);
+      if (res.ok) document.getElementById("wcMsgInput").value = "";
+      refreshStatus();
+    }
+
+    async function previewWcVoice() {
+      const text = document.getElementById("wcVoiceText").value.trim() || "你好，这是一条变声语音试听消息。";
+      const res = await callNative("wechat.voice.preview", { text, preset: wcVoicePreset });
+      showToast(res.message || (res.ok ? "🔊 正在试听声线" : "试听失败"), !res.ok);
+    }
+
+    async function runWcVoiceSend() {
+      const target = document.getElementById("wcVoiceTarget").value.trim();
+      const text = document.getElementById("wcVoiceText").value.trim();
+      if (!target || !text) return showToast("请填写接收对象和语音文字", true);
+      showToast("🎙️ 正在合成声线并发送微信语音...");
+      const res = await callNative("wechat.voice.send", { target, text, preset: wcVoicePreset });
+      showToast(res.message || (res.ok ? "✅ 语音已发送" : "语音发送失败"), !res.ok);
+      if (res.ok) document.getElementById("wcVoiceText").value = "";
+      refreshStatus();
+    }
+
+    async function runWcCall(mode) {
+      const target = document.getElementById("wcCallTarget").value.trim();
+      if (!target) return showToast("请填写拨打对象或手机号", true);
+      showToast("📞 正在发起通话流程...");
+      const res = await callNative("wechat.call", { target, mode });
+      showToast(res.message || (res.ok ? "✅ 已发起拨号" : "拨打未完成"), !res.ok);
+      refreshStatus();
+    }
+
+    async function runWcBroadcast() {
+      const targets = document.getElementById("wcBroadcastTargets").value.trim();
+      const message = document.getElementById("wcBroadcastMsg").value.trim();
+      if (!targets || !message) return showToast("请填写群发对象列表和正文", true);
+      showToast("📣 正在按安全拟人节奏逐个发送...");
+      const res = await callNative("wechat.broadcast", { targets, message });
+      showToast(res.message || (res.ok ? "✅ 群发完成" : "群发中断"), !res.ok);
+      refreshStatus();
+    }
+
+    async function runWcScrape(uploadFeishu) {
+      const chatName = document.getElementById("wcScrapeChat").value.trim();
+      showToast("📥 正在抓取归类群聊消息...");
+      const res = await callNative("wechat.scrape", { chatName, maxScrolls: 2, uploadFeishu });
+      showToast(res.message || (res.ok ? "✅ 已归类存入知识库" : "抓取未完成"), !res.ok);
+      refreshStatus();
+    }
+
+    async function runWcTimelineExtract() {
+      const chatName = document.getElementById("wcScrapeChat").value.trim();
+      showToast("🗓️ 正在从群消息提炼项目时间线...");
+      const res = await callNative("wechat.timeline.extract", { chatName, projectName: chatName || "微信项目推进" });
+      showToast(res.message || (res.ok ? "✅ 时间线已生成" : "未提取到明确时间节点"), !res.ok);
+      refreshStatus();
+    }
+
+    async function addWcTimeline() {
+      const projectName = document.getElementById("tlProject").value.trim();
+      const chatName = document.getElementById("tlChat").value.trim();
+      const targetPerson = document.getElementById("tlTarget").value.trim();
+      const milestoneTitle = document.getElementById("tlMilestone").value.trim();
+      const remindAt = document.getElementById("tlRemindAt").value.trim();
+      const draftMessage = document.getElementById("tlDraft").value.trim();
+      if (!chatName || !milestoneTitle || !remindAt) return showToast("请填写微信群名/对象、推进事项与提醒时间", true);
+      await callNative("wechat.timeline.add", { projectName, chatName, targetPerson, milestoneTitle, remindAt, draftMessage, autoSend: false });
+      ["tlProject", "tlChat", "tlTarget", "tlMilestone", "tlRemindAt", "tlDraft"].forEach((id) => { document.getElementById(id).value = ""; });
+      const d = document.getElementById("wcAddTimelineDetails");
+      if (d) d.open = false;
+      showToast("✅ 项目推进时间线节点已保存");
+      refreshStatus();
+    }
+
+    async function triggerWcTimeline(id) {
+      showToast("⚡ 正在按当事人温和风格发起 @提醒...");
+      const res = await callNative("wechat.timeline.trigger", { id });
+      showToast(res.message || (res.ok ? "✅ 温和提醒已发送" : "触发未完成"), !res.ok);
+      refreshStatus();
+    }
+
+    async function toggleWcTimelineAuto(id, autoSend) {
+      await callNative("wechat.timeline.toggleAuto", { id, autoSend });
+      showToast(autoSend ? "✅ 已开启到点自动温和 @发送" : "已切换为到点先弹通知确认");
+      refreshStatus();
+    }
+
+    async function deleteWcTimeline(id) {
+      await callNative("wechat.timeline.delete", { id });
+      showToast("已删除时间线节点");
+      refreshStatus();
     }
 
     refreshStatus();

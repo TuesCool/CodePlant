@@ -50,6 +50,17 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
     val updater = AppUpdateManager(appContext)
     val knowledge = ModelKnowledgeEngine(db)
     val analytics = MiHealthAnalytics(appContext, db)
+    val voice = VoiceSynthEngine(appContext, cfg)
+    val wechat = WeChatEngine(
+        appContext = appContext,
+        db = db,
+        cfg = cfg,
+        llm = llm,
+        syncHub = syncHub,
+        voice = voice,
+        launchPackage = { pkg -> launchPackage(pkg) },
+        abortCallback = { abortCurrentTask("悬浮窗急停") },
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val conversationHistory = mutableListOf<JSONObject>()
@@ -219,10 +230,107 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             }
         }
 
-        // Prefix 5: 微信发消息（中英文 + 备注/群名/微信号/昵称/标签多维唯一定位 + 人类自然节奏）
+        // Prefix 5a: 微信群内容抓取 + 归类 + 上传知识库/飞书
+        Regex("^(?:帮我)?(?:抓取|提取|总结|归类)(?:微信)?(?:群聊|群)?[「\"']?([^「」\"'\\s，,。]{1,28}?)[」\"']?(?:的)?(?:聊天|消息|内容|记录).*$").find(input)?.let { m ->
+            val chat = m.groupValues[1].replace(Regex("(微信|消息|聊天)$"), "").trim()
+            if (chat.isNotEmpty()) {
+                val uploadFeishu = input.contains("飞书")
+                logStep("📥 抓取归类微信「$chat」...")
+                val res = wechat.scrapeAndOrganizeChat(chat, 2, uploadFeishu)
+                return res.optString("message").ifBlank { res.optString("error") }
+            }
+        }
+
+        // Prefix 5b: 从微信群生成项目推进时间线
+        Regex("^(?:帮我)?(?:生成|整理|捕捉)(?:微信)?(?:群)?[「\"']?([^「」\"'\\s，,。]{1,28}?)[」\"']?(?:的)?(?:项目)?(?:推进)?时间线.*$").find(input)?.let { m ->
+            val chat = m.groupValues[1].trim()
+            if (chat.isNotEmpty()) {
+                logStep("🗓️ 生成「$chat」项目推进时间线...")
+                val res = wechat.extractTimelineFromChat(chat)
+                emitEvent("status_changed", JSONObject().put("source", "wechat_timeline"))
+                return res.optString("message").ifBlank { res.optString("error") }
+            }
+        }
+
+        // Prefix 5c: 微信群发（带统一确认清单）
+        Regex("^(?:微信)?群发(?:给)?\\s*([^：:]+?)[：:]\\s*(.+)$").find(input)?.let { m ->
+            val recipients = m.groupValues[1].split(Regex("[,，、\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            val msg = m.groupValues[2].trim()
+            if (recipients.isNotEmpty() && msg.isNotEmpty()) {
+                taskState = "WAITING_CONFIRM"
+                val allow = policy.requestConfirmation("确认微信群发（${recipients.size}人）", "接收人：${recipients.joinToString("、")}\n内容：$msg")
+                taskState = "RUNNING"
+                if (!allow) return "🛑 已取消本次群发。"
+                logStep("📨 开始温和节流群发（${recipients.size}人）...")
+                val res = wechat.broadcastSend(recipients, msg)
+                return res.optString("message").ifBlank { res.optString("error") }
+            }
+        }
+
+        // Prefix 5d: 拨打电话 / 微信语音通话 / 微信视频通话（强制确认防误拨！）
+        Regex("^(?:给|向)?\\s*[「\"']?([^「」\"'\\s，,。]{1,24}?)[」\"']?\\s*(?:打(?:个)?|拨打)(?:微信)?(视频通话|视频电话|语音通话|语音电话|电话)$").find(input)?.let { m ->
+            val target = m.groupValues[1].trim()
+            val kind = m.groupValues[2]
+            val mode = when {
+                kind.contains("视频") -> "video"
+                input.contains("微信") || !target.all { it.isDigit() || it == '+' || it == '-' } -> "voice"
+                else -> "phone"
+            }
+            taskState = "WAITING_CONFIRM"
+            val allow = policy.requestConfirmation("确认发起通话", "目标：$target\n方式：${if (mode == "video") "微信视频通话" else if (mode == "voice") "微信语音通话" else "系统直拨电话"}")
+            taskState = "RUNNING"
+            if (!allow) return "🛑 已取消发起通话。"
+            logStep("📞 发起通话 → $target")
+            val res = wechat.startCall(target, mode)
+            return res.optString("message").ifBlank { res.optString("error") }
+        }
+        Regex("^(?:拨打|打)(?:电话)?\\s*(\\+?\\d{7,15})$").find(input)?.let { m ->
+            val num = m.groupValues[1]
+            val res = wechat.startCall(num, "phone")
+            return res.optString("message").ifBlank { res.optString("error") }
+        }
+
+        // Prefix 5e: 微信发语音（支持变声预设：原声/温和/沉稳/清亮/俏皮）
+        Regex("^(?:用(温和|沉稳|低音|清亮|俏皮|变声|原声))?.*?(?:给|向)\\s*[「\"']?([^「」\"'\\s，,。：:]{1,28}?)[」\"']?\\s*发(?:一条)?(?:微信)?语音[：:，,\\s]*(.+)$").find(input)?.let { m ->
+            val styleHint = m.groupValues[1]
+            val target = m.groupValues[2].trim()
+            val text = m.groupValues[3].trim()
+            val preset = when {
+                styleHint.contains("温和") -> "warm"
+                styleHint.contains("沉稳") || styleHint.contains("低音") -> "deep"
+                styleHint.contains("清亮") -> "bright"
+                styleHint.contains("俏皮") || styleHint.contains("变声") -> "playful"
+                else -> cfg.voicePreset
+            }
+            if (target.isNotEmpty() && text.isNotEmpty()) {
+                logStep("🎙️ 合成语音并发送 → $target")
+                val res = wechat.sendVoiceMessage(target, text, preset)
+                return res.optString("message").ifBlank { res.optString("error") }
+            }
+        }
+
+        // Prefix 5f: 微信群内 @单人 / @多人 / @所有人 回复
+        Regex("^(?:在|向|给)(?:微信)?(?:群聊|群)?\\s*[「\"']?([^「」\"'\\s，,。@]{1,28}?)[」\"']?\\s*(?:里|中)?\\s*((?:@[^\\s，,。：:]+\\s*)+)[：:，,\\s]*(.+)$").find(input)?.let { m ->
+            val chat = m.groupValues[1].trim()
+            val mentionBlock = m.groupValues[2]
+            val body = m.groupValues[3].trim()
+            val mentions = Regex("@([^\\s，,。：:@]+)").findAll(mentionBlock).map { it.groupValues[1].trim() }.toList()
+            if (chat.isNotEmpty() && mentions.isNotEmpty() && body.isNotEmpty()) {
+                val dec = policy.checkAction("wechat_send", "在「$chat」@${mentions.joinToString(" @")}：$body", "com.tencent.mm")
+                if (dec is PolicyDecision.Confirm) {
+                    taskState = "WAITING_CONFIRM"
+                    val allow = policy.requestConfirmation(dec.title, dec.detail)
+                    taskState = "RUNNING"
+                    if (!allow) return "🛑 已取消本次群 @ 发送。"
+                }
+                logStep("💬 微信群 @ 发送 → $chat")
+                val res = wechat.sendChatOrMention(chat, body, mentions, preferDirectReply = false)
+                return res.optString("message").ifBlank { res.optString("error") }
+            }
+        }
+
+        // Prefix 5g: 微信文字消息（优先 Layer-1 通知栏官方直回免控屏，自动回退 Layer-2 结构化定位）
         parseWeChatCommand(input)?.let { (contact, msg) ->
-            val a11y = PortalAccessibilityService.instance
-                ?: return "❌ 无障碍控制服务未开启，请先前往「设置 → 手机权限状态」开启「无障碍控屏服务」。"
             val dec = policy.checkAction("wechat_send", "给微信「$contact」发送：$msg", "com.tencent.mm")
             if (dec is PolicyDecision.Confirm) {
                 taskState = "WAITING_CONFIRM"
@@ -230,12 +338,9 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
                 taskState = "RUNNING"
                 if (!allow) return "🛑 您已拒绝本次微信发送，操作已取消。"
             }
-            val aliases = lookupWeChatAliases(contact)
-            OverlayController.show(a11y, "微信 → $contact") { abortCurrentTask("悬浮窗急停") }
-            logStep("💬 微信定位发送 → $contact")
-            val r = a11y.wechatSendMacro(contact, msg, true, aliases) { launchPackage("com.tencent.mm") }
-            val trace = if (r.steps.isNotEmpty()) "\n链路：${r.steps.joinToString(" → ")}" else ""
-            return "${if (r.ok) "✅" else "⚠️"} ${r.message}$trace"
+            logStep("💬 微信智能发送 → $contact")
+            val res = wechat.sendChatOrMention(contact, msg, emptyList(), preferDirectReply = true)
+            return res.optString("message").ifBlank { res.optString("error") }
         }
 
         // Prefix 6: 真实可见音乐 App 播控
@@ -436,13 +541,34 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
 
         return when (name) {
             "wechat_send" -> {
-                if (a11y == null) return "无障碍未连接，请先开启无障碍服务。"
-                val contact = args.optString("contact")
-                val aliases = lookupWeChatAliases(contact)
-                val r = a11y.wechatSendMacro(contact, args.optString("message"), args.optBoolean("autoSend", true), aliases) {
-                    launchPackage("com.tencent.mm")
-                }
-                "${r.message} | steps=${r.steps.joinToString("->")}"
+                val res = wechat.sendChatOrMention(
+                    target = args.optString("contact"),
+                    message = args.optString("message"),
+                    mentions = args.optString("mentions").split(Regex("[,，\\s]+")).filter { it.isNotBlank() },
+                    preferDirectReply = args.optString("mentions").isBlank(),
+                )
+                res.optString("message").ifBlank { res.optString("error") }
+            }
+            "wechat_voice_send" -> {
+                val res = wechat.sendVoiceMessage(args.optString("contact"), args.optString("text"), args.optString("preset"))
+                res.optString("message").ifBlank { res.optString("error") }
+            }
+            "wechat_call" -> {
+                val res = wechat.startCall(args.optString("contact"), args.optString("mode", "voice"))
+                res.optString("message").ifBlank { res.optString("error") }
+            }
+            "wechat_broadcast" -> {
+                val list = args.optString("contacts").split(Regex("[,，、\\s]+")).filter { it.isNotBlank() }
+                val res = wechat.broadcastSend(list, args.optString("message"))
+                res.optString("message").ifBlank { res.optString("error") }
+            }
+            "wechat_scrape_chat" -> {
+                val res = wechat.scrapeAndOrganizeChat(args.optString("chatName"), args.optInt("maxScrolls", 2), args.optBoolean("uploadFeishu", false))
+                res.optString("message").ifBlank { res.optString("error") }
+            }
+            "wechat_extract_timeline" -> {
+                val res = wechat.extractTimelineFromChat(args.optString("chatName"), args.optString("projectName"))
+                res.optString("message").ifBlank { res.optString("error") }
             }
 
             "media_control" -> executeMediaControl(args.optString("action", "play"), args.optString("appName"), args.optString("songQuery"))
@@ -1059,6 +1185,15 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put("syncStates", db.listSyncStates(20))
         put("wechatEvents", db.listWeChatEvents(12))
         put("wechatContacts", db.listWeChatContacts())
+        put("wechatMessages", db.listWeChatMessages("", 25))
+        put("wechatTimelines", db.listWeChatTimelines(30))
+        put("wechatDirectReplyChats", JSONArray(PortalNotificationListener.listActiveDirectReplyChats()))
+        put("voiceConfig", JSONObject()
+            .put("preset", cfg.voicePreset)
+            .put("cloneUrl", cfg.voiceCloneUrl)
+            .put("cloneKeyMasked", ModelEndpoint.maskKey(cfg.voiceCloneKey))
+            .put("cloneVoiceId", cfg.voiceCloneVoiceId)
+            .put("ownerStyle", cfg.ownerSpeakingStyle))
         put("pendingConfirmations", policy.listPendingJson())
         put("runLogs", db.listRunLogs(60))
         put("vizDashboard", analytics.buildDashboardJson())
@@ -1116,12 +1251,64 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put(
             toolDef(
                 "wechat_send",
-                "极速原生发微信消息（约2秒完成，发微信首选）",
+                "4层混合微信发送（优先通知栏直回免控屏，支持群内 @单人/@多人/@所有人）",
                 JSONObject()
                     .put("contact", JSONObject().put("type", "string"))
                     .put("message", JSONObject().put("type", "string"))
-                    .put("autoSend", JSONObject().put("type", "boolean")),
+                    .put("mentions", JSONObject().put("type", "string").put("description", "可选，逗号分隔的@对象，如 张三,李四 或 所有人")),
                 listOf("contact", "message"),
+            ),
+        )
+        put(
+            toolDef(
+                "wechat_voice_send",
+                "合成拟人语音或变声并发送真实微信语音条（preset: natural/warm/deep/bright/playful）",
+                JSONObject()
+                    .put("contact", JSONObject().put("type", "string"))
+                    .put("text", JSONObject().put("type", "string"))
+                    .put("preset", JSONObject().put("type", "string")),
+                listOf("contact", "text"),
+            ),
+        )
+        put(
+            toolDef(
+                "wechat_call",
+                "发起微信语音/视频通话或系统直拨电话（mode: voice/video/phone）",
+                JSONObject()
+                    .put("contact", JSONObject().put("type", "string"))
+                    .put("mode", JSONObject().put("type", "string")),
+                listOf("contact", "mode"),
+            ),
+        )
+        put(
+            toolDef(
+                "wechat_broadcast",
+                "安全节流批量群发微信消息（contacts逗号分隔）",
+                JSONObject()
+                    .put("contacts", JSONObject().put("type", "string"))
+                    .put("message", JSONObject().put("type", "string")),
+                listOf("contacts", "message"),
+            ),
+        )
+        put(
+            toolDef(
+                "wechat_scrape_chat",
+                "抓取微信群聊内容并自动归类存知识库、复制剪贴板、可选上传飞书",
+                JSONObject()
+                    .put("chatName", JSONObject().put("type", "string"))
+                    .put("maxScrolls", JSONObject().put("type", "integer"))
+                    .put("uploadFeishu", JSONObject().put("type", "boolean")),
+                listOf("chatName"),
+            ),
+        )
+        put(
+            toolDef(
+                "wechat_extract_timeline",
+                "从微信群聊中提取项目事件和时间节点，生成到点温和@对方提醒时间线",
+                JSONObject()
+                    .put("chatName", JSONObject().put("type", "string"))
+                    .put("projectName", JSONObject().put("type", "string")),
+                listOf("chatName"),
             ),
         )
         put(
