@@ -85,10 +85,14 @@ class NativePolicyEngine(
         if (isBlacklistedPackage(foregroundPkg)) {
             return PolicyDecision.Block("黑名单应用 ($foregroundPkg) 禁止自动化操作")
         }
+        // WeChat send & call enforce their own resolved-target confirmation gate inside WeChatEngine (avoid double prompts).
+        if (toolName in setOf("wechat_send", "wechat_call")) {
+            return PolicyDecision.Allow
+        }
         if (Regex("视频通话|打视频|video\\s*call|转账|付款|确认支付|删除全部|卸载", RegexOption.IGNORE_CASE).containsMatchIn(summary)) {
             return PolicyDecision.Confirm("敏感操作确认", "Agent 请求执行：$summary（前台：$foregroundPkg）")
         }
-        if (cfg.confirmMode == "step" && toolName in setOf("tap_element", "tap_xy", "input_text", "wechat_send")) {
+        if (cfg.confirmMode == "step" && toolName in setOf("tap_element", "tap_xy", "input_text")) {
             return PolicyDecision.Confirm("逐步确认模式", "确认执行 $toolName：$summary")
         }
         return PolicyDecision.Allow

@@ -1,15 +1,26 @@
 package com.codeplant.portal.engine
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import com.codeplant.portal.accessibility.PortalAccessibilityService
 import com.codeplant.portal.notification.PortalNotificationListener
 import com.codeplant.portal.ui.OverlayController
+import com.codeplant.portal.wechat.AccessibilityWxDevice
+import com.codeplant.portal.wechat.CallChannel
+import com.codeplant.portal.wechat.Contact
+import com.codeplant.portal.wechat.Outcome
+import com.codeplant.portal.wechat.Resolution
+import com.codeplant.portal.wechat.WeChatDiagnostics
+import com.codeplant.portal.wechat.WeChatNavigator
+import com.codeplant.portal.wechat.WeChatResolver
+import com.codeplant.portal.wechat.WxPage
+import com.codeplant.portal.wechat.WxPageClassifier
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,180 +29,457 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * 4-Layer Safe Hybrid WeChat Full-Operations Engine (Zero Root, Zero Ban Risk):
- * - Layer 1: Android Official Notification.RemoteInput Direct-Reply (<150ms, zero screen opening!)
- * - Layer 2: Structural State-Machine WeChat Macros (Chat, Native @Single/@Multi/@All, Voice+Changer, Call, Scrape)
- * - Layer 3: Vision Grounding Fallback (handled by NativeAgentRuntime)
- * - Layer 4: Passive Notification Collector + Project Milestone Timeline + Polite Owner-Style Auto @Reminder!
+ * Semi-Auto-First WeChat & Call Engine (C01 / C02 / C03 / C05 / C06 / C07 / C10).
+ *
+ * Design principles:
+ * 1. Mandatory confirmation gate at engine entry across ALL 3 entry points (Command, LLM Tool, UI Button).
+ * 2. Strict exact contact resolution via [WeChatResolver] (zero fuzzy/contains/alias-merging guesses).
+ * 3. Semi-Auto by default:
+ *    - Replies to active chats with a unique, unexpired notification handle use Notification Direct-Reply (Outcome.UNVERIFIED).
+ *    - Proactive messages default to Android System Share (`ACTION_SEND` -> WeChat picker) where user picks & sends (Outcome.NEEDS_USER).
+ *    - Full-auto state machine ([WeChatNavigator]) runs ONLY when explicitly enabled by the user AND accessibility passes health check.
+ *    - Cellular calls use `ACTION_CALL` (if CALL_PHONE granted -> Outcome.UNVERIFIED) or `ACTION_DIAL` (Outcome.NEEDS_USER).
+ *    - WeChat calls (Stage 1 Semi-Auto) open & verify the exact target chat page and hand over to the user to tap '+' -> Call (Outcome.NEEDS_USER).
+ * 4. Broadcast (`群发`) and Voice-Send (`发语音`) are disabled to prevent wrong-recipient / account-restriction risks.
+ * 5. Honest 4-state outcomes: VERIFIED / UNVERIFIED / NEEDS_USER / FAILED. Never auto-retries after tapping Send.
  */
 class WeChatEngine(
     private val appContext: Context,
     private val db: CodePlantDb,
     private val cfg: SecureConfigStore,
+    private val policy: NativePolicyEngine,
     private val llm: NativeLlmClient,
     private val syncHub: NativeSyncHub,
-    private val voice: VoiceSynthEngine,
     private val launchPackage: (String) -> Boolean,
     private val abortCallback: () -> Unit,
 ) {
 
-    fun lookupAliases(query: String): List<String> {
-        val q = query.trim().lowercase()
-        val out = mutableListOf<String>()
-        val contacts = db.listWeChatContacts()
-        for (i in 0 until contacts.length()) {
-            val c = contacts.getJSONObject(i)
-            val fields = listOf(
-                c.optString("remarkName"),
-                c.optString("groupMyName"),
-                c.optString("groupRealName"),
-                c.optString("nickname"),
-                c.optString("wechatId"),
-                c.optString("tags"),
-            ).filter { it.isNotBlank() }
-            if (fields.any { it.lowercase().contains(q) || q.contains(it.lowercase()) }) {
-                out.addAll(fields)
+    fun loadContactBook(): List<Contact> {
+        val arr = db.listWeChatContacts()
+        val out = mutableListOf<Contact>()
+        for (i in 0 until arr.length()) {
+            val c = arr.optJSONObject(i) ?: continue
+            val isGroup = c.optBoolean("isGroup", false)
+            val remark = c.optString("remarkName").trim()
+            val groupMy = c.optString("groupMyName").trim()
+            val groupReal = c.optString("groupRealName").trim()
+            val nick = c.optString("nickname").trim()
+            val wxId = c.optString("wechatId").trim()
+
+            val chatTitle = if (isGroup) {
+                groupMy.ifBlank { groupReal }.ifBlank { remark }
+            } else {
+                remark.ifBlank { nick }.ifBlank { wxId }
             }
+            if (chatTitle.isBlank()) continue
+            val searchKey = if (isGroup) groupReal.ifBlank { chatTitle } else wxId.ifBlank { chatTitle }
+            val aliases = listOf(remark, groupMy, groupReal, nick, wxId)
+                .filter { it.isNotBlank() && it != chatTitle }
+                .distinct()
+            out.add(Contact(chatTitle = chatTitle, searchKey = searchKey, aliases = aliases, isGroup = isGroup))
         }
-        return out.distinct()
+        return out
     }
 
-    /**
-     * Smart Hybrid Text / @Mention Send:
-     * - If no native '@' picker is required AND Layer 1 RemoteInput handle exists -> Instant Zero-UI Direct Reply!
-     * - Otherwise -> Calm human-paced Layer 2 Structural WeChat Macro (supporting native @single / @multi / @all)!
-     */
-    suspend fun sendChatOrMention(
-        target: String,
+    private suspend fun confirmed(action: String, targetLabel: String, channelLabel: String, content: String): Boolean {
+        val detail = buildString {
+            appendLine("对象：$targetLabel")
+            appendLine("通道：$channelLabel")
+            if (content.isNotBlank()) append("内容：$content")
+        }.trim()
+        return policy.requestConfirmation("确认$action", detail)
+    }
+
+    private fun formatResult(
+        outcome: Outcome,
+        channel: String,
         message: String,
-        mentions: List<String> = emptyList(),
-        preferDirectReply: Boolean = true,
+        trace: List<WxPage> = emptyList(),
+        extra: JSONObject.() -> Unit = {},
     ): JSONObject {
-        val aliases = lookupAliases(target)
-
-        // Layer 1: Official Android Notification.RemoteInput (0ms UI opening, 100% immune to WeChat layout changes!)
-        if (preferDirectReply && mentions.isEmpty()) {
-            val (ok, msg) = PortalNotificationListener.sendDirectReply(appContext, target, message, aliases)
-            if (ok) {
-                db.recordWeChatEvent(target, message, "通知直回成功")
-                return JSONObject().put("ok", true).put("layer", "L1_RemoteInput").put("message", msg)
-            }
+        WeChatDiagnostics.recordTrace(outcome, message, trace)
+        val traceStr = if (trace.isNotEmpty()) "\n轨迹：${trace.joinToString(" → ") { it.name }}" else ""
+        val prefix = when (outcome) {
+            Outcome.VERIFIED -> "✅"
+            Outcome.UNVERIFIED -> "☑️"
+            Outcome.NEEDS_USER -> "✋"
+            Outcome.FAILED -> "⚠️"
         }
-
-        // Layer 2: Structural State-Machine Accessibility Engine
-        val a11y = PortalAccessibilityService.instance
-            ?: return JSONObject().put("ok", false).put("error", "通知栏无活跃直回会话且无障碍控屏未开启，请先前往「设置」开启无障碍服务。")
-
-        OverlayController.show(a11y, if (mentions.isNotEmpty()) "群@ → $target" else "微信 → $target", abortCallback)
-        return try {
-            val res = if (mentions.isNotEmpty()) {
-                a11y.wechatMentionSendMacro(target, mentions, message, aliases) { launchPackage("com.tencent.mm") }
-            } else {
-                a11y.wechatSendMacro(target, message, true, aliases) { launchPackage("com.tencent.mm") }
-            }
-            val trace = if (res.steps.isNotEmpty()) "\n链路：${res.steps.joinToString(" → ")}" else ""
-            JSONObject()
-                .put("ok", res.ok)
-                .put("layer", "L2_Structural")
-                .put("message", "${if (res.ok) "✅" else "⚠️"} ${res.message}$trace")
-        } finally {
-            OverlayController.hide()
+        return JSONObject().apply {
+            put("ok", outcome == Outcome.VERIFIED || outcome == Outcome.UNVERIFIED || outcome == Outcome.NEEDS_USER)
+            put("outcome", outcome.name)
+            put("outcomeZh", outcome.labelZh)
+            put("channel", channel)
+            put("message", "$prefix [${outcome.labelZh}] $message$traceStr")
+            if (outcome == Outcome.FAILED) put("error", message)
+            extra()
         }
     }
 
     /**
-     * Synthesizes voice (with voice-changer preset or optional Voice-Clone API) and sends a real WeChat voice bubble!
+     * Semi-auto System Share handoff (C10):
+     * Copies text to clipboard as fallback and opens WeChat's native share contact picker with text pre-filled.
+     * User picks the recipient and taps Send -> honestly reported as [Outcome.NEEDS_USER].
      */
-    suspend fun sendVoiceMessage(target: String, text: String, preset: String = ""): JSONObject {
-        val a11y = PortalAccessibilityService.instance
-            ?: return JSONObject().put("ok", false).put("error", "发送微信语音需要开启「无障碍控屏服务」。")
-        val synth = voice.synthesizeToAudioFile(text, preset)
-            ?: return JSONObject().put("ok", false).put("error", "语音合成失败，请检查系统中文 TTS 或语音克隆配置。")
+    suspend fun handoffShare(targetHint: String, text: String): JSONObject {
+        withContext(Dispatchers.Main) {
+            runCatching {
+                val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("codeplant_wechat_share", text))
+            }
+        }
+        val launched = runCatching {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+                setPackage(WxPageClassifier.WECHAT_PKG)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(shareIntent)
+            true
+        }.getOrDefault(false)
 
-        val (audioFile, durationMs) = synth
-        val aliases = lookupAliases(target)
-        OverlayController.show(a11y, "🎙️ 语音 → $target", abortCallback)
-        return try {
-            val res = a11y.wechatVoiceSendMacro(
-                contact = target,
-                durationMs = durationMs,
-                contactAliases = aliases,
-                launchWeChat = { launchPackage("com.tencent.mm") },
-                playVoiceNow = { voice.playAudioFileAsync(audioFile) },
+        return if (launched) {
+            db.recordWeChatEvent(targetHint.ifBlank { "微信分享选人" }, text, "半自动系统分享待用户发送")
+            formatResult(
+                Outcome.NEEDS_USER,
+                "system_share",
+                "已带文拉起微信分享选人页（内容已同步复制剪贴板）。请在微信中选择「${targetHint.ifBlank { "目标联系人" }}」并点击发送。",
             )
-            voice.stopPlayback()
-            val trace = if (res.steps.isNotEmpty()) "\n链路：${res.steps.joinToString(" → ")}" else ""
-            JSONObject()
-                .put("ok", res.ok)
-                .put("message", "${if (res.ok) "✅" else "⚠️"} ${res.message}$trace")
-        } finally {
-            voice.stopPlayback()
-            OverlayController.hide()
+        } else {
+            formatResult(
+                Outcome.FAILED,
+                "system_share",
+                "拉起微信系统分享失败（请确认已安装微信并允许「后台弹出界面」权限；内容已复制到剪贴板）。",
+            )
         }
     }
 
     /**
-     * Initiates either a System Phone Dial (zero UI fragility!) or a WeChat Voice/Video Call.
+     * Unified Text Message Sender (C01 / C03 / C04 / C07 / C10).
+     * Routes cleanly:
+     * 1. Exact contact resolution (Ambiguous -> stop & show candidates).
+     * 2. Determine channel:
+     *    - Unique unexpired notification direct-reply handle (if !forceSemiAuto)
+     *    - Full-auto state machine (ONLY if !forceSemiAuto && cfg.wechatAutoSendEnabled && a11y connected & healthy)
+     *    - Default Semi-Auto System Share (`ACTION_SEND`)
+     * 3. Mandatory Confirmation Card showing resolved target, channel, and content.
+     * 4. Execute chosen channel with honest 4-state reporting.
      */
-    suspend fun startCall(target: String, mode: String): JSONObject {
-        val cleanMode = mode.lowercase()
-        // Direct System Phone Dialer if target is a phone number or mode == "phone"
-        val digits = target.replace(Regex("[^\\d+]"), "")
-        if (cleanMode == "phone" || (digits.length in 7..15 && !target.contains("微信"))) {
-            if (digits.length < 3) {
-                return JSONObject().put("ok", false).put("error", "请提供有效电话号码（或说「给某某打微信语音电话」）")
+    suspend fun sendTextMessage(
+        rawTarget: String,
+        message: String,
+        forceSemiAuto: Boolean = false,
+    ): JSONObject {
+        val cleanTarget = rawTarget.trim()
+        val cleanMsg = message.trim()
+        if (cleanMsg.isEmpty()) {
+            return formatResult(Outcome.FAILED, "none", "消息内容不能为空")
+        }
+
+        // Pure share without target (semi-auto draft)
+        if (cleanTarget.isEmpty()) {
+            val allow = confirmed("打开微信分享", "由你在微信中选人", "半自动微信系统分享", cleanMsg)
+            if (!allow) return formatResult(Outcome.NEEDS_USER, "cancelled", "你已取消本次操作。")
+            return handoffShare("", cleanMsg)
+        }
+
+        val resolved = WeChatResolver.resolve(cleanTarget, loadContactBook())
+        val contact = when (resolved) {
+            is Resolution.Unique -> resolved.contact
+            is Resolution.Unknown -> resolved.literal
+            is Resolution.Ambiguous -> {
+                val names = resolved.options.joinToString("、") { it.chatTitle }
+                return formatResult(
+                    Outcome.NEEDS_USER,
+                    "resolver",
+                    "通讯录中存在多个匹配「$cleanTarget」的对象：$names。请使用完整备注名重新指定，避免发错人。",
+                ) {
+                    put("candidates", JSONArray(resolved.options.map { it.chatTitle }))
+                }
             }
-            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val launched = runCatching { appContext.startActivity(dialIntent); true }.getOrDefault(false)
-            return JSONObject()
-                .put("ok", launched)
-                .put("message", if (launched) "📞 已通过系统原生拨号直连 $digits（免控屏布局误差）" else "拉起拨号盘失败")
+        }
+
+        val directHandle = if (!forceSemiAuto) PortalNotificationListener.findHandle(contact) else null
+        val a11y = PortalAccessibilityService.instance
+        val canUseAutoStateMachine = !forceSemiAuto &&
+            cfg.wechatAutoSendEnabled &&
+            a11y != null &&
+            isAccessibilityAllowedForCurrentWeChat()
+
+        val channelChoice = when {
+            directHandle != null -> "direct_reply"
+            canUseAutoStateMachine -> "state_machine"
+            else -> "system_share"
+        }
+        val channelLabel = when (channelChoice) {
+            "direct_reply" -> "通知直回（${directHandle?.replySource}，不打开微信）"
+            "state_machine" -> "无障碍状态机（已开启全自动，带核对）"
+            else -> "半自动微信系统分享（由你选人并点发送）"
+        }
+
+        val allow = confirmed("发送微信消息", contact.chatTitle, channelLabel, cleanMsg)
+        if (!allow) {
+            return formatResult(Outcome.NEEDS_USER, "cancelled", "你已取消向「${contact.chatTitle}」发送消息。")
+        }
+
+        return when (channelChoice) {
+            "direct_reply" -> {
+                val (outcome, msg) = PortalNotificationListener.sendDirectReply(appContext, contact, cleanMsg)
+                if (outcome == Outcome.UNVERIFIED) {
+                    db.recordWeChatEvent(contact.chatTitle, cleanMsg, "通知直回已发起未确认")
+                    formatResult(Outcome.UNVERIFIED, "direct_reply", msg)
+                } else {
+                    // Handle expired BEFORE sending -> safe to hand off to semi-auto share (never duplicates!)
+                    handoffShare(contact.chatTitle, cleanMsg)
+                }
+            }
+
+            "state_machine" -> {
+                val svc = a11y ?: return handoffShare(contact.chatTitle, cleanMsg)
+                OverlayController.show(svc, "微信状态机 → ${contact.chatTitle}", abortCallback)
+                try {
+                    val nav = WeChatNavigator(AccessibilityWxDevice(svc) { launchPackage(WxPageClassifier.WECHAT_PKG) })
+                    val report = nav.send(contact, cleanMsg)
+                    if (report.trace.contains(WxPage.UNREADABLE)) {
+                        markAccessibilityUnreadableForCurrentWeChat()
+                    }
+                    when (report.outcome) {
+                        Outcome.VERIFIED -> {
+                            db.recordWeChatEvent(contact.chatTitle, cleanMsg, "状态机已验证发送")
+                            formatResult(Outcome.VERIFIED, "state_machine", report.detail, report.trace)
+                        }
+                        Outcome.UNVERIFIED -> {
+                            // CRITICAL: NEVER fall back or retry after Send was tapped!
+                            db.recordWeChatEvent(contact.chatTitle, cleanMsg, "状态机已点击未确认")
+                            formatResult(Outcome.UNVERIFIED, "state_machine", report.detail, report.trace)
+                        }
+                        Outcome.NEEDS_USER -> {
+                            // Stopped BEFORE tapping Send (e.g. unreadable or draft present)
+                            if (report.trace.contains(WxPage.UNREADABLE)) {
+                                val share = handoffShare(contact.chatTitle, cleanMsg)
+                                formatResult(
+                                    Outcome.NEEDS_USER,
+                                    "system_share_fallback",
+                                    "${report.detail}。${share.optString("message")}",
+                                    report.trace,
+                                )
+                            } else {
+                                formatResult(Outcome.NEEDS_USER, "state_machine", report.detail, report.trace)
+                            }
+                        }
+                        Outcome.FAILED -> formatResult(Outcome.FAILED, "state_machine", report.detail, report.trace)
+                    }
+                } finally {
+                    OverlayController.hide()
+                }
+            }
+
+            else -> handoffShare(contact.chatTitle, cleanMsg)
+        }
+    }
+
+    /**
+     * Unified Call Router (C01 / C08 / C10):
+     * - [CallChannel.ASK_USER]: prompts user to explicitly pick Cellular vs WeChat Voice/Video.
+     * - [CallChannel.CELLULAR]: confirmation card -> `ACTION_CALL` (if CALL_PHONE granted -> UNVERIFIED) or `ACTION_DIAL` (NEEDS_USER).
+     * - [CallChannel.WECHAT_VOICE] / [CallChannel.WECHAT_VIDEO] / [CallChannel.WECHAT_UNSPECIFIED]:
+     *   Stage 1 Semi-Auto: confirmation card -> state machine opens & verifies exact target chat page -> hands over (`NEEDS_USER`)
+     *   for user to tap '+' -> Voice/Video Call. Never fakes call initiation!
+     */
+    suspend fun startCall(rawTarget: String, channel: CallChannel): JSONObject {
+        val cleanTarget = rawTarget.trim()
+        if (cleanTarget.isEmpty()) {
+            return formatResult(Outcome.FAILED, "call", "请提供拨打对象或电话号码")
+        }
+
+        if (channel == CallChannel.ASK_USER) {
+            return formatResult(
+                Outcome.NEEDS_USER,
+                "call_disambiguate",
+                "「给 $cleanTarget 打电话」未指明通话方式。请明确说出「给 $cleanTarget 打微信语音」「给 $cleanTarget 打微信视频」或提供手机号，也可在「微信」控制台直接点选蜂窝电话 / 微信通话。",
+            )
+        }
+
+        if (channel == CallChannel.CELLULAR) {
+            val digits = cleanTarget.replace(Regex("[^\\d+]"), "")
+            if (digits.length < 3) {
+                return formatResult(
+                    Outcome.NEEDS_USER,
+                    "cellular",
+                    "未在「$cleanTarget」中识别到有效电话号码。请直接输入手机号，或改用微信通话。",
+                )
+            }
+            val granted = appContext.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+            val chanLabel = if (granted) "蜂窝电话直拨（ACTION_CALL）" else "系统拨号盘（未授直拨权限，需你点拨出）"
+            val allow = confirmed("拨打蜂窝电话", digits, chanLabel, "")
+            if (!allow) return formatResult(Outcome.NEEDS_USER, "cancelled", "你已取消拨打 $digits。")
+
+            val intent = Intent(
+                if (granted) Intent.ACTION_CALL else Intent.ACTION_DIAL,
+                Uri.fromParts("tel", digits, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val launched = runCatching { appContext.startActivity(intent); true }.getOrDefault(false)
+            if (!launched) {
+                return formatResult(Outcome.FAILED, "cellular", "拉起系统电话失败，请检查「后台弹出界面」权限。")
+            }
+            return if (granted) {
+                formatResult(Outcome.UNVERIFIED, "cellular_call", "已向系统发起直拨 $digits（请查看通话界面确认接通）")
+            } else {
+                formatResult(Outcome.NEEDS_USER, "cellular_dial", "已打开系统拨号盘并填入 $digits，请你点击绿色拨号键拨出（授权电话权限后可直拨）")
+            }
+        }
+
+        // WeChat Voice / Video Call -> Stage 1 Semi-Auto (open & verify exact chat, user taps '+' -> Call)
+        val resolved = WeChatResolver.resolve(cleanTarget, loadContactBook())
+        val contact = when (resolved) {
+            is Resolution.Unique -> resolved.contact
+            is Resolution.Unknown -> resolved.literal
+            is Resolution.Ambiguous -> {
+                val names = resolved.options.joinToString("、") { it.chatTitle }
+                return formatResult(
+                    Outcome.NEEDS_USER,
+                    "resolver",
+                    "通讯录中存在多个匹配「$cleanTarget」的联系人：$names。请使用完整备注名重新指定。",
+                )
+            }
+        }
+
+        val kindZh = when (channel) {
+            CallChannel.WECHAT_VIDEO -> "微信视频通话"
+            CallChannel.WECHAT_VOICE -> "微信语音通话"
+            else -> "微信语音/视频通话"
+        }
+        val allow = confirmed(
+            "准备$kindZh（半自动）",
+            contact.chatTitle,
+            "打开并核对聊天页后交由你点击「+」呼叫",
+            "",
+        )
+        if (!allow) {
+            return formatResult(Outcome.NEEDS_USER, "cancelled", "你已取消对「${contact.chatTitle}」的$kindZh。")
         }
 
         val a11y = PortalAccessibilityService.instance
-            ?: return JSONObject().put("ok", false).put("error", "微信语音/视频通话需要开启无障碍控屏服务。")
-        val aliases = lookupAliases(target)
-        val isVideo = cleanMode == "video"
-        OverlayController.show(a11y, "📞 ${if (isVideo) "视频" else "语音"} → $target", abortCallback)
+        if (a11y == null || !isAccessibilityAllowedForCurrentWeChat()) {
+            val launched = launchPackage(WxPageClassifier.WECHAT_PKG)
+            val reason = if (a11y == null) "无障碍服务未开启" else "当前微信版本无障碍节点检测不可读"
+            return formatResult(
+                if (launched) Outcome.NEEDS_USER else Outcome.FAILED,
+                "wechat_call_manual",
+                if (launched) "$reason，已为你打开微信，请手动进入「${contact.chatTitle}」点击右下角「+」发起$kindZh。" else "拉起微信失败，请检查「后台弹出界面」权限。",
+            )
+        }
+
+        OverlayController.show(a11y, "打开会话 → ${contact.chatTitle}", abortCallback)
         return try {
-            val res = a11y.wechatCallMacro(target, isVideo, aliases) { launchPackage("com.tencent.mm") }
-            val trace = if (res.steps.isNotEmpty()) "\n链路：${res.steps.joinToString(" → ")}" else ""
-            JSONObject().put("ok", res.ok).put("message", "${if (res.ok) "✅" else "⚠️"} ${res.message}$trace")
+            val nav = WeChatNavigator(AccessibilityWxDevice(a11y) { launchPackage(WxPageClassifier.WECHAT_PKG) })
+            val report = nav.openChatForSemiAutoCall(contact, kindZh)
+            if (report.trace.contains(WxPage.UNREADABLE)) {
+                markAccessibilityUnreadableForCurrentWeChat()
+            }
+            formatResult(report.outcome, "wechat_call_semi_auto", report.detail, report.trace)
         } finally {
             OverlayController.hide()
         }
     }
 
     /**
-     * Human-paced Batch Group Broadcast (2.2s spacing between recipients to stay safe & natural).
+     * C02: Explicitly disabled to avoid wrong-recipient & account-restriction risks.
      */
-    suspend fun broadcastSend(recipients: List<String>, message: String): JSONObject {
-        val cleanList = recipients.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(15)
-        if (cleanList.isEmpty()) return JSONObject().put("ok", false).put("error", "未解析到群发对象列表")
-        val results = mutableListOf<String>()
-        var okCount = 0
-        for ((idx, r) in cleanList.withIndex()) {
-            val out = sendChatOrMention(r, message, emptyList(), preferDirectReply = true)
-            if (out.optBoolean("ok")) {
-                okCount++
-                results.add("✅ $r (${out.optString("layer")})")
-            } else {
-                results.add("⚠️ $r：${out.optString("error").ifBlank { out.optString("message") }}")
+    fun broadcastDisabledResponse(): JSONObject = formatResult(
+        Outcome.FAILED,
+        "disabled",
+        "当前版本已停用微信批量群发功能，以防止发错对象及触发账号限制。请逐条发送。",
+    )
+
+    /**
+     * C02: Explicitly disabled in this phase.
+     */
+    fun voiceSendDisabledResponse(): JSONObject = formatResult(
+        Outcome.FAILED,
+        "disabled",
+        "当前版本已停用微信自动语音/变声发送功能，请使用文字消息通道。",
+    )
+
+    /**
+     * Runs a live accessibility health check against WeChat's current window (C06/C07).
+     * Caches readability per installed WeChat version.
+     */
+    suspend fun runWeChatHealthCheck(): JSONObject {
+        val wxVer = WeChatDiagnostics.getWeChatVersion(appContext)
+        val a11y = PortalAccessibilityService.instance
+            ?: return JSONObject()
+                .put("ok", false)
+                .put("readable", false)
+                .put("wechatVersion", wxVer)
+                .put("message", "无障碍服务未开启，当前将默认使用「通知直回 + 半自动系统分享」通道。")
+
+        val dev = AccessibilityWxDevice(a11y) { launchPackage(WxPageClassifier.WECHAT_PKG) }
+        val snap = dev.observe()
+        val readable = when (snap.page) {
+            WxPage.MAIN -> WxPageClassifier.isMainPageHealthy(snap.pkg, snap.nodes)
+            WxPage.CHAT, WxPage.MORE_PANEL, WxPage.SEARCH -> snap.nodes.count { it.label.isNotEmpty() } >= 3
+            WxPage.UNREADABLE -> false
+            else -> null
+        }
+
+        val msg = when (readable) {
+            true -> {
+                cfg.wechatA11yHealthVersion = wxVer
+                cfg.wechatA11yReadable = true
+                WeChatDiagnostics.recordHealth("可读（page=${snap.page.name}, nodes=${snap.nodes.size}, wx=$wxVer）")
+                "✅ 节点树可读（当前页：${snap.page.name}，有效文本节点 ${snap.nodes.count { it.label.isNotEmpty() }} 个，微信 $wxVer）。"
             }
-            if (idx < cleanList.lastIndex) delay(2_200L)
+            false -> {
+                markAccessibilityUnreadableForCurrentWeChat()
+                "⚠️ 当前微信页面节点树不可读（page=${snap.page.name}，有效文本节点 ${snap.nodes.count { it.label.isNotEmpty() }} 个）。已自动降级为「半自动系统分享」通道。"
+            }
+            null -> {
+                WeChatDiagnostics.recordHealth("待微信在前台时检测（当前 pkg=${snap.pkg.ifBlank { "非微信" }}）")
+                "ℹ️ 请先让微信停在主页，再回来点此检测（当前前台并非微信窗口）。"
+            }
         }
         return JSONObject()
-            .put("ok", okCount > 0)
-            .put("message", "📨 群发完成（成功 $okCount/${cleanList.size}）：\n${results.joinToString("\n")}")
+            .put("ok", readable != false)
+            .put("readable", readable ?: cfg.wechatA11yReadable)
+            .put("page", snap.page.name)
+            .put("wechatVersion", wxVer)
+            .put("message", msg)
     }
 
-    /**
-     * Scrapes + merges passive notification history & active chat scroll, categorizes URLs/events,
-     * copies digest to clipboard, saves to Knowledge Base, and optionally uploads to Feishu!
-     */
+    fun exportDiagnostics(): JSONObject {
+        val a11y = PortalAccessibilityService.instance
+        val liveSnap = if (a11y != null) {
+            val (pkg, nodes) = a11y.captureStrictWeChatNodes()
+            val page = WxPageClassifier.classify(pkg, nodes)
+            com.codeplant.portal.wechat.WxSnapshot(pkg = pkg, page = page, nodes = nodes)
+        } else {
+            null
+        }
+        return WeChatDiagnostics.exportReport(appContext, liveSnap)
+    }
+
+    private fun isAccessibilityAllowedForCurrentWeChat(): Boolean {
+        val wxVer = WeChatDiagnostics.getWeChatVersion(appContext)
+        if (cfg.wechatA11yHealthVersion.isNotBlank() && cfg.wechatA11yHealthVersion == wxVer) {
+            return cfg.wechatA11yReadable
+        }
+        // WeChat version changed -> allow re-check cleanly!
+        return true
+    }
+
+    private fun markAccessibilityUnreadableForCurrentWeChat() {
+        val wxVer = WeChatDiagnostics.getWeChatVersion(appContext)
+        cfg.wechatA11yHealthVersion = wxVer
+        cfg.wechatA11yReadable = false
+        WeChatDiagnostics.recordHealth("不可读（已标记降级，微信版本 $wxVer）")
+    }
+
+    // ==================== Passive Message Archive & Project Timeline (Local DB Only) ====================
+
     suspend fun scrapeAndOrganizeChat(
         chatName: String,
-        maxScrolls: Int = 2,
         uploadFeishu: Boolean = false,
     ): JSONObject {
         val passive = db.listWeChatMessages(chatName, 30)
@@ -200,34 +488,14 @@ class WeChatEngine(
             val m = passive.getJSONObject(i)
             mergedLines.add("[${m.optString("createdAt").replace('T', ' ').take(16)}] ${m.optString("sender")}: ${m.optString("content")}")
         }
-
-        val a11y = PortalAccessibilityService.instance
-        if (a11y != null) {
-            OverlayController.show(a11y, "📥 抓取归类「$chatName」...", abortCallback)
-            try {
-                val (res, scraped) = a11y.wechatScrapeChatMacro(chatName, maxScrolls, lookupAliases(chatName)) {
-                    launchPackage("com.tencent.mm")
-                }
-                if (res.ok) {
-                    scraped.forEach { line ->
-                        mergedLines.add(line)
-                        db.recordWeChatMessage(chatName, "屏幕抓取", line, isGroup = true, source = "scrape")
-                    }
-                }
-            } finally {
-                OverlayController.hide()
-            }
-        }
-
         if (mergedLines.isEmpty()) {
-            return JSONObject().put("ok", false).put("error", "暂未获取到「$chatName」的消息记录（请开启微信通知监听或无障碍控屏后重试）。")
+            return JSONObject().put("ok", false).put("error", "暂未捕获到「$chatName」的微信通知消息记录（请确认已开启通知监听并允许微信通知显示详情）。")
         }
 
         val allText = mergedLines.joinToString("\n")
         val urls = Regex("https?://[^\\s\\u4e00-\\u9fa5]+").findAll(allText).map { it.value }.distinct().toList()
-
         val digest = buildString {
-            appendLine("# 微信群/聊天内容归类摘要：$chatName (${CodePlantDb.todayDateStr()})")
+            appendLine("# 微信消息本地归档摘要：${chatName.ifBlank { "全部会话" }} (${CodePlantDb.todayDateStr()})")
             appendLine("- 采集条数：${mergedLines.size} 条 | 提取链接：${urls.size} 个")
             if (urls.isNotEmpty()) {
                 appendLine()
@@ -235,18 +503,17 @@ class WeChatEngine(
                 urls.forEach { appendLine("- $it") }
             }
             appendLine()
-            appendLine("## 聊天要点原文")
+            appendLine("## 消息要点")
             mergedLines.take(40).forEach { appendLine("- $it") }
         }
 
-        // Save into KB + copy to clipboard
         db.saveItem(
             kind = "kb",
             category = "notes",
-            title = "微信归档｜$chatName (${CodePlantDb.todayDateStr()})",
+            title = "微信归档｜${chatName.ifBlank { "全部会话" }} (${CodePlantDb.todayDateStr()})",
             content = digest,
-            tags = "微信归档,$chatName",
-            source = "wechat_scrape",
+            tags = "微信归档,${chatName.ifBlank { "消息" }}",
+            source = "wechat_notify_archive",
         )
         withContext(Dispatchers.Main) {
             runCatching {
@@ -257,8 +524,16 @@ class WeChatEngine(
 
         var feishuNote = ""
         if (uploadFeishu) {
-            val pr = syncHub.pushToFeishu("微信群归档：$chatName", digest)
-            feishuNote = "\n飞书上传：${if (pr.optBoolean("ok")) "✅" else "⚠️"} ${pr.optString("message")}"
+            val allowUpload = policy.requestConfirmation(
+                "确认上传飞书（含他人聊天隐私）",
+                "即将把「${chatName.ifBlank { "全部会话" }}」的 ${mergedLines.size} 条消息摘要上传至飞书群机器人，请确认不含敏感隐私。",
+            )
+            if (!allowUpload) {
+                feishuNote = "\n飞书上传：已按你的选择取消（仅保存在本地知识库）"
+            } else {
+                val pr = syncHub.pushToFeishu("微信归档：${chatName.ifBlank { "全部会话" }}", digest)
+                feishuNote = "\n飞书上传：${if (pr.optBoolean("ok")) "✅" else "⚠️"} ${pr.optString("message")}"
+            }
         }
 
         return JSONObject()
@@ -266,17 +541,13 @@ class WeChatEngine(
             .put("count", mergedLines.size)
             .put("urlCount", urls.size)
             .put("digest", digest)
-            .put("message", "✅ 已抓取「$chatName」${mergedLines.size} 条内容（含 ${urls.size} 条链接），已自动归类存入知识库并复制到剪贴板！$feishuNote")
+            .put("message", "✅ 已归档 ${mergedLines.size} 条本地捕获消息（含 ${urls.size} 条链接），已存入知识库并复制到剪贴板。$feishuNote")
     }
 
-    /**
-     * Extracts project milestones & time nodes from captured WeChat messages (LLM + regex offline fallback)
-     * and generates polite owner-style scheduled @reminder timelines!
-     */
     suspend fun extractTimelineFromChat(chatName: String, projectName: String = ""): JSONObject {
         val msgs = db.listWeChatMessages(chatName, 35)
         if (msgs.length() == 0) {
-            return JSONObject().put("ok", false).put("error", "暂无「$chatName」的聊天捕捉记录。可先开启微信通知监听，或点「抓取归类」后再生成时间线。")
+            return JSONObject().put("ok", false).put("error", "暂无「$chatName」的聊天捕捉记录。")
         }
         val transcript = buildString {
             for (i in 0 until msgs.length()) {
@@ -287,8 +558,7 @@ class WeChatEngine(
         val proj = projectName.ifBlank { chatName }
         val created = JSONArray()
 
-        // Try LLM extraction first
-        val sys = """你是项目推进助理。请从微信聊天记录中提取明确的事件节点、对接人、提醒时间（YYYY-MM-DD HH:mm格式，参考当前时间 ${CodePlantDb.isoNow()}），并模仿当事人的说话风格（${cfg.ownerSpeakingStyle}）起草一条温和、守规矩、礼貌的群内 @提醒 消息。
+        val sys = """你是项目推进助理。请从微信聊天记录中提取明确的事件节点、对接人、提醒时间（YYYY-MM-DD HH:mm格式，参考当前时间 ${CodePlantDb.isoNow()}），并模仿当事人的说话风格（${cfg.ownerSpeakingStyle}）起草一条温和礼貌的提醒草稿。
 严格返回 JSON 数组，每项包含：targetPerson, milestoneTitle, remindAt, draftMessage。"""
         val llmMsgs = JSONArray()
             .put(JSONObject().put("role", "system").put("content", sys))
@@ -310,7 +580,6 @@ class WeChatEngine(
             }
         }
 
-        // Offline smart regex fallback if LLM not configured or returned empty
         if (created.length() == 0) {
             val timeRegex = Regex("(今天|明天|后天|周[一二三四五六日天]|\\d{1,2}月\\d{1,2}日|\\d{1,2}[:：]\\d{2}|\\d{1,2}点)")
             for (i in 0 until msgs.length()) {
@@ -331,9 +600,9 @@ class WeChatEngine(
             JSONObject()
                 .put("ok", true)
                 .put("timelines", created)
-                .put("message", "✅ 已从「$chatName」捕捉并生成 ${created.length()} 个项目推进时间线节点，到点将按你的说话风格温和 @对方提醒！")
+                .put("message", "✅ 已从「$chatName」生成 ${created.length()} 个项目时间线节点（到点会发本地通知，由你确认后发送）。")
         } else {
-            JSONObject().put("ok", false).put("error", "当前消息中暂未识别到明确时间节点，你也可以点击「＋ 新建时间线」手动设定到点 @提醒。")
+            JSONObject().put("ok", false).put("error", "暂未识别到明确时间节点，可点击「＋ 手动添加」设定。")
         }
     }
 
@@ -345,16 +614,17 @@ class WeChatEngine(
 
     suspend fun triggerTimelineReminder(timelineId: Long): JSONObject {
         val item = db.getWeChatTimelineById(timelineId)
-            ?: return JSONObject().put("ok", false).put("error", "未找到该时间线节点")
+            ?: return formatResult(Outcome.FAILED, "timeline", "未找到该时间线节点")
         val chatName = item.optString("chatName")
         val target = item.optString("targetPerson")
         val draft = item.optString("draftMessage").ifBlank {
             composePoliteReminderText(target, item.optString("milestoneTitle"), item.optString("remindAt"))
         }
-        val mentions = if (target.isNotBlank() && target != "相关同学") listOf(target) else emptyList()
-        val res = sendChatOrMention(chatName, draft.removePrefix("@$target").trim(), mentions, preferDirectReply = mentions.isEmpty())
-        if (res.optBoolean("ok")) {
-            db.updateWeChatTimeline(timelineId, status = "sent")
+        val res = sendTextMessage(chatName, draft, forceSemiAuto = true)
+        if (res.optString("outcome") in setOf(Outcome.VERIFIED.name, Outcome.UNVERIFIED.name, Outcome.NEEDS_USER.name) &&
+            res.optString("channel") != "cancelled"
+        ) {
+            db.updateWeChatTimeline(timelineId, status = "notified")
         }
         return res
     }

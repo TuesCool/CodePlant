@@ -97,6 +97,19 @@ class SecureConfigStore(context: Context) {
         get() = prefs.getString("wx_whitelist", "文件传输助手") ?: "文件传输助手"
         set(v) = prefs.edit().putString("wx_whitelist", v).apply()
 
+    // Semi-auto is the safe default! Full-auto state machine only runs when explicitly enabled AND health-checked.
+    var wechatAutoSendEnabled: Boolean
+        get() = prefs.getBoolean("wx_auto_send_enabled", false)
+        set(v) = prefs.edit().putBoolean("wx_auto_send_enabled", v).apply()
+
+    var wechatA11yHealthVersion: String
+        get() = prefs.getString("wx_a11y_health_ver", "") ?: ""
+        set(v) = prefs.edit().putString("wx_a11y_health_ver", v).apply()
+
+    var wechatA11yReadable: Boolean
+        get() = prefs.getBoolean("wx_a11y_readable", true)
+        set(v) = prefs.edit().putBoolean("wx_a11y_readable", v).apply()
+
     var desktopTidyPlan: String
         get() = prefs.getString("desktop_tidy_plan", "按高频效率 / 沟通社交 / 影音娱乐 / 工具财务四象限分类，首屏仅留 8 个高频入口 + 文件夹") ?: ""
         set(v) = prefs.edit().putString("desktop_tidy_plan", v).apply()

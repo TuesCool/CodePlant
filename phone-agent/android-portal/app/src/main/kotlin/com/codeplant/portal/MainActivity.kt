@@ -404,29 +404,40 @@ class MainActivity : AppCompatActivity() {
                 tags = p.optString("tags"),
                 isGroup = p.optBoolean("isGroup", false),
             )
-            "wechat.send" -> {
-                val mentionsArr = p.optJSONArray("mentions")
-                val mentions = mutableListOf<String>()
-                if (mentionsArr != null) {
-                    for (i in 0 until mentionsArr.length()) mentions.add(mentionsArr.optString(i))
+            "wechat.send" -> runtime.wechat.sendTextMessage(
+                rawTarget = p.optString("target"),
+                message = p.optString("message"),
+                forceSemiAuto = p.optBoolean("forceSemiAuto", false),
+            )
+            "wechat.share" -> runtime.wechat.sendTextMessage(
+                rawTarget = p.optString("target"),
+                message = p.optString("message"),
+                forceSemiAuto = true,
+            )
+            "wechat.voice.preview" -> runtime.wechat.voiceSendDisabledResponse()
+            "wechat.voice.send" -> runtime.wechat.voiceSendDisabledResponse()
+            "wechat.call" -> {
+                val mode = p.optString("mode", "ask").lowercase()
+                val channel = when (mode) {
+                    "phone", "cellular" -> com.codeplant.portal.wechat.CallChannel.CELLULAR
+                    "video" -> com.codeplant.portal.wechat.CallChannel.WECHAT_VIDEO
+                    "voice" -> com.codeplant.portal.wechat.CallChannel.WECHAT_VOICE
+                    "wechat" -> com.codeplant.portal.wechat.CallChannel.WECHAT_UNSPECIFIED
+                    else -> com.codeplant.portal.wechat.CallChannel.ASK_USER
                 }
-                runtime.wechat.sendChatOrMention(
-                    target = p.optString("target"),
-                    message = p.optString("message"),
-                    mentions = mentions,
-                    preferDirectReply = p.optBoolean("preferDirectReply", true),
-                )
+                runtime.wechat.startCall(p.optString("target"), channel)
             }
-            "wechat.voice.preview" -> runtime.voice.previewVoice(p.optString("text"), p.optString("preset"))
-            "wechat.voice.send" -> runtime.wechat.sendVoiceMessage(p.optString("target"), p.optString("text"), p.optString("preset"))
-            "wechat.call" -> runtime.wechat.startCall(p.optString("target"), p.optString("mode", "voice"))
-            "wechat.broadcast" -> {
-                val rawTargets = p.optString("targets").split(Regex("[,，、\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
-                runtime.wechat.broadcastSend(rawTargets, p.optString("message"))
+            "wechat.broadcast" -> runtime.wechat.broadcastDisabledResponse()
+            "wechat.config.save" -> {
+                if (p.has("autoSendEnabled")) {
+                    runtime.cfg.wechatAutoSendEnabled = p.optBoolean("autoSendEnabled", false)
+                }
+                JSONObject().put("ok", true).put("wechatAutoSendEnabled", runtime.cfg.wechatAutoSendEnabled)
             }
+            "wechat.health.check" -> runtime.wechat.runWeChatHealthCheck()
+            "wechat.diag.export" -> runtime.wechat.exportDiagnostics()
             "wechat.scrape" -> runtime.wechat.scrapeAndOrganizeChat(
                 chatName = p.optString("chatName"),
-                maxScrolls = p.optInt("maxScrolls", 2),
                 uploadFeishu = p.optBoolean("uploadFeishu", false),
             )
             "wechat.timeline.extract" -> runtime.wechat.extractTimelineFromChat(
@@ -448,12 +459,18 @@ class MainActivity : AppCompatActivity() {
                     remindAt = remindAt,
                     toneStyle = p.optString("toneStyle", "模仿当事人温和风"),
                     draftMessage = draft,
-                    autoSend = p.optBoolean("autoSend", false),
+                    autoSend = false,
                 )
             }
             "wechat.timeline.trigger" -> runtime.wechat.triggerTimelineReminder(p.optLong("id"))
-            "wechat.timeline.toggleAuto" -> JSONObject().put("ok", runtime.db.updateWeChatTimeline(p.optLong("id"), autoSend = p.optBoolean("autoSend")))
+            "wechat.timeline.toggleAuto" -> JSONObject().put("ok", false).put("error", "为防误发，时间线到点统一先弹本地通知，经你确认后再发送。")
             "wechat.timeline.delete" -> JSONObject().put("ok", runtime.db.deleteWeChatTimeline(p.optLong("id")))
+            "perm.callPhone" -> {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), 2026)
+                }
+                JSONObject().put("ok", true)
+            }
             "voice.config.save" -> {
                 if (p.has("preset")) runtime.cfg.voicePreset = p.optString("preset")
                 if (p.has("cloneUrl")) runtime.cfg.voiceCloneUrl = p.optString("cloneUrl")
