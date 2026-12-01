@@ -523,13 +523,35 @@
       animation: remindWobble 1.25s ease-in-out infinite;
     }
 
-    /* Double-click copy floating bubble (#12) */
+    /* Double-click copy floating bubble: clean neutral style, auto-dismisses in 2s */
     .copy-pop {
-      position: fixed; z-index: 9999; display: none; align-items: center; gap: 6px;
-      background: #1b2232; border: 1px solid rgba(88,166,255,0.55); border-radius: 999px;
-      padding: 6px 12px; box-shadow: 0 10px 26px rgba(0,0,0,0.55); font-size: 12.5px; color: #fff;
+      position: fixed; z-index: 9999; display: none; align-items: center; gap: 4px;
+      background: #1b1f29; border: 1px solid rgba(255,255,255,0.16); border-radius: 10px;
+      padding: 4px 6px; box-shadow: 0 8px 22px rgba(0,0,0,0.48); font-size: 13px; color: var(--ink);
     }
     .copy-pop.show { display: inline-flex; }
+    .copy-pop-btn {
+      background: transparent; border: none; color: var(--ink); font-size: 13px; font-weight: 600;
+      padding: 4px 10px; border-radius: 7px; cursor: pointer; font-family: var(--sans);
+    }
+    .copy-pop-btn:active { background: rgba(255,255,255,0.08); }
+
+    /* Clean multi-line typography for todo titles & project steps */
+    .todo-head-row { display: flex; align-items: flex-start; gap: 8px; }
+    .todo-title-text {
+      flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.52; color: var(--ink);
+      overflow-wrap: break-word; word-break: normal; line-break: strict; text-wrap: pretty;
+      user-select: text; -webkit-user-select: text;
+    }
+    .todo-actions-row {
+      display: flex; align-items: center; justify-content: flex-end; gap: 5px;
+      margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.05);
+    }
+    .step-text-body {
+      font-size: 13px; font-weight: 500; line-height: 1.52; color: var(--ink);
+      overflow-wrap: break-word; word-break: normal; line-break: strict; text-wrap: pretty;
+      user-select: text; -webkit-user-select: text; flex: 1; min-width: 0;
+    }
 
     /* iOS 3D Scroll Wheel Time Picker (#15 / #21) */
     .wheel-wrap {
@@ -579,7 +601,7 @@
 </head>
 <body>
   <div id="toast" class="toast"></div>
-  <div id="copyPop" class="copy-pop"><span id="copyPopPreview" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><button class="btn xs primary" onclick="confirmCopyPop()">📋 复制</button><button class="btn xs" onclick="hideCopyPop()">×</button></div>
+  <div id="copyPop" class="copy-pop"><button type="button" class="copy-pop-btn" onclick="confirmCopyPop()">复制</button></div>
 
   <div id="sheetMask" class="sheet-mask" onclick="if(event.target===this) closeSheet()">
     <div class="sheet-card">
@@ -596,7 +618,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-txt">
-          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.5.0</span></div>
+          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.5.1</span></div>
           <div class="brand-sub" id="topMeta">glm-4.5 · 缓存命中 0%</div>
         </div>
       </div>
@@ -772,7 +794,7 @@
           <div class="seg" id="vizCatSeg" style="margin-bottom:8px">
             <button type="button" class="seg-btn active" data-val="overview" onclick="setVizCategory('overview')">综合概览</button>
             <button type="button" class="seg-btn" data-val="health" onclick="setVizCategory('health')">健康</button>
-            <button type="button" class="seg-btn" data-val="tasks" onclick="setVizCategory('tasks')">效率待办</button>
+            <button type="button" class="seg-btn" data-val="tasks" onclick="setVizCategory('tasks')">效率</button>
             <button type="button" class="seg-btn" data-val="time" onclick="setVizCategory('time')">手机听歌</button>
           </div>
           <div class="seg" id="vizChartShapeSeg" style="margin-bottom:10px">
@@ -1929,8 +1951,24 @@
       return { text: `剩 ${Math.max(1, diffMin)}min`, cls: "danger" };
     }
 
+    const openProjectStepIds = new Set();
+    function onProjectStepsToggle(taskId, isOpen) {
+      if (isOpen) openProjectStepIds.add(taskId);
+      else openProjectStepIds.delete(taskId);
+    }
+
     function renderTasks(tasks) {
-      const numbered = (tasks || []).map((t, i) => Object.assign({ _seq: i + 1 }, t));
+      const sortedAll = (tasks || []).slice().sort((a, b) => {
+        const aDone = a.status === "done" ? 1 : 0;
+        const bDone = b.status === "done" ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        if (aDone && bDone) {
+          const cmp = String(b.completedAt || b.updatedAt || "").localeCompare(String(a.completedAt || a.updatedAt || ""));
+          if (cmp !== 0) return cmp;
+        }
+        return (b.id || 0) - (a.id || 0);
+      });
+      const numbered = sortedAll.map((t, i) => Object.assign({ _seq: i + 1 }, t));
       const q = (document.getElementById("todoSearchInput")?.value || "").trim().toLowerCase();
       let list = numbered.filter((t) => todoFilter === "all" ? true : t.status === todoFilter);
       if (q) {
@@ -1951,53 +1989,60 @@
         const isBlocked = t.status === "blocked";
         const isProject = t.taskType === "project";
         const steps = t.steps || [];
+        const doneSteps = steps.filter((s) => s.status === "done").length;
         const cd = formatDueCountdown(t.dueAt);
         const priCls = String(t.priority || "P1").includes("P0") ? "P0" : String(t.priority || "P1").includes("P1") ? "P1" : "P2";
 
         const projectBlock = isProject ? `
-          <div style="margin-top:8px;padding-top:7px;border-top:1px dashed rgba(255,255,255,0.09)">
-            ${steps.map((st, idx) => `
-              <div class="swipe-wrap" data-step-id="${st.id}" ontouchstart="onSwipeStart(event,this)" ontouchmove="onSwipeMove(event,this)" ontouchend="onSwipeEnd(event,this)">
-                <div class="swipe-del-bg" onclick="deleteTaskStep(${st.id})">🗑 删除</div>
-                <div class="swipe-fg">
-                  <div class="item-top" style="align-items:center">
-                    <span style="font-size:12.5px;font-weight:600;color:${st.status === "done" ? "var(--mint)" : "var(--ink)"};text-decoration:${st.status === "done" ? "line-through" : "none"};flex:1;min-width:0" onclick="toggleTaskStep(${st.id}, '${st.status === "done" ? "todo" : "done"}')">
-                      ${st.status === "done" ? "✅" : "○"} ${idx + 1}. ${esc(st.title)}
-                    </span>
-                    <button class="btn xs amber" onclick="openEditStepModal(${st.id}, '${esc(st.title)}', '${esc(st.problem || "")}', '${esc(st.solution || "")}')">问题/解法</button>
+          <details class="drawer-sub" style="margin-top:9px;margin-bottom:0" ${openProjectStepIds.has(t.id) ? "open" : ""} ontoggle="onProjectStepsToggle(${t.id}, this.open)">
+            <summary>
+              <span>🌿 推进环节（${doneSteps}/${steps.length} 已完成）</span>
+            </summary>
+            <div class="drawer-body">
+              ${steps.map((st, idx) => `
+                <div class="swipe-wrap" data-step-id="${st.id}" ontouchstart="onSwipeStart(event,this)" ontouchmove="onSwipeMove(event,this)" ontouchend="onSwipeEnd(event,this)">
+                  <div class="swipe-del-bg" onclick="deleteTaskStep(${st.id})">🗑 删除</div>
+                  <div class="swipe-fg" style="padding:9px 10px" ondblclick="onStepDblClick(event, this, ${t.id}, ${st.id})">
+                    <div class="todo-head-row">
+                      <button type="button" class="todo-check-circle ${st.status === "done" ? "done" : ""}" style="width:19px;height:19px;font-size:11px;margin-top:2px" onclick="toggleTaskStep(${st.id}, '${st.status === "done" ? "todo" : "done"}')">${st.status === "done" ? "✓" : ""}</button>
+                      <div class="step-text-body" style="color:${st.status === "done" ? "var(--mint)" : "var(--ink)"};text-decoration:${st.status === "done" ? "line-through" : "none"}">${idx + 1}. ${esc(st.title)}</div>
+                    </div>
+                    ${st.problem ? `<div class="item-sub" style="color:var(--amber);font-size:12px;margin-top:4px;line-height:1.5">⚡ 问题：${esc(st.problem)}</div>` : ""}
+                    ${st.solution ? `<div class="item-sub" style="color:var(--mint);font-size:12px;margin-top:2px;line-height:1.5">✅ 措施：${esc(st.solution)}</div>` : ""}
+                    <div class="row nowrap" style="justify-content:flex-end;margin-top:5px">
+                      <button class="btn xs amber" onclick="openEditStepModal(${st.id}, '${esc(st.title)}', '${esc(st.problem || "")}', '${esc(st.solution || "")}')">问题/解法</button>
+                    </div>
                   </div>
-                  ${st.problem ? `<div class="item-sub" style="color:var(--amber);font-size:11.5px;margin-top:3px">⚡ 问题：${esc(st.problem)}</div>` : ""}
-                  ${st.solution ? `<div class="item-sub" style="color:var(--mint);font-size:11.5px;margin-top:2px">✅ 措施：${esc(st.solution)}</div>` : ""}
                 </div>
+              `).join("")}
+              <div class="plus-step-row" onclick="openAddStepModal(${t.id}, '${esc(t.title)}')">
+                <span style="font-size:15px;font-weight:700;color:var(--accent)">＋</span>
+                <span>添加下一个推进环节（已有环节左滑可删）</span>
               </div>
-            `).join("")}
-            <div class="plus-step-row" onclick="openAddStepModal(${t.id}, '${esc(t.title)}')">
-              <span style="font-size:15px;font-weight:700;color:var(--accent)">＋</span>
-              <span>添加下一个推进环节（已有环节左滑可删）</span>
             </div>
-          </div>
+          </details>
         ` : "";
 
         return `<div class="list-item ${isDone ? "done" : ""}" ondblclick="onTodoDblClick(event, this, ${t.id})">
-          <div class="item-top" style="align-items:center">
-            <button type="button" class="todo-check-circle ${isDone ? "done" : ""}" title="点击完成/撤回" onclick="toggleTask(${t.id}, '${isDone ? "todo" : "done"}')">${isDone ? "✓" : ""}</button>
-            <div class="item-title" style="flex:1;min-width:0;margin:0 4px"><span class="todo-seq">${t._seq}-</span>${isBlocked ? "✦ " : isProject ? "🌿 " : ""}${esc(t.title)}</div>
-            <div class="row nowrap" style="gap:4px;flex-shrink:0">
-              ${!isDone && !isDoing ? `<button class="btn xs mint" onclick="startTaskToPlan(${t.id})">▶ 启动</button>` : ""}
-              <button class="btn xs sky" onclick="openEditTaskModal(${t.id})">编辑</button>
-              <button class="btn xs amber" onclick="openBlockerModal(${t.id}, '${esc(t.title)}')">破局</button>
-              <button class="btn xs danger" onclick="delTask(${t.id})">×</button>
-            </div>
+          <div class="todo-head-row">
+            <button type="button" class="todo-check-circle ${isDone ? "done" : ""}" style="margin-top:2px" title="点击完成/撤回" onclick="toggleTask(${t.id}, '${isDone ? "todo" : "done"}')">${isDone ? "✓" : ""}</button>
+            <div class="todo-title-text"><span class="todo-seq">${t._seq}-</span>${isBlocked ? "✦ " : isProject ? "🌿 " : ""}${esc(t.title)}</div>
           </div>
-          ${t.notes ? `<div class="item-sub" style="margin-top:4px;color:#cfd6e4">${esc(t.notes)}</div>` : ""}
-          ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">待破局点：${esc(t.blocker)}</div>` : ""}
-          <div class="badges">
+          ${t.notes ? `<div class="item-sub" style="margin-top:5px;padding-left:30px;color:#cfd6e4;line-height:1.55">${esc(t.notes)}</div>` : ""}
+          ${t.blocker ? `<div class="item-sub" style="margin-top:4px;padding-left:30px;color:var(--amber);line-height:1.5">待破局点：${esc(t.blocker)}</div>` : ""}
+          <div class="badges" style="margin-top:7px;padding-left:30px">
             <span class="badge ${priCls}">${esc(t.priority)}</span>
             <span class="badge">${esc(t.category || "个人规划")}</span>
             ${isDoing ? `<span class="badge mint">▶ 已入排期</span>` : !isDone ? `<span class="badge">未启动</span>` : `<span class="badge mint">已完成</span>`}
             ${isProject ? `<span class="badge violet">项目·${steps.length}步</span>` : ""}
             ${t.dueAt ? `<span class="badge ${cd.cls}">${cd.text}</span>` : `<span class="badge">未设截止</span>`}
             ${t.remindEnabled ? `<span class="badge amber">🔔 提醒中</span>` : ""}
+          </div>
+          <div class="todo-actions-row">
+            ${!isDone && !isDoing ? `<button class="btn xs mint" onclick="startTaskToPlan(${t.id})">▶ 启动</button>` : ""}
+            <button class="btn xs sky" onclick="openEditTaskModal(${t.id})">编辑</button>
+            <button class="btn xs amber" onclick="openBlockerModal(${t.id}, '${esc(t.title)}')">破局</button>
+            <button class="btn xs danger" onclick="delTask(${t.id})">删除</button>
           </div>
           ${projectBlock}
         </div>`;
@@ -4107,31 +4152,55 @@
       if (el) el.textContent = String(new Date().getDate()).padStart(2, "0");
     }
 
-    // #12 Double-click Todo -> Select & Pop Floating Copy Button
+    // #12 Double-click Todo or Project Step -> Select target text & pop clean neutral Copy button (auto-dismiss in 2s!)
     let copyPopText = "";
-    function onTodoDblClick(ev, el, taskId) {
-      const t = (appState?.tasks || []).find((x) => x.id === taskId);
-      if (!t) return;
-      copyPopText = `${t.title}${t.notes ? "\n" + t.notes : ""}${t.dueAt ? "\n截止：" + t.dueAt : ""}`;
+    let copyPopTimer = null;
+    function showCopyPopAt(ev, targetTextEl, fullText) {
+      copyPopText = fullText;
       const pop = document.getElementById("copyPop");
-      const prev = document.getElementById("copyPopPreview");
-      if (!pop || !prev) return;
-      prev.textContent = t.title;
-      pop.style.left = Math.max(12, Math.min(window.innerWidth - 230, (ev.clientX || 80) - 60)) + "px";
-      pop.style.top = Math.max(60, (ev.clientY || 140) - 46) + "px";
+      if (!pop) return;
+      pop.style.left = Math.max(12, Math.min(window.innerWidth - 90, (ev.clientX || 120) - 32)) + "px";
+      pop.style.top = Math.max(54, (ev.clientY || 140) - 44) + "px";
       pop.classList.add("show");
       try {
-        const range = document.createRange();
-        const titleEl = el.querySelector(".item-title");
-        if (titleEl) { range.selectNodeContents(titleEl); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); }
+        if (targetTextEl) {
+          const range = document.createRange();
+          range.selectNodeContents(targetTextEl);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
       } catch (e) {}
+      if (copyPopTimer) clearTimeout(copyPopTimer);
+      copyPopTimer = setTimeout(() => hideCopyPop(), 2000);
+    }
+    function onTodoDblClick(ev, el, taskId) {
+      if (ev.target && ev.target.closest("button, details.drawer-sub")) return;
+      const t = (appState?.tasks || []).find((x) => x.id === taskId);
+      if (!t) return;
+      const text = `${t.title}${t.notes ? "\n" + t.notes : ""}`;
+      showCopyPopAt(ev, el.querySelector(".todo-title-text"), text);
+    }
+    function onStepDblClick(ev, el, taskId, stepId) {
+      ev.stopPropagation();
+      if (ev.target && ev.target.closest("button")) return;
+      const t = (appState?.tasks || []).find((x) => x.id === taskId);
+      const st = (t?.steps || []).find((s) => s.id === stepId);
+      if (!st) return;
+      const text = `${st.title}${st.problem ? "\n问题：" + st.problem : ""}${st.solution ? "\n措施：" + st.solution : ""}`;
+      showCopyPopAt(ev, el.querySelector(".step-text-body"), text);
     }
     async function confirmCopyPop() {
+      if (copyPopTimer) { clearTimeout(copyPopTimer); copyPopTimer = null; }
       await callNative("clipboard.copy", { text: copyPopText });
       hideCopyPop();
-      showToast("📋 已一键复制待办文本");
+      showToast("已复制文本");
     }
-    function hideCopyPop() { document.getElementById("copyPop")?.classList.remove("show"); }
+    function hideCopyPop() {
+      if (copyPopTimer) { clearTimeout(copyPopTimer); copyPopTimer = null; }
+      document.getElementById("copyPop")?.classList.remove("show");
+      try { window.getSelection()?.removeAllRanges(); } catch (e) {}
+    }
 
     // #13 Interactive Editable Todo Modal + Local/Global MD Export
     function openEditTaskModal(id) {

@@ -513,8 +513,8 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
     fun listTasks(statusFilter: String = "all"): JSONArray {
         val sql = when (statusFilter) {
             "done" -> "SELECT * FROM tasks WHERE status = 'done' ORDER BY COALESCE(NULLIF(completed_at,''), updated_at) DESC, id DESC"
-            "all", "" -> "SELECT * FROM tasks ORDER BY CASE status WHEN 'doing' THEN 0 WHEN 'blocked' THEN 1 WHEN 'todo' THEN 2 ELSE 3 END, CASE WHEN status='done' THEN COALESCE(NULLIF(completed_at,''), updated_at) ELSE '' END DESC, id ASC"
-            else -> "SELECT * FROM tasks WHERE status = ? ORDER BY id ASC"
+            "all", "" -> "SELECT * FROM tasks ORDER BY CASE WHEN status = 'done' THEN 1 ELSE 0 END ASC, CASE WHEN status = 'done' THEN COALESCE(NULLIF(completed_at,''), updated_at) ELSE '' END DESC, id DESC"
+            else -> "SELECT * FROM tasks WHERE status = ? ORDER BY id DESC"
         }
         val args = if (statusFilter == "all" || statusFilter.isBlank() || statusFilter == "done") null else arrayOf(statusFilter)
         val arr = JSONArray()
