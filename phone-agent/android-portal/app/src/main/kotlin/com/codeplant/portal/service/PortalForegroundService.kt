@@ -151,6 +151,20 @@ class PortalForegroundService : Service() {
                             )
                             rt.emitEvent("status_changed", org.json.JSONObject().put("source", "wechat_timeline"))
                         }
+
+                        // Check tasks with deadline reminders enabled (#21 lock-screen visible!)
+                        val remindTasks = rt.db.listDueRemindTasks()
+                        for (t in remindTasks) {
+                            val tid = t.optLong("id")
+                            NativeNotifier.showReminder(
+                                applicationContext,
+                                (6000 + tid).toInt(),
+                                "⏰ 待办截止提醒：${t.optString("title")}",
+                                "截止时间：${t.optString("dueAt")} · 优先级 ${t.optString("priority")}，请立即处理或调整排期！",
+                            )
+                            rt.db.updateTask(tid, remindEnabled = false)
+                            rt.emitEvent("status_changed", org.json.JSONObject().put("source", "task_remind"))
+                        }
                     }
                 }
                 delay(45_000L)

@@ -140,6 +140,19 @@ class SecureConfigStore(context: Context) {
         ) ?: ""
         set(v) = prefs.edit().putString("owner_speaking_style", v.trim()).apply()
 
+    // Offline Layout Customization & AI Weighted Schedule Preferences (v1.5.0)
+    var layoutConfigJson: String
+        get() = prefs.getString("layout_config_json", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("layout_config_json", v).apply()
+
+    var layoutPresetName: String
+        get() = prefs.getString("layout_preset_name", "默认均衡流") ?: "默认均衡流"
+        set(v) = prefs.edit().putString("layout_preset_name", v).apply()
+
+    var schedulePrefsJson: String
+        get() = prefs.getString("schedule_prefs_json", "{}") ?: "{}"
+        set(v) = prefs.edit().putString("schedule_prefs_json", v).apply()
+
     // ==================== Persistent Multi-Provider Key Vault ====================
 
     private fun readProviderVault(): JSONObject {

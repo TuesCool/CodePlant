@@ -197,14 +197,40 @@ class MainActivity : AppCompatActivity() {
                 dueAt = p.optString("dueAt"),
                 notes = p.optString("notes"),
                 taskType = p.optString("taskType", "normal"),
+                category = p.optString("category"),
+                willLevel = p.optString("willLevel", "medium"),
             )
             "task.update" -> runtime.db.updateTask(
                 id = p.optLong("id"),
+                title = if (p.has("title")) p.optString("title") else null,
+                priority = if (p.has("priority")) p.optString("priority") else null,
+                notes = if (p.has("notes")) p.optString("notes") else null,
                 status = if (p.has("status")) p.optString("status") else null,
                 blocker = if (p.has("blocker")) p.optString("blocker") else null,
                 dueAt = if (p.has("dueAt")) p.optString("dueAt") else null,
                 taskType = if (p.has("taskType")) p.optString("taskType") else null,
+                category = if (p.has("category")) p.optString("category") else null,
+                keywords = if (p.has("keywords")) p.optString("keywords") else null,
+                remindEnabled = if (p.has("remindEnabled")) p.optBoolean("remindEnabled") else null,
+                willLevel = if (p.has("willLevel")) p.optString("willLevel") else null,
             ) ?: JSONObject().put("ok", false)
+            "task.exportMd" -> {
+                val idsArr = p.optJSONArray("ids")
+                val idList = mutableListOf<Long>()
+                if (idsArr != null) {
+                    for (i in 0 until idsArr.length()) idList.add(idsArr.optLong(i))
+                }
+                val md = runtime.db.exportTasksMarkdown(idList)
+                val dir = java.io.File(filesDir, "exports").apply { mkdirs() }
+                val suffix = if (idList.isEmpty()) "all" else "part-${idList.size}"
+                val f = java.io.File(dir, "codeplant-requirements-$suffix-${com.codeplant.portal.engine.CodePlantDb.todayDateStr()}.md")
+                f.writeText(md, Charsets.UTF_8)
+                runOnUiThread {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("codeplant_req_md", md))
+                }
+                JSONObject().put("ok", true).put("filePath", f.absolutePath).put("markdown", md).put("message", "✅ 已导出排版美观的 Markdown（${f.name}）并复制到剪贴板")
+            }
             "task.delete" -> JSONObject().put("ok", runtime.db.deleteTask(p.optLong("id")))
             "task.step.add" -> runtime.db.addTaskStep(
                 taskId = p.optLong("taskId"),
@@ -233,6 +259,86 @@ class MainActivity : AppCompatActivity() {
                     "共安排 ${plan.optJSONArray("slots")?.length() ?: 0} 个含 30% 余量的时间块。",
                 )
                 plan
+            }
+            "plan.weightedGenerate" -> {
+                val plan = runtime.generateAiWeightedSchedule(
+                    strategy = p.optString("strategy", "balanced"),
+                    energyLevel = p.optString("energyLevel", "medium"),
+                    strongWill = p.optString("strongWill"),
+                    weakWill = p.optString("weakWill"),
+                    busyWindow = p.optString("busyWindow"),
+                )
+                NativeNotifier.showReminder(
+                    this,
+                    2099,
+                    "⚡ AI 加权排期已生成",
+                    plan.optJSONObject("modelMeta")?.optString("summary") ?: "今日时间块已排定",
+                )
+                plan
+            }
+            "infoSource.save" -> runtime.db.saveInfoSource(
+                id = p.optLong("id", 0L),
+                title = p.optString("title"),
+                icon = p.optString("icon", "🌐"),
+                url = p.optString("url"),
+                category = p.optString("category", "自定义"),
+                note = p.optString("note"),
+            )
+            "infoSource.delete" -> JSONObject().put("ok", runtime.db.deleteInfoSource(p.optLong("id")))
+            "browser.open" -> {
+                val targetUrl = p.optString("url").ifBlank { "https://cn.bing.com" }
+                runOnUiThread { openInAppBingBrowser(targetUrl) }
+                JSONObject().put("ok", true)
+            }
+            "healthDim.save" -> runtime.db.saveHealthDimension(
+                id = p.optLong("id", 0L),
+                dimKey = p.optString("dimKey", "custom"),
+                title = p.optString("title"),
+                icon = p.optString("icon", "💚"),
+                valueText = p.optString("valueText"),
+                score = p.optInt("score", 7),
+                note = p.optString("note"),
+            )
+            "healthDim.delete" -> JSONObject().put("ok", runtime.db.deleteHealthDimension(p.optLong("id")))
+            "jplan.toggle" -> JSONObject().put(
+                "ok",
+                runtime.db.toggleJPlanStage(
+                    id = p.optLong("id"),
+                    completed = p.optBoolean("completed"),
+                    reflection = if (p.has("reflection")) p.optString("reflection") else null,
+                ),
+            )
+            "jplan.add" -> runtime.db.addJPlanStage(
+                stageTitle = p.optString("stageTitle"),
+                milestoneTitle = p.optString("milestoneTitle"),
+                logicNote = p.optString("logicNote"),
+                actionPlan = p.optString("actionPlan"),
+                feasibilityPct = p.optInt("feasibilityPct", 85),
+            )
+            "jplan.evaluate" -> runtime.evaluateJPlanWithAi()
+            "layout.save" -> {
+                if (p.has("layoutConfig")) runtime.cfg.layoutConfigJson = p.optJSONObject("layoutConfig")?.toString() ?: "{}"
+                if (p.has("presetName")) runtime.cfg.layoutPresetName = p.optString("presetName")
+                JSONObject().put("ok", true)
+            }
+            "update.listVersions" -> runtime.updater.listReleaseVersions()
+            "update.rollback" -> {
+                val res = runtime.updater.rollbackToVersion(
+                    versionName = p.optString("versionName"),
+                    webBundleUrl = p.optString("webBundleUrl"),
+                    apkUrl = p.optString("apkUrl"),
+                ) { pct, read, total, stage ->
+                    pushEventToWeb(
+                        "update_progress",
+                        JSONObject()
+                            .put("percent", pct)
+                            .put("downloadedBytes", read)
+                            .put("totalBytes", total)
+                            .put("stage", stage),
+                    )
+                }
+                if (res.optBoolean("ok")) pushEventToWeb("update_ready", res)
+                res
             }
             "plan.toggle" -> {
                 runtime.db.togglePlanSlot(p.optString("slotId"), p.optBoolean("done"))
@@ -589,6 +695,112 @@ class MainActivity : AppCompatActivity() {
             }
             else -> throw IllegalArgumentException("未知原生指令：$action")
         }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openInAppBingBrowser(initialUrl: String) {
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0B0C10"))
+        }
+
+        val dp = resources.displayMetrics.density
+        val toolbar = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding((8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
+            setBackgroundColor(Color.parseColor("#13161D"))
+        }
+
+        fun mkBtn(txt: String, onClick: () -> Unit): android.widget.Button = android.widget.Button(this).apply {
+            text = txt
+            setTextColor(Color.parseColor("#F3F1EC"))
+            textSize = 13f
+            setBackgroundColor(Color.parseColor("#1B1F29"))
+            setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
+            minimumWidth = 0
+            minWidth = (34 * dp).toInt()
+            minimumHeight = 0
+            minHeight = (34 * dp).toInt()
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                (34 * dp).toInt(),
+            ).apply { marginEnd = (5 * dp).toInt() }
+            setOnClickListener { onClick() }
+        }
+
+        val urlInput = android.widget.EditText(this).apply {
+            setText(initialUrl.ifBlank { "https://cn.bing.com" })
+            setTextColor(Color.parseColor("#F3F1EC"))
+            setHintTextColor(Color.parseColor("#8C95A6"))
+            hint = "输入网址或必应关键词..."
+            textSize = 12.5f
+            isSingleLine = true
+            setBackgroundColor(Color.parseColor("#0B0C10"))
+            setPadding((9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt())
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, (34 * dp).toInt(), 1f).apply {
+                marginEnd = (5 * dp).toInt()
+            }
+        }
+
+        val browserWeb = WebView(this).apply {
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            )
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (!url.isNullOrBlank()) urlInput.setText(url)
+                }
+            }
+        }
+
+        fun navigateRaw(raw: String) {
+            val q = raw.trim()
+            val target = when {
+                q.isBlank() -> "https://cn.bing.com"
+                q.startsWith("http://") || q.startsWith("https://") -> q
+                q.contains(".") && !q.contains(" ") -> "https://$q"
+                else -> "https://cn.bing.com/search?q=${Uri.encode(q)}"
+            }
+            browserWeb.loadUrl(target)
+        }
+
+        urlInput.setOnEditorActionListener { _, _, _ ->
+            navigateRaw(urlInput.text.toString())
+            true
+        }
+
+        toolbar.addView(mkBtn("←") { if (browserWeb.canGoBack()) browserWeb.goBack() })
+        toolbar.addView(mkBtn("↻") { browserWeb.reload() })
+        toolbar.addView(urlInput)
+        toolbar.addView(mkBtn("查") { navigateRaw(urlInput.text.toString()) })
+        toolbar.addView(mkBtn("⭐") {
+            val curUrl = browserWeb.url ?: urlInput.text.toString()
+            val curTitle = browserWeb.title?.take(20)?.ifBlank { "必应收藏" } ?: "必应收藏"
+            runtime.db.saveInfoSource(title = curTitle, icon = "🔖", url = curUrl, category = "必应收藏", note = "内置浏览器收藏")
+            pushEventToWeb("status_changed", JSONObject().put("source", "info_source"))
+            android.widget.Toast.makeText(this, "已收藏到「信息源」：$curTitle", android.widget.Toast.LENGTH_SHORT).show()
+        })
+        toolbar.addView(mkBtn("✕") {
+            browserWeb.destroy()
+            dialog.dismiss()
+        })
+
+        root.addView(toolbar)
+        root.addView(browserWeb)
+        dialog.setContentView(root)
+        dialog.setOnCancelListener { runCatching { browserWeb.destroy() } }
+        dialog.show()
+        navigateRaw(initialUrl)
     }
 
     private fun openAppDetails() {

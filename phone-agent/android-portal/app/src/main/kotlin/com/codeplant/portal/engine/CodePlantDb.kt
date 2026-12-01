@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 4) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -38,6 +38,13 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
                 task_type TEXT DEFAULT 'normal',
                 next_remind_at TEXT DEFAULT '',
                 remind_stage TEXT DEFAULT '',
+                created_at TEXT DEFAULT '',
+                started_at TEXT DEFAULT '',
+                completed_at TEXT DEFAULT '',
+                category TEXT DEFAULT '',
+                keywords TEXT DEFAULT '',
+                remind_enabled INTEGER DEFAULT 0,
+                will_level TEXT DEFAULT 'medium',
                 updated_at TEXT NOT NULL
             )
             """.trimIndent(),
@@ -45,6 +52,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         createV2Tables(db)
         createV3Tables(db)
         createV4Tables(db)
+        createV5Tables(db)
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS plan_slots (
@@ -128,6 +136,136 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         }
         if (oldVersion < 4) {
             createV4Tables(db)
+        }
+        if (oldVersion < 5) {
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN created_at TEXT DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN started_at TEXT DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN completed_at TEXT DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN category TEXT DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN keywords TEXT DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN remind_enabled INTEGER DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN will_level TEXT DEFAULT 'medium'") }
+            createV5Tables(db)
+        }
+    }
+
+    private fun createV5Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS info_sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                icon TEXT DEFAULT '🌐',
+                url TEXT NOT NULL,
+                category TEXT DEFAULT '常用检索',
+                note TEXT DEFAULT '',
+                sort_order INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS health_dimensions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dim_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                icon TEXT DEFAULT '💚',
+                value_text TEXT DEFAULT '',
+                score INTEGER DEFAULT 5,
+                note TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS j_plan_progress (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                stage_idx INTEGER DEFAULT 1,
+                stage_title TEXT NOT NULL,
+                milestone_title TEXT NOT NULL,
+                logic_note TEXT DEFAULT '',
+                action_plan TEXT DEFAULT '',
+                feasibility_pct INTEGER DEFAULT 85,
+                completed INTEGER DEFAULT 0,
+                reflection TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        seedV5Defaults(db)
+    }
+
+    private fun seedV5Defaults(db: SQLiteDatabase) {
+        val now = isoNow()
+        var srcCount = 0
+        db.rawQuery("SELECT COUNT(*) FROM info_sources", null).use { c -> if (c.moveToFirst()) srcCount = c.getInt(0) }
+        if (srcCount == 0) {
+            listOf(
+                Triple("必应首页", "🔎", "https://cn.bing.com") to ("搜索引擎" to "内置必应浏览器默认入口"),
+                Triple("GitHub", "🐙", "https://github.com") to ("技术与代码" to "开源项目与发布仓库"),
+                Triple("知乎热榜", "💡", "https://www.zhihu.com") to ("深度信息" to "专业问答与行业观察"),
+                Triple("少数派", "✨", "https://sspai.com") to ("效率工具" to "数字生活与工作流灵感"),
+            ).forEachIndexed { idx, (left, right) ->
+                val cv = ContentValues().apply {
+                    put("title", left.first)
+                    put("icon", left.second)
+                    put("url", left.third)
+                    put("category", right.first)
+                    put("note", right.second)
+                    put("sort_order", idx)
+                    put("created_at", now)
+                }
+                db.insert("info_sources", null, cv)
+            }
+        }
+        var hCount = 0
+        db.rawQuery("SELECT COUNT(*) FROM health_dimensions", null).use { c -> if (c.moveToFirst()) hCount = c.getInt(0) }
+        if (hCount == 0) {
+            listOf(
+                arrayOf("diet_plate", "饮食与餐盘", "🥗", "211餐盘：2拳蔬菜 / 1掌蛋白 / 1拳主食", "7", "少精制糖，保证优质蛋白与饮水"),
+                arrayOf("schedule", "作息节律", "🌙", "目标 23:30 入睡 · 07:30 起床", "7", "睡前30分钟远离强蓝光"),
+                arrayOf("exercise", "运动习惯", "🏃", "本周有氧+力量 3 次", "7", "同步小米健康自动补充记录"),
+                arrayOf("learning", "学习输入", "📚", "每日深度阅读/复盘 30 分钟", "8", "输入后沉淀 1 条检索库笔记"),
+                arrayOf("stress", "压力源头与当前压力值", "🧠", "当前压力值 4/10 · 来源：项目节点与睡眠波动", "4", "高压力时先拆 15 分钟第一步"),
+                arrayOf("body", "身体指标", "🩺", "静息心率 / 体重 / 体脂 / 精力状态", "7", "按周记录趋势而非单日焦虑"),
+            ).forEach { row ->
+                val cv = ContentValues().apply {
+                    put("dim_key", row[0])
+                    put("title", row[1])
+                    put("icon", row[2])
+                    put("value_text", row[3])
+                    put("score", row[4].toInt())
+                    put("note", row[5])
+                    put("updated_at", now)
+                }
+                db.insert("health_dimensions", null, cv)
+            }
+        }
+        var jCount = 0
+        db.rawQuery("SELECT COUNT(*) FROM j_plan_progress", null).use { c -> if (c.moveToFirst()) jCount = c.getInt(0) }
+        if (jCount == 0) {
+            listOf(
+                arrayOf("1", "Lv.1 微启动锚点", "每天只给 1 件最重要的事设截止时间并点击「启动」", "P向J转变最忌一次排满全天导致逆反；用极小阻力建立『启动即进入排期』的掌控感。", "每天早上选 1 条 P0/P1 任务，用滚轮设好今日截止时间并点启动，完成后勾选。", "94"),
+                arrayOf("2", "Lv.2 30% 缓冲余量", "使用 AI 加权排期并诚实评估强/弱意愿", "计划崩溃的核心原因是低估耗时与忽略情绪阻力；给每块留 30% 缓冲并补偿弱意愿任务。", "连续 3 天在排期前回答 3 个前置问题，把弱意愿任务拆成 15 分钟起手式。", "88"),
+                arrayOf("3", "Lv.3 闭环反馈习惯", "睡前 2 分钟在「需求史」补 1 句经验备注", "让每一次完成和延期都变成资产而不是愧疚，形成正向多巴胺循环。", "每天完成或结束任务后补 1 句『卡点/解法』，周末一键导出 Markdown 复盘。", "84"),
+                arrayOf("4", "Lv.4 精力节律匹配", "把高认知任务对齐高精力时段，低谷只做收尾", "J 人不是靠意志力硬扛，而是靠环境与节律自动化。", "结合健康页的作息与压力值，上午放强攻任务，下午低谷放整理/回复类事务。", "80"),
+                arrayOf("5", "Lv.5 游刃有余自洽系统", "周计划留白 20%，建立个人稳定秩序感", "真正的 J 人系统是温柔而有弹性的：有序却不紧绷，计划服务人而非奴役人。", "每周日花 10 分钟清空过期任务、归类关键词，并同步最顺手的专属布局。", "78"),
+            ).forEach { row ->
+                val cv = ContentValues().apply {
+                    put("stage_idx", row[0].toInt())
+                    put("stage_title", row[1])
+                    put("milestone_title", row[2])
+                    put("logic_note", row[3])
+                    put("action_plan", row[4])
+                    put("feasibility_pct", row[5].toInt())
+                    put("completed", 0)
+                    put("reflection", "")
+                    put("updated_at", now)
+                }
+                db.insert("j_plan_progress", null, cv)
+            }
         }
     }
 
@@ -303,6 +441,32 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
 
     // ==================== Tasks & Daily Plan ====================
 
+    private fun inferTaskCategory(title: String, notes: String): String {
+        val text = "$title $notes"
+        return when {
+            Regex("需求|开发|代码|接口|测试|上线|项目|评审|方案|文档|汇报|会议|排期|客户|合同").containsMatchIn(text) -> "工作推进"
+            Regex("学习|阅读|复盘|课程|背|英语|笔记|论文|算法|模型|AI").containsMatchIn(text) -> "学习成长"
+            Regex("运动|跑步|健身|睡眠|饮食|体检|医院|买药|早睡|喝水|健康").containsMatchIn(text) -> "健康生活"
+            Regex("买|快递|缴费|账单|打扫|整理|家|旅游|机票|预约|聚餐|朋友").containsMatchIn(text) -> "日常事务"
+            else -> "个人规划"
+        }
+    }
+
+    private fun extractTaskKeywords(title: String, notes: String, category: String): String {
+        val tokens = LinkedHashSet<String>()
+        if (category.isNotBlank()) tokens.add(category)
+        val raw = "$title $notes".replace(Regex("[，,。！？!?：:；;（）()\\[\\]【】「」\"'\\n]+"), " ")
+        raw.split(Regex("\\s+")).forEach { part ->
+            val clean = part.trim()
+            if (clean.length in 2..10 && clean !in setOf("需要", "完成", "一下", "进行", "处理", "关于", "今天", "明天")) {
+                tokens.add(clean)
+            } else if (clean.length > 10) {
+                tokens.add(clean.take(4))
+            }
+        }
+        return tokens.take(6).joinToString(",")
+    }
+
     fun addTask(
         title: String,
         priority: String = "P1",
@@ -310,20 +474,33 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         dueAt: String = "",
         notes: String = "",
         taskType: String = "normal",
+        category: String = "",
+        willLevel: String = "medium",
     ): JSONObject {
         val now = isoNow()
+        val cleanTitle = title.trim()
+        val cleanNotes = notes.trim()
+        val resolvedCat = category.trim().ifBlank { inferTaskCategory(cleanTitle, cleanNotes) }
+        val resolvedKw = extractTaskKeywords(cleanTitle, cleanNotes, resolvedCat)
         val cv = ContentValues().apply {
-            put("title", title.trim())
+            put("title", cleanTitle)
             put("priority", priority.ifBlank { "P1" })
             put("estimate_min", estimateMin.coerceIn(5, 480))
             put("due_at", dueAt.trim())
-            put("notes", notes.trim())
+            put("notes", cleanNotes)
             put("task_type", if (taskType == "project") "project" else "normal")
             put("status", "todo")
+            put("created_at", now)
+            put("started_at", "")
+            put("completed_at", "")
+            put("category", resolvedCat)
+            put("keywords", resolvedKw)
+            put("remind_enabled", 0)
+            put("will_level", willLevel.ifBlank { "medium" })
             put("updated_at", now)
         }
         val id = writableDatabase.insert("tasks", null, cv)
-        return getTaskById(id) ?: JSONObject().put("id", id).put("title", title)
+        return getTaskById(id) ?: JSONObject().put("id", id).put("title", cleanTitle)
     }
 
     fun getTaskById(id: Long): JSONObject? {
@@ -334,12 +511,12 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
     }
 
     fun listTasks(statusFilter: String = "all"): JSONArray {
-        val sql = if (statusFilter == "all" || statusFilter.isBlank()) {
-            "SELECT * FROM tasks ORDER BY CASE status WHEN 'doing' THEN 0 WHEN 'blocked' THEN 1 WHEN 'todo' THEN 2 ELSE 3 END, CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END, id DESC"
-        } else {
-            "SELECT * FROM tasks WHERE status = ? ORDER BY CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END, id DESC"
+        val sql = when (statusFilter) {
+            "done" -> "SELECT * FROM tasks WHERE status = 'done' ORDER BY COALESCE(NULLIF(completed_at,''), updated_at) DESC, id DESC"
+            "all", "" -> "SELECT * FROM tasks ORDER BY CASE status WHEN 'doing' THEN 0 WHEN 'blocked' THEN 1 WHEN 'todo' THEN 2 ELSE 3 END, CASE WHEN status='done' THEN COALESCE(NULLIF(completed_at,''), updated_at) ELSE '' END DESC, id ASC"
+            else -> "SELECT * FROM tasks WHERE status = ? ORDER BY id ASC"
         }
-        val args = if (statusFilter == "all" || statusFilter.isBlank()) null else arrayOf(statusFilter)
+        val args = if (statusFilter == "all" || statusFilter.isBlank() || statusFilter == "done") null else arrayOf(statusFilter)
         val arr = JSONArray()
         readableDatabase.rawQuery(sql, args).use { c ->
             while (c.moveToNext()) arr.put(cursorToTask(c))
@@ -349,24 +526,102 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
 
     fun updateTask(
         id: Long,
+        title: String? = null,
+        priority: String? = null,
+        notes: String? = null,
         status: String? = null,
         blocker: String? = null,
         dueAt: String? = null,
         taskType: String? = null,
+        category: String? = null,
+        keywords: String? = null,
+        remindEnabled: Boolean? = null,
+        willLevel: String? = null,
     ): JSONObject? {
+        val existing = getTaskById(id) ?: return null
+        val now = isoNow()
+        val finalTitle = title?.trim()?.takeIf { it.isNotEmpty() } ?: existing.optString("title")
+        val finalNotes = notes?.trim() ?: existing.optString("notes")
+        val finalCat = category?.trim()?.ifBlank { inferTaskCategory(finalTitle, finalNotes) }
+            ?: existing.optString("category").ifBlank { inferTaskCategory(finalTitle, finalNotes) }
+        val finalKw = keywords?.trim() ?: if (title != null || notes != null || category != null) {
+            extractTaskKeywords(finalTitle, finalNotes, finalCat)
+        } else {
+            existing.optString("keywords")
+        }
+
         val cv = ContentValues().apply {
-            status?.let { put("status", it) }
+            if (title != null) put("title", finalTitle)
+            priority?.let { put("priority", it.ifBlank { "P1" }) }
+            if (notes != null) put("notes", finalNotes)
+            status?.let { st ->
+                put("status", st)
+                if (st == "doing" && existing.optString("startedAt").isBlank()) {
+                    put("started_at", now)
+                }
+                if (st == "done") {
+                    put("completed_at", now)
+                } else if (st == "todo") {
+                    put("completed_at", "")
+                }
+            }
             blocker?.let { put("blocker", it) }
-            dueAt?.let { put("due_at", it) }
+            dueAt?.let { put("due_at", it.trim()) }
             taskType?.let { put("task_type", if (it == "project") "project" else "normal") }
-            put("updated_at", isoNow())
+            put("category", finalCat)
+            put("keywords", finalKw)
+            remindEnabled?.let { put("remind_enabled", if (it) 1 else 0) }
+            willLevel?.let { put("will_level", it) }
+            put("updated_at", now)
         }
         writableDatabase.update("tasks", cv, "id = ?", arrayOf(id.toString()))
-        return getTaskById(id)
+
+        val updated = getTaskById(id) ?: return null
+        if (status == "doing") {
+            enqueueStartedTaskIntoTodayPlan(updated)
+        } else if (status == "done") {
+            val doneCv = ContentValues().apply { put("done", 1) }
+            writableDatabase.update("plan_slots", doneCv, "task_id = ?", arrayOf(id.toString()))
+        }
+        return updated
+    }
+
+    /**
+     * When a task is started (#18), automatically adds it into today's schedule sorted chronologically.
+     */
+    fun enqueueStartedTaskIntoTodayPlan(task: JSONObject) {
+        val today = todayDateStr()
+        val taskId = task.optLong("id")
+        var exists = false
+        readableDatabase.rawQuery(
+            "SELECT id FROM plan_slots WHERE plan_date = ? AND task_id = ? LIMIT 1",
+            arrayOf(today, taskId.toString()),
+        ).use { c -> if (c.moveToFirst()) exists = true }
+        if (exists) return
+
+        val fmt = SimpleDateFormat("HH:mm", Locale.US)
+        val cal = Calendar.getInstance()
+        val startStr = fmt.format(cal.time)
+        val estMin = task.optInt("estimateMin", 30).coerceIn(15, 180)
+        cal.add(Calendar.MINUTE, (estMin * 1.3).toInt().coerceAtLeast(15))
+        val endStr = fmt.format(cal.time)
+        val slotId = "$today-start-$taskId-${System.currentTimeMillis() % 10000}"
+        val cv = ContentValues().apply {
+            put("id", slotId)
+            put("plan_date", today)
+            put("task_id", taskId)
+            put("title", "[${task.optString("priority")}] ${task.optString("title")}")
+            put("start_time", startStr)
+            put("end_time", endStr)
+            put("done", 0)
+            put("reminded", 0)
+        }
+        writableDatabase.insert("plan_slots", null, cv)
     }
 
     fun deleteTask(id: Long): Boolean {
         writableDatabase.delete("task_steps", "task_id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("plan_slots", "task_id = ?", arrayOf(id.toString()))
         return writableDatabase.delete("tasks", "id = ?", arrayOf(id.toString())) > 0
     }
 
@@ -716,8 +971,389 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
     }
 
     fun togglePlanSlot(slotId: String, done: Boolean) {
-        val cv = ContentValues().put("done", if (done) 1 else 0).let { ContentValues().apply { put("done", if (done) 1 else 0) } }
+        val cv = ContentValues().apply { put("done", if (done) 1 else 0) }
         writableDatabase.update("plan_slots", cv, "id = ?", arrayOf(slotId))
+        // Sync linked task completion & timestamp (#16 / #18)!
+        readableDatabase.rawQuery("SELECT task_id FROM plan_slots WHERE id = ? LIMIT 1", arrayOf(slotId)).use { c ->
+            if (c.moveToFirst()) {
+                val tid = c.getLong(0)
+                if (tid > 0L) {
+                    updateTask(tid, status = if (done) "done" else "doing")
+                }
+            }
+        }
+    }
+
+    /**
+     * Weighted AI/Offline Schedule Generator (#20 / #22):
+     * Incorporates urgency, quadrant importance (P0/P1/P2 combo), strong/weak will, energy match,
+     * and procrastination compensation coefficient.
+     */
+    fun generateWeightedDailyPlan(
+        strategy: String = "balanced",
+        energyLevel: String = "medium",
+        strongWillHint: String = "",
+        weakWillHint: String = "",
+        busyWindow: String = "",
+    ): JSONObject {
+        val today = todayDateStr()
+        writableDatabase.delete("plan_slots", "plan_date = ?", arrayOf(today))
+
+        val wUrgency = when (strategy) {
+            "sprint" -> 0.42
+            "will" -> 0.25
+            else -> 0.32
+        }
+        val wImportance = when (strategy) {
+            "sprint" -> 0.28
+            "will" -> 0.25
+            else -> 0.30
+        }
+        val wWill = when (strategy) {
+            "will" -> 0.35
+            "sprint" -> 0.15
+            else -> 0.23
+        }
+        val wEnergy = (1.0 - wUrgency - wImportance - wWill).coerceAtLeast(0.10)
+        val compCoeff = when (energyLevel) {
+            "high" -> 1.15
+            "low" -> 1.45
+            else -> 1.30
+        }
+
+        val candidates = mutableListOf<JSONObject>()
+        readableDatabase.rawQuery(
+            "SELECT * FROM tasks WHERE status IN ('doing','todo','blocked') ORDER BY id ASC LIMIT 16",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) candidates.add(cursorToTask(c))
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val scored = candidates.map { t ->
+            val pri = t.optString("priority", "P1")
+            val title = t.optString("title")
+            val impScore = when {
+                pri.contains("P0") && pri.contains("P1") -> 100.0
+                pri.contains("P0") -> 88.0
+                pri.contains("P1") -> 76.0
+                else -> 52.0
+            }
+            val due = t.optString("dueAt")
+            val urgScore = if (due.isBlank()) {
+                45.0
+            } else {
+                val dueMs = parseDueMillis(due)
+                val hrs = if (dueMs > 0L) (dueMs - nowMs) / 3_600_000.0 else 48.0
+                when {
+                    hrs <= 0 -> 100.0
+                    hrs <= 6 -> 95.0
+                    hrs <= 24 -> 85.0
+                    hrs <= 72 -> 68.0
+                    else -> 50.0
+                }
+            }
+            val isStrong = strongWillHint.isNotBlank() && strongWillHint.split(Regex("[,，、\\s]+")).any { it.isNotBlank() && title.contains(it, true) }
+            val isWeak = weakWillHint.isNotBlank() && weakWillHint.split(Regex("[,，、\\s]+")).any { it.isNotBlank() && title.contains(it, true) }
+            val willScore = when {
+                isStrong -> 96.0
+                isWeak -> if (strategy == "sprint") 78.0 else 48.0
+                t.optString("status") == "doing" -> 86.0
+                else -> 68.0
+            }
+            val energyMatch = when (energyLevel) {
+                "high" -> if (impScore >= 85) 95.0 else 72.0
+                "low" -> if (t.optInt("estimateMin", 30) <= 30) 92.0 else 58.0
+                else -> 78.0
+            }
+            val score = (urgScore * wUrgency + impScore * wImportance + willScore * wWill + energyMatch * wEnergy)
+            Triple(t, score, isWeak)
+        }.sortedByDescending { it.second }.take(8)
+
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.MINUTE, 5)
+        cal.set(Calendar.SECOND, 0)
+        val fmt = SimpleDateFormat("HH:mm", Locale.US)
+        val slots = JSONArray()
+        var conflictWarning = if (busyWindow.isNotBlank()) "已参考你的固定时段说明：$busyWindow" else ""
+
+        for ((idx, triple) in scored.withIndex()) {
+            val (task, score, isWeak) = triple
+            val rawMin = task.optInt("estimateMin", 30).coerceIn(10, 180)
+            val weakBonus = if (isWeak) 1.15 else 1.0
+            val bufferedMin = (rawMin * compCoeff * weakBonus).toInt().coerceIn(15, 180)
+            val startStr = fmt.format(cal.time)
+            cal.add(Calendar.MINUTE, bufferedMin)
+            val endStr = fmt.format(cal.time)
+            if (cal.get(Calendar.HOUR_OF_DAY) >= 23) {
+                conflictWarning = "部分待办含补偿余量后已接近 23:00 静默时段，建议拆分至明日。"
+                break
+            }
+            val tid = task.optLong("id")
+            val slotId = "$today-w${idx + 1}-$tid"
+            val scoreTag = "%.0f分".format(score)
+            val titleOut = "[${task.optString("priority")}·$scoreTag] ${task.optString("title")}"
+            val cv = ContentValues().apply {
+                put("id", slotId)
+                put("plan_date", today)
+                put("task_id", tid)
+                put("title", titleOut)
+                put("start_time", startStr)
+                put("end_time", endStr)
+                put("done", 0)
+                put("reminded", 0)
+            }
+            writableDatabase.insert("plan_slots", null, cv)
+            // Ensure scheduled tasks reflect started state chronologically
+            if (task.optString("status") == "todo") {
+                val ucv = ContentValues().apply {
+                    put("status", "doing")
+                    put("started_at", isoNow())
+                    put("updated_at", isoNow())
+                }
+                writableDatabase.update("tasks", ucv, "id = ?", arrayOf(tid.toString()))
+            }
+            slots.put(
+                JSONObject()
+                    .put("id", slotId)
+                    .put("taskId", tid)
+                    .put("title", titleOut)
+                    .put("startTime", startStr)
+                    .put("endTime", endStr)
+                    .put("score", score.toInt())
+                    .put("done", false),
+            )
+            cal.add(Calendar.MINUTE, 10)
+        }
+
+        val avgScore = if (scored.isNotEmpty()) scored.map { it.second }.average() else 0.0
+        val modelMeta = JSONObject()
+            .put("strategy", strategy)
+            .put("energyLevel", energyLevel)
+            .put("weights", JSONObject()
+                .put("urgency", (wUrgency * 100).toInt())
+                .put("importance", (wImportance * 100).toInt())
+                .put("will", (wWill * 100).toInt())
+                .put("energy", (wEnergy * 100).toInt()))
+            .put("scoreCoeff", "%.2f".format(avgScore / 100.0))
+            .put("compCoeff", "%.2f".format(compCoeff))
+            .put("summary", "权重：紧迫 ${(wUrgency * 100).toInt()}% · 重要 ${(wImportance * 100).toInt()}% · 意愿 ${(wWill * 100).toInt()}% · 精力 ${(wEnergy * 100).toInt()}% ｜ 评分系数 ${"%.2f".format(avgScore / 100.0)} ｜ 补偿系数 ${"%.2f".format(compCoeff)}x")
+
+        return JSONObject()
+            .put("ok", true)
+            .put("date", today)
+            .put("slots", slots)
+            .put("conflictWarning", conflictWarning)
+            .put("modelMeta", modelMeta)
+    }
+
+    private fun parseDueMillis(due: String): Long {
+        val clean = due.trim().replace("T", " ")
+        for (pat in listOf("yyyy-MM-dd HH:mm", "yyyy-MM-dd")) {
+            val d = runCatching { SimpleDateFormat(pat, Locale.US).parse(clean) }.getOrNull()
+            if (d != null) return d.time
+        }
+        return 0L
+    }
+
+    fun listDueRemindTasks(): List<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        val nowMs = System.currentTimeMillis()
+        readableDatabase.rawQuery("SELECT * FROM tasks WHERE remind_enabled = 1 AND status != 'done' AND due_at != ''", null).use { c ->
+            while (c.moveToNext()) {
+                val t = cursorToTask(c)
+                val dueMs = parseDueMillis(t.optString("dueAt"))
+                if (dueMs > 0L && dueMs - nowMs <= 15 * 60 * 1000L) {
+                    out.add(t)
+                }
+            }
+        }
+        return out
+    }
+
+    fun exportTasksMarkdown(taskIds: List<Long> = emptyList()): String {
+        val all = listTasks("all")
+        val selected = mutableListOf<JSONObject>()
+        for (i in 0 until all.length()) {
+            val t = all.getJSONObject(i)
+            if (taskIds.isEmpty() || t.optLong("id") in taskIds) selected.add(t)
+        }
+        return buildString {
+            appendLine("---")
+            appendLine("title: CodePlant 需求史与待办档案")
+            appendLine("exported_at: ${isoNow()}")
+            appendLine("scope: ${if (taskIds.isEmpty()) "全局全量导出" else "局部筛选导出 (${selected.size} 项)"}")
+            appendLine("---")
+            appendLine()
+            appendLine("# CodePlant 需求史与待办追踪文档 (${todayDateStr()})")
+            appendLine()
+            appendLine("| 序号 | 优先级 | 状态 | 分类 | 标题 | 设定时间 | 开始时间 | 截止时间 | 完成时间 |")
+            appendLine("| :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: |")
+            selected.forEachIndexed { idx, t ->
+                val stZh = when (t.optString("status")) {
+                    "done" -> "✅ 已完成"
+                    "doing" -> "▶ 进行中"
+                    "blocked" -> "⚠️ 待破局"
+                    else -> "○ 未启动"
+                }
+                appendLine(
+                    "| ${idx + 1} | `${t.optString("priority")}` | $stZh | ${t.optString("category").ifBlank { "默认" }} | ${t.optString("title")} | ${t.optString("createdAt").take(16).replace("T", " ")} | ${t.optString("startedAt").take(16).replace("T", " ")} | ${t.optString("dueAt").ifBlank { "-" }} | ${t.optString("completedAt").take(16).replace("T", " ")} |",
+                )
+            }
+            appendLine()
+            appendLine("## 详细需求节点与经验之谈")
+            selected.forEachIndexed { idx, t ->
+                appendLine("### ${idx + 1}. ${t.optString("title")} (`${t.optString("priority")}` · #${t.optString("category").ifBlank { "默认" }})")
+                val kws = t.optString("keywords").split(",").filter { it.isNotBlank() }
+                if (kws.isNotEmpty()) appendLine("- **双向关联关键词**：${kws.joinToString(" ") { "[[$it]]" }}")
+                if (t.optString("blocker").isNotBlank()) appendLine("- **阻塞/坑点**：${t.optString("blocker")}")
+                if (t.optString("notes").isNotBlank()) appendLine("- **备注与经验**：${t.optString("notes")}")
+                val steps = t.optJSONArray("steps")
+                if (steps != null && steps.length() > 0) {
+                    appendLine("- **项目子步骤**：")
+                    for (j in 0 until steps.length()) {
+                        val s = steps.getJSONObject(j)
+                        val mark = if (s.optString("status") == "done") "x" else " "
+                        appendLine("  - [$mark] ${s.optInt("seq")}. ${s.optString("title")}${if (s.optString("solution").isNotBlank()) "（解法：${s.optString("solution")}）" else ""}")
+                    }
+                }
+                appendLine()
+            }
+        }
+    }
+
+    // ==================== V5: Info Sources, Health Dimensions & J-Person Plan ====================
+
+    fun listInfoSources(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM info_sources ORDER BY category ASC, sort_order ASC, id DESC", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        .put("title", c.getString(c.getColumnIndexOrThrow("title")))
+                        .put("icon", c.getString(c.getColumnIndexOrThrow("icon")))
+                        .put("url", c.getString(c.getColumnIndexOrThrow("url")))
+                        .put("category", c.getString(c.getColumnIndexOrThrow("category")))
+                        .put("note", c.getString(c.getColumnIndexOrThrow("note")))
+                        .put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at"))),
+                )
+            }
+        }
+        return arr
+    }
+
+    fun saveInfoSource(id: Long = 0L, title: String, icon: String = "🌐", url: String, category: String = "自定义", note: String = ""): JSONObject {
+        val cleanUrl = url.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+        val cv = ContentValues().apply {
+            put("title", title.trim().ifBlank { cleanUrl.take(24) })
+            put("icon", icon.trim().ifBlank { "🌐" })
+            put("url", cleanUrl)
+            put("category", category.trim().ifBlank { "自定义" })
+            put("note", note.trim())
+            if (id <= 0L) put("created_at", isoNow())
+        }
+        val finalId = if (id > 0L) {
+            writableDatabase.update("info_sources", cv, "id = ?", arrayOf(id.toString()))
+            id
+        } else {
+            writableDatabase.insert("info_sources", null, cv)
+        }
+        return JSONObject().put("ok", true).put("id", finalId)
+    }
+
+    fun deleteInfoSource(id: Long): Boolean = writableDatabase.delete("info_sources", "id = ?", arrayOf(id.toString())) > 0
+
+    fun listHealthDimensions(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM health_dimensions ORDER BY id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        .put("dimKey", c.getString(c.getColumnIndexOrThrow("dim_key")))
+                        .put("title", c.getString(c.getColumnIndexOrThrow("title")))
+                        .put("icon", c.getString(c.getColumnIndexOrThrow("icon")))
+                        .put("valueText", c.getString(c.getColumnIndexOrThrow("value_text")))
+                        .put("score", c.getInt(c.getColumnIndexOrThrow("score")))
+                        .put("note", c.getString(c.getColumnIndexOrThrow("note")))
+                        .put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at"))),
+                )
+            }
+        }
+        return arr
+    }
+
+    fun saveHealthDimension(id: Long = 0L, dimKey: String = "custom", title: String, icon: String = "💚", valueText: String, score: Int = 7, note: String = ""): JSONObject {
+        val cv = ContentValues().apply {
+            put("dim_key", dimKey.trim().ifBlank { "custom" })
+            put("title", title.trim())
+            put("icon", icon.trim().ifBlank { "💚" })
+            put("value_text", valueText.trim())
+            put("score", score.coerceIn(1, 10))
+            put("note", note.trim())
+            put("updated_at", isoNow())
+        }
+        val finalId = if (id > 0L) {
+            writableDatabase.update("health_dimensions", cv, "id = ?", arrayOf(id.toString()))
+            id
+        } else {
+            writableDatabase.insert("health_dimensions", null, cv)
+        }
+        return JSONObject().put("ok", true).put("id", finalId)
+    }
+
+    fun deleteHealthDimension(id: Long): Boolean = writableDatabase.delete("health_dimensions", "id = ?", arrayOf(id.toString())) > 0
+
+    fun listJPlanStages(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM j_plan_progress ORDER BY stage_idx ASC, id ASC", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject()
+                        .put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        .put("stageIdx", c.getInt(c.getColumnIndexOrThrow("stage_idx")))
+                        .put("stageTitle", c.getString(c.getColumnIndexOrThrow("stage_title")))
+                        .put("milestoneTitle", c.getString(c.getColumnIndexOrThrow("milestone_title")))
+                        .put("logicNote", c.getString(c.getColumnIndexOrThrow("logic_note")))
+                        .put("actionPlan", c.getString(c.getColumnIndexOrThrow("action_plan")))
+                        .put("feasibilityPct", c.getInt(c.getColumnIndexOrThrow("feasibility_pct")))
+                        .put("completed", c.getInt(c.getColumnIndexOrThrow("completed")) == 1)
+                        .put("reflection", c.getString(c.getColumnIndexOrThrow("reflection")))
+                        .put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at"))),
+                )
+            }
+        }
+        return arr
+    }
+
+    fun toggleJPlanStage(id: Long, completed: Boolean, reflection: String? = null): Boolean {
+        val cv = ContentValues().apply {
+            put("completed", if (completed) 1 else 0)
+            if (reflection != null) put("reflection", reflection.trim())
+            put("updated_at", isoNow())
+        }
+        return writableDatabase.update("j_plan_progress", cv, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun addJPlanStage(stageTitle: String, milestoneTitle: String, logicNote: String, actionPlan: String, feasibilityPct: Int = 85): JSONObject {
+        var nextIdx = 1
+        readableDatabase.rawQuery("SELECT COALESCE(MAX(stage_idx), 0) FROM j_plan_progress", null).use { c ->
+            if (c.moveToFirst()) nextIdx = c.getInt(0) + 1
+        }
+        val cv = ContentValues().apply {
+            put("stage_idx", nextIdx)
+            put("stage_title", stageTitle.trim().ifBlank { "Lv.$nextIdx 自定义进阶" })
+            put("milestone_title", milestoneTitle.trim())
+            put("logic_note", logicNote.trim())
+            put("action_plan", actionPlan.trim())
+            put("feasibility_pct", feasibilityPct.coerceIn(10, 100))
+            put("completed", 0)
+            put("reflection", "")
+            put("updated_at", isoNow())
+        }
+        val id = writableDatabase.insert("j_plan_progress", null, cv)
+        return JSONObject().put("ok", true).put("id", id)
     }
 
     fun markSlotReminded(slotId: String) {
@@ -1417,8 +2053,16 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
 
     private fun cursorToTask(c: android.database.Cursor): JSONObject = JSONObject().apply {
         val id = c.getLong(c.getColumnIndexOrThrow("id"))
-        val typeIdx = c.getColumnIndex("task_type")
-        val taskType = if (typeIdx >= 0) c.getString(typeIdx).orEmpty().ifBlank { "normal" } else "normal"
+        fun optCol(name: String, def: String = ""): String {
+            val idx = c.getColumnIndex(name)
+            return if (idx >= 0) c.getString(idx).orEmpty().ifBlank { def } else def
+        }
+        fun optIntCol(name: String, def: Int = 0): Int {
+            val idx = c.getColumnIndex(name)
+            return if (idx >= 0) c.getInt(idx) else def
+        }
+        val taskType = optCol("task_type", "normal")
+        val updatedAt = c.getString(c.getColumnIndexOrThrow("updated_at"))
         put("id", id)
         put("title", c.getString(c.getColumnIndexOrThrow("title")))
         put("dueAt", c.getString(c.getColumnIndexOrThrow("due_at")))
@@ -1428,8 +2072,15 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         put("blocker", c.getString(c.getColumnIndexOrThrow("blocker")))
         put("notes", c.getString(c.getColumnIndexOrThrow("notes")))
         put("taskType", taskType)
+        put("createdAt", optCol("created_at", updatedAt))
+        put("startedAt", optCol("started_at", ""))
+        put("completedAt", optCol("completed_at", ""))
+        put("category", optCol("category", "个人规划"))
+        put("keywords", optCol("keywords", ""))
+        put("remindEnabled", optIntCol("remind_enabled", 0) == 1)
+        put("willLevel", optCol("will_level", "medium"))
         put("steps", if (taskType == "project") listTaskSteps(id) else JSONArray())
-        put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at")))
+        put("updatedAt", updatedAt)
     }
 
     private fun cursorToItem(c: android.database.Cursor): JSONObject = JSONObject().apply {

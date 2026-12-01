@@ -80,7 +80,7 @@
     .brand-sub {
       font-family: var(--mono); font-size: 10.5px; color: var(--muted);
       font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      margin-top: 2px; display: inline-block; max-width: 100%;
+      margin-top: 2px; margin-left: 16px; display: block; max-width: calc(100% - 16px);
     }
     @keyframes modelSwapAnim {
       0% { opacity: 0; transform: translateY(6px) scale(0.97); color: #ff8f66; }
@@ -456,10 +456,130 @@
       background: rgba(88,166,255,0.12); border: 1px solid rgba(88,166,255,0.34); color: #bfe0ff;
       font-size: 11.5px; cursor: pointer; white-space: nowrap;
     }
+
+    /* Unified Collapsible Drawer Card (基准：可视化拓展选项样式, #2/#3/#27) */
+    details.drawer-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card);
+      padding: 12px 14px; margin-bottom: 11px;
+      transition: border-color var(--motion), background-color var(--motion), box-shadow var(--motion);
+    }
+    details.drawer-card[open] {
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+    details.drawer-card > summary {
+      list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink); padding: 2px 0; user-select: none;
+    }
+    details.drawer-card > summary::-webkit-details-marker { display: none; }
+    details.drawer-card > summary::after {
+      content: "▾"; font-size: 13px; color: var(--muted); flex-shrink: 0;
+      transition: transform var(--motion), color var(--motion);
+    }
+    details.drawer-card[open] > summary::after { transform: rotate(180deg); color: var(--ink); }
+    details.drawer-card > .drawer-body {
+      margin-top: 11px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.06);
+      animation: drawerFadeIn 220ms var(--spring);
+    }
+    @keyframes drawerFadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+    details.drawer-sub {
+      background: #0d1016; border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px 12px; margin-bottom: 8px;
+    }
+    details.drawer-sub > summary {
+      list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); padding: 1px 0; user-select: none;
+    }
+    details.drawer-sub > summary::-webkit-details-marker { display: none; }
+    details.drawer-sub > summary::after {
+      content: "▾"; font-size: 12px; color: var(--muted); transition: transform var(--motion);
+    }
+    details.drawer-sub[open] > summary::after { transform: rotate(180deg); color: var(--ink); }
+    details.drawer-sub > .drawer-body { margin-top: 9px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.05); }
+    .drawer-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .drawer-title-wrap span.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Circular check button matching schedule aesthetic (#18) */
+    .todo-check-circle {
+      width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.28);
+      background: transparent; color: #fff; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700; cursor: pointer; flex-shrink: 0; transition: all 180ms var(--spring);
+      padding: 0;
+    }
+    .todo-check-circle.done { background: var(--mint); border-color: var(--mint); color: #08120e; }
+    .todo-seq { font-family: var(--mono); font-size: 11.5px; color: var(--accent); font-weight: 700; margin-right: 4px; }
+
+    /* Wobble / Swing Reminder Animation (#21) */
+    @keyframes remindWobble {
+      0%, 100% { transform: rotate(0deg) translateX(0); }
+      18% { transform: rotate(-1.3deg) translateX(-2px); }
+      36% { transform: rotate(1.3deg) translateX(2px); }
+      54% { transform: rotate(-0.9deg) translateX(-1px); }
+      72% { transform: rotate(0.9deg) translateX(1px); }
+    }
+    .slot-row.reminding {
+      border-color: rgba(255, 90, 38, 0.72) !important;
+      background: rgba(255, 90, 38, 0.12) !important;
+      animation: remindWobble 1.25s ease-in-out infinite;
+    }
+
+    /* Double-click copy floating bubble (#12) */
+    .copy-pop {
+      position: fixed; z-index: 9999; display: none; align-items: center; gap: 6px;
+      background: #1b2232; border: 1px solid rgba(88,166,255,0.55); border-radius: 999px;
+      padding: 6px 12px; box-shadow: 0 10px 26px rgba(0,0,0,0.55); font-size: 12.5px; color: #fff;
+    }
+    .copy-pop.show { display: inline-flex; }
+
+    /* iOS 3D Scroll Wheel Time Picker (#15 / #21) */
+    .wheel-wrap {
+      position: relative; display: flex; gap: 6px; height: 184px; overflow: hidden;
+      background: #0b0e14; border: 1px solid var(--border-strong); border-radius: 14px; padding: 0 8px;
+      margin-bottom: 10px;
+    }
+    .wheel-wrap::before {
+      content: ""; position: absolute; left: 8px; right: 8px; top: 50%; height: 38px; transform: translateY(-50%);
+      border-top: 1px solid rgba(255,255,255,0.16); border-bottom: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255, 90, 38, 0.08); border-radius: 8px; pointer-events: none; z-index: 1;
+    }
+    .wheel-col {
+      flex: 1; height: 100%; overflow-y: auto; scroll-snap-type: y mandatory; -webkit-overflow-scrolling: touch;
+      scrollbar-width: none; position: relative; z-index: 2; padding: 73px 0;
+    }
+    .wheel-col::-webkit-scrollbar { display: none; }
+    .wheel-item {
+      height: 38px; line-height: 38px; text-align: center; font-family: var(--mono); font-size: 14px;
+      color: var(--muted); scroll-snap-align: center; cursor: pointer; transition: color 140ms, transform 140ms;
+      white-space: nowrap;
+    }
+    .wheel-item.sel { color: #fff; font-weight: 700; transform: scale(1.06); }
+
+    /* Dynamic Date Calendar Tab Icon (#9) & Brain+Search SVG (#5) */
+    .cal-ico {
+      display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+      width: 21px; height: 21px; border-radius: 5px; border: 1.5px solid currentColor;
+      font-family: var(--mono); font-size: 10.5px; font-weight: 800; line-height: 1; position: relative;
+      padding-top: 3px;
+    }
+    .cal-ico::before {
+      content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+      background: currentColor; opacity: 0.78;
+    }
+    .kw-cloud { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+    .kw-bubble {
+      display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; cursor: pointer;
+      border: 1px solid rgba(88,166,255,0.34); background: rgba(88,166,255,0.12); color: #d6e8ff;
+      transition: transform 160ms var(--spring);
+    }
+    .kw-bubble:active { transform: scale(0.95); }
+    .progress-bar-bg { width: 100%; height: 9px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .progress-bar-fg { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--mint)); transition: width 360ms var(--spring); }
+    .pri-combo-btn.active { background: var(--accent-soft) !important; border-color: var(--accent) !important; color: #ffb494 !important; }
   </style>
 </head>
 <body>
   <div id="toast" class="toast"></div>
+  <div id="copyPop" class="copy-pop"><span id="copyPopPreview" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><button class="btn xs primary" onclick="confirmCopyPop()">📋 复制</button><button class="btn xs" onclick="hideCopyPop()">×</button></div>
 
   <div id="sheetMask" class="sheet-mask" onclick="if(event.target===this) closeSheet()">
     <div class="sheet-card">
@@ -476,8 +596,8 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-txt">
-          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.4.1</span></div>
-          <div class="brand-sub" id="topMeta">glm-4.5 · 缓存 0%</div>
+          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.5.0</span></div>
+          <div class="brand-sub" id="topMeta">glm-4.5 · 缓存命中 0%</div>
         </div>
       </div>
       <div class="status-strip">
@@ -492,110 +612,124 @@
       <!-- Global Confirmation Box (WeChat / Music Download Approval / Sensitive Ops) -->
       <div id="globalConfirmBox"></div>
 
-      <!-- TAB 1: 今日管家 -->
-      <section id="page-today" class="page active">
+      <!-- TAB 1: 待办 (动态日期图标 · 全默认折叠 · 四象限组合 · 启动入排期 · 倒计时 · AI加权排期 · 提醒晃动 · 待办可视化) -->
+      <section id="page-today" class="page active" data-page-id="today">
         <div class="kpi-grid">
           <div class="kpi"><div class="kpi-label">待办事项</div><div class="kpi-num" id="kpiTodo">0</div></div>
           <div class="kpi"><div class="kpi-label">已完成</div><div class="kpi-num" id="kpiDone" style="color:var(--mint)">0</div></div>
-          <div class="kpi"><div class="kpi-label">今日时段</div><div class="kpi-num" id="kpiSlots" style="color:var(--accent)">0</div></div>
+          <div class="kpi"><div class="kpi-label">今日排期</div><div class="kpi-num" id="kpiSlots" style="color:var(--accent)">0</div></div>
           <div class="kpi"><div class="kpi-label">缓存命中</div><div class="kpi-num" id="kpiHit" style="color:var(--sky)">0%</div></div>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">📋 待办与破局清单</div>
+        <!-- Card 1: 待办与破局清单 (默认折叠，支持序号查找/双击复制/编辑/四象限组合/启动入排期/局部&全局导出) -->
+        <details class="drawer-card" id="mod-todo-list" data-mod-id="mod-todo-list" data-mod-title="📋 待办与破局清单">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">📋 待办与破局清单</span></span>
             <span class="mono-meta" id="todoCountMeta">0 项</span>
-          </div>
-          <div class="row nowrap" style="margin-bottom:8px">
-            <input id="todoTitle" placeholder="新增待办标题..." style="flex:1;min-width:0" />
-            <input id="todoMin" type="number" value="30" min="5" max="240" style="width:62px;text-align:center;flex-shrink:0" />
-          </div>
-          <div class="row nowrap" style="margin-bottom:8px">
-            <div class="seg" id="taskTypeSeg" style="flex:1;min-width:0">
-              <button type="button" class="seg-btn active" data-val="normal" onclick="pickTaskType('normal')">普通待办</button>
-              <button type="button" class="seg-btn" data-val="project" onclick="pickTaskType('project')">🌿 项目待办</button>
+          </summary>
+          <div class="drawer-body">
+            <div class="row nowrap" style="margin-bottom:8px">
+              <input id="todoTitle" placeholder="新增待办标题（支持自由编辑与自动归类）..." style="flex:1;min-width:0" />
+              <input id="todoMin" type="number" value="30" min="5" max="240" title="预估分钟" style="width:58px;text-align:center;flex-shrink:0" />
             </div>
-            <button type="button" class="date-pick-bar" id="todoDueBtn" onclick="openDueDatePicker()">
-              <span id="todoDueLabel" style="overflow:hidden;text-overflow:ellipsis">截止日期</span>
-              <span class="tri">▼</span>
-            </button>
-            <input id="todoDue" type="hidden" value="" />
-          </div>
-          <div class="row nowrap" style="margin-bottom:10px">
-            <div class="seg" id="priSeg" style="flex:1;min-width:0">
-              <button type="button" class="seg-btn" data-val="P0" onclick="pickPri('P0')">P0 紧急</button>
-              <button type="button" class="seg-btn active" data-val="P1" onclick="pickPri('P1')">P1 重要</button>
-              <button type="button" class="seg-btn" data-val="P2" onclick="pickPri('P2')">P2 日常</button>
+            <div class="row nowrap" style="margin-bottom:8px">
+              <div class="seg" id="taskTypeSeg" style="flex:1;min-width:0">
+                <button type="button" class="seg-btn active" data-val="normal" onclick="pickTaskType('normal')">普通待办</button>
+                <button type="button" class="seg-btn" data-val="project" onclick="pickTaskType('project')">🌿 项目待办</button>
+              </div>
+              <button type="button" class="date-pick-bar" id="todoDueBtn" onclick="openDueDatePicker()">
+                <span id="todoDueLabel" style="overflow:hidden;text-overflow:ellipsis">截止时间</span>
+                <span class="tri">▼</span>
+              </button>
+              <input id="todoDue" type="hidden" value="" />
             </div>
-            <button class="btn primary" onclick="addTask()">+ 新建</button>
-          </div>
-          <div class="seg" id="todoFilterSeg" style="margin-bottom:10px">
-            <button type="button" class="seg-btn active" data-val="all" onclick="setTodoFilter('all')">全部</button>
-            <button type="button" class="seg-btn" data-val="todo" onclick="setTodoFilter('todo')">待办</button>
-            <button type="button" class="seg-btn" data-val="blocked" onclick="setTodoFilter('blocked')">待破局</button>
-            <button type="button" class="seg-btn" data-val="done" onclick="setTodoFilter('done')">已完成</button>
-          </div>
-          <div id="tasksList"></div>
-        </div>
+            <!-- P0/P1/P2 多选组合四象限 (#17) -->
+            <div class="row nowrap" style="margin-bottom:9px;gap:6px">
+              <div class="row nowrap" id="priComboRow" style="flex:1;gap:5px">
+                <button type="button" class="btn sm pri-combo-btn" data-val="P0" style="flex:1;padding:7px 4px" onclick="togglePriCombo('P0')">P0 紧急</button>
+                <button type="button" class="btn sm pri-combo-btn active" data-val="P1" style="flex:1;padding:7px 4px" onclick="togglePriCombo('P1')">P1 重要</button>
+                <button type="button" class="btn sm pri-combo-btn" data-val="P2" style="flex:1;padding:7px 4px" onclick="togglePriCombo('P2')">P2 日常</button>
+              </div>
+              <button class="btn primary" onclick="addTask()">+ 新建</button>
+            </div>
+            <div class="item-sub" id="quadrantHint" style="margin-bottom:8px;font-size:11.5px;color:#93c5fd">当前象限：P1（重要不紧急）· 可多选组合 P0+P1 等效四象限</div>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">⏰ 今日排期（+30% 缓冲）</div>
-            <button class="btn sm mint" onclick="testNotify()">🔔 测提醒</button>
-          </div>
-          <div class="seg" id="planSeg" style="margin-bottom:8px">
-            <button type="button" class="seg-btn active" data-val="now" onclick="pickPlanMode('now')">现在顺延</button>
-            <button type="button" class="seg-btn" data-val="9" onclick="pickPlanMode('9')">09:00起</button>
-            <button type="button" class="seg-btn" data-val="14" onclick="pickPlanMode('14')">14:00起</button>
-          </div>
-          <button class="btn primary full" style="margin-bottom:10px" onclick="genPlan()">⚡ 一键按优先级生成时间块</button>
-          <div id="planConflict"></div>
-          <div id="planSlotsList"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">📈 周复盘与个人偏好</div>
-            <div class="row nowrap" style="gap:6px">
-              <button class="btn sm" onclick="clearWeeklyReview()">🧹 清空复盘</button>
-              <button class="btn sm primary" onclick="loadWeeklyReview()">生成复盘</button>
+            <!-- 序号/关键词查找 + 局部/全局 Markdown 导出 (#13 / #14) -->
+            <div class="row nowrap" style="margin-bottom:8px;gap:6px">
+              <input id="todoSearchInput" placeholder="按序号（如 3）或关键词快速查找..." oninput="renderTasks(appState?.tasks||[])" style="flex:1;padding:7px 10px;font-size:12.5px" />
+              <button class="btn xs sky" onclick="exportTasksMd(false)">📤 局部MD</button>
+              <button class="btn xs mint" onclick="exportTasksMd(true)">📚 全局MD</button>
             </div>
+
+            <div class="seg" id="todoFilterSeg" style="margin-bottom:10px">
+              <button type="button" class="seg-btn active" data-val="all" onclick="setTodoFilter('all')">全部</button>
+              <button type="button" class="seg-btn" data-val="todo" onclick="setTodoFilter('todo')">未启动</button>
+              <button type="button" class="seg-btn" data-val="doing" onclick="setTodoFilter('doing')">进行中</button>
+              <button type="button" class="seg-btn" data-val="blocked" onclick="setTodoFilter('blocked')">待破局</button>
+              <button type="button" class="seg-btn" data-val="done" onclick="setTodoFilter('done')">已完成</button>
+            </div>
+            <div id="tasksList"></div>
           </div>
-          <pre id="reviewBox" class="log-box" style="height:115px">点击右上角生成本周完成率、待破局项与下周建议。</pre>
+        </details>
 
-          <details style="margin-top:8px">
-            <summary>编辑个人偏好规则（模型对话时自动遵循）</summary>
-            <textarea id="prefsInput" rows="3" style="margin:6px 0"></textarea>
-            <button class="btn sm mint" onclick="savePrefs()">保存偏好</button>
-          </details>
+        <!-- Card 2: 逾期待办归因与可行方案 (默认折叠, #3) -->
+        <details class="drawer-card" id="mod-overdue-card" data-mod-id="mod-overdue-card" data-mod-title="⚠️ 逾期待办归因与可行方案">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">⚠️ 逾期待办归因与可行方案</span></span>
+            <span class="badge amber" id="overdueBadgeMeta">0 项</span>
+          </summary>
+          <div class="drawer-body">
+            <div id="overdueSummaryList"></div>
+          </div>
+        </details>
 
-          <!-- Reserved Collapsible Module: Phone Desktop Tidying -->
-          <details style="margin-top:6px;border-top:1px solid var(--border);padding-top:4px" id="desktopTidyDetails">
-            <summary>📱 手机桌面整理（预留模块 · 图标分类与布局）</summary>
-            <div class="item-sub" style="margin:6px 0 8px">
-              <strong>功能与使用方式：</strong> 自动扫描本机已安装应用，按使用场景进行智能分类整合、文件夹命名与首屏高频位置规划；先预览方案，经你确认后再分步整理桌面（不误删任何应用）。
+        <!-- Card 3: 今日排期 (AI 3问前置加权 + 策略三槽 + 截止提醒晃动/锁屏, #18/#20/#21/#22) -->
+        <details class="drawer-card" id="mod-plan-card" data-mod-id="mod-plan-card" data-mod-title="⏰ 今日排期（AI 加权与缓冲）">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">⏰ 今日排期（AI 加权与缓冲）</span></span>
+            <span class="mono-meta" id="planSlotCountMeta">0 块</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+              <span class="item-sub" style="margin:0">点击待办「▶ 启动」自动按时间顺序加入排期；点击圆圈即完成。</span>
+              <button class="btn sm mint" onclick="openScheduleRemindModal()">🔔 提醒</button>
             </div>
-            <textarea id="desktopPlanInput" rows="2" placeholder="自定义整理策略（如首屏留 8 个高频入口，其余归入 4 个主题文件夹）" style="margin-bottom:8px"></textarea>
-            <div class="row" style="margin-bottom:8px">
-              <button class="btn sm sky" onclick="previewDesktopTidy()">🔍 扫描预览分类方案</button>
-              <button class="btn sm mint" onclick="saveDesktopPlan()">💾 保存整理规则</button>
+            <!-- 重新设计的 3 策略槽位 (#22) -->
+            <div class="seg" id="planSeg" style="margin-bottom:8px">
+              <button type="button" class="seg-btn" data-val="will" onclick="pickPlanMode('will')">🎯 强意愿优先</button>
+              <button type="button" class="seg-btn active" data-val="balanced" onclick="pickPlanMode('balanced')">⚖️ 均衡节流</button>
+              <button type="button" class="seg-btn" data-val="sprint" onclick="pickPlanMode('sprint')">🔥 截止冲刺</button>
             </div>
-            <div id="desktopTidyPreview"></div>
-          </details>
-        </div>
+            <button class="btn primary full" style="margin-bottom:9px" onclick="openAiScheduleWizard()">⚡ AI 三问加权一键排期（记偏好/算系数）</button>
+            <div id="planWeightBanner" class="banner sky" style="display:none;font-size:12px"></div>
+            <div id="planConflict"></div>
+            <div id="planSlotsList"></div>
+          </div>
+        </details>
+
+        <!-- Card 4: 待办可视化 (排期大框下方，展示所有历史+当前待办关键词, #28) -->
+        <details class="drawer-card" id="mod-todo-viz" data-mod-id="mod-todo-viz" data-mod-title="✨ 待办可视化（全局历史关键词）">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">✨ 待办可视化（历史与当前关键词）</span></span>
+            <span class="mono-meta" id="todoKwCountMeta">0 词</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="item-sub" style="margin-bottom:8px">聚合所有历史与当前待办的关键词与分类热度；点击任意关键词可立即筛选待办或前往「需求史」追溯：</div>
+            <div id="todoKeywordsCloud" class="kw-cloud"></div>
+          </div>
+        </details>
       </section>
 
-      <!-- TAB 2: 可视化数据看板 (取代原控屏页!) -->
-      <section id="page-viz" class="page">
-        <!-- View Mode Switcher -->
+      <!-- TAB 2: 可视化 (星盘[全局历史关键词] / 图表[健康大升级] / 项目链 / 信息源[内置必应浏览器]) -->
+      <section id="page-viz" class="page" data-page-id="viz">
         <div class="seg" id="vizModeSeg" style="margin-bottom:10px">
           <button type="button" class="seg-btn active" data-val="watch" onclick="setVizMode('watch')">✦ 星盘</button>
           <button type="button" class="seg-btn" data-val="charts" onclick="setVizMode('charts')">📊 图表</button>
           <button type="button" class="seg-btn" data-val="projects" onclick="setVizMode('projects')">🌿 项目链</button>
-          <button type="button" class="seg-btn" data-val="wechat" onclick="setVizMode('wechat')">💬 微信</button>
+          <button type="button" class="seg-btn" data-val="sources" onclick="setVizMode('sources')">🌐 信息源</button>
         </div>
 
-        <!-- Mode A: Apple Watch Constellation Bubble Stage (Single-tap zoom in, Two-finger pinch-in step back!) -->
+        <!-- Mode A: 全局与历史记录关键词星盘 (#8) -->
         <div id="vizWatchWrap">
           <div id="vizZoomCrumb" class="zoom-crumb" style="display:none">
             <span id="vizZoomText" style="color:#bfe0ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">层级 1</span>
@@ -603,7 +737,7 @@
           </div>
 
           <div id="watchStage" class="watch-stage">
-            <div class="watch-hint" id="watchHint">单指滑动/点击深入 · 轻倾跟随 · 双指往里捏返回上一级</div>
+            <div class="watch-hint" id="watchHint">全局与历史关键词星盘 · 单指点选深入 · 双指捏合返回</div>
           </div>
 
           <!-- Level 1 / Level 2 Drill-down Panel -->
@@ -621,20 +755,23 @@
             <div id="watchDetailBody"></div>
           </div>
 
-          <!-- Positive Praise & Quick Mi Health Sync -->
-          <div id="praiseBanner" class="banner mint"></div>
-          <div class="row nowrap" style="margin-bottom:10px">
-            <button class="btn sm sky" style="flex:1" onclick="syncMiHealth()">⌚ 同步小米健康</button>
-            <button class="btn sm violet" style="flex:1" onclick="openHealthLogModal()">＋ 记录睡眠/运动</button>
-            <button class="btn sm" id="btnUsageAuth" onclick="callNative('perm.usageStats')">📱 时长授权</button>
+          <!-- Global & Historical Keyword Galaxy (#8: 整个下方全部用来放全局与历史大大小小关键词!) -->
+          <div class="card" style="margin-top:8px">
+            <div class="card-head">
+              <div class="card-title">🌌 全局思想与历史关键词图谱</div>
+              <span class="mono-meta" id="globalKwCountMeta">0 词</span>
+            </div>
+            <div class="item-sub" style="margin-bottom:9px">自动汇聚所有日常待办、灵感想法、话术笔记、项目、健康与信息源的历史关键词（气泡越大出现越高频，点击逐层展开关联记录）：</div>
+            <div id="globalKeywordGalaxy" class="kw-cloud"></div>
           </div>
+          <div id="praiseBanner" class="banner mint" style="display:none"></div>
         </div>
 
-        <!-- Mode B: Multi-Category Interactive Charts Hub -->
+        <!-- Mode B: Multi-Category Interactive Charts Hub (#7 / #25: 健康大升级) -->
         <div id="vizChartsWrap" style="display:none">
           <div class="seg" id="vizCatSeg" style="margin-bottom:8px">
             <button type="button" class="seg-btn active" data-val="overview" onclick="setVizCategory('overview')">综合概览</button>
-            <button type="button" class="seg-btn" data-val="health" onclick="setVizCategory('health')">健康运动</button>
+            <button type="button" class="seg-btn" data-val="health" onclick="setVizCategory('health')">健康</button>
             <button type="button" class="seg-btn" data-val="tasks" onclick="setVizCategory('tasks')">效率待办</button>
             <button type="button" class="seg-btn" data-val="time" onclick="setVizCategory('time')">手机听歌</button>
           </div>
@@ -647,7 +784,7 @@
           <div id="vizChartsContent"></div>
         </div>
 
-        <!-- Mode C: Project Chain + Star Chain Knowledge Graph (Supports two-finger pinch back!) -->
+        <!-- Mode C: Project Chain + Star Chain Knowledge Graph -->
         <div id="vizProjectsWrap" style="display:none" ontouchstart="onVizPinchStart(event)" ontouchmove="onVizPinchMove(event)" ontouchend="onVizPinchEnd(event)">
           <div class="card">
             <div class="card-head">
@@ -665,131 +802,47 @@
           </div>
         </div>
 
-        <!-- Mode D: Semi-Auto-First WeChat & Call Console (C01-C11) -->
-        <div id="vizWechatWrap" style="display:none">
+        <!-- Mode D: 信息源 + 内置必应浏览器 (#6) -->
+        <div id="vizSourcesWrap" style="display:none">
           <div class="card">
             <div class="card-head">
-              <div class="card-title">💬 微信与通话控制台（半自动优先）</div>
-              <span class="badge sky" id="wcDirectBadge">直回通道 0</span>
+              <div class="card-title">🌐 信息源直达（内置必应浏览器）</div>
+              <button class="btn sm primary" onclick="openBingBrowser('https://cn.bing.com')">🔎 打开必应</button>
             </div>
-            <div class="item-sub" id="wcDirectListHint" style="margin-bottom:8px">所有发送与通话前均需确认；主动发消息默认走「微信系统分享（你选人并点发）」以杜绝发错人，活跃来信可走通知直回。</div>
-
-            <div class="seg" id="wcSubModeSeg" style="margin-bottom:10px">
-              <button type="button" class="seg-btn active" data-val="chat" onclick="setWcSubMode('chat')">💬 发消息</button>
-              <button type="button" class="seg-btn" data-val="call" onclick="setWcSubMode('call')">📞 打电话</button>
-              <button type="button" class="seg-btn" data-val="diag" onclick="setWcSubMode('diag')">🔬 诊断/归档</button>
+            <div class="row nowrap" style="margin-bottom:9px">
+              <input id="bingQuickInput" placeholder="输入必应搜索词或直达网址..." style="flex:1;min-width:0" />
+              <button class="btn sm sky" onclick="quickOpenBingInput()">直达</button>
             </div>
-
-            <!-- Sub-mode 1: Semi-Auto & Direct-Reply Text Messaging -->
-            <div id="wcPanelChat">
-              <input id="wcTargetInput" placeholder="精确备注名 / 群名（如：文件传输助手；留空可直接拉起微信分享选人）" style="margin-bottom:7px" />
-              <textarea id="wcMsgInput" rows="3" placeholder="输入消息正文（发送前会弹确认卡，写明对象、通道与内容）..." style="margin-bottom:8px"></textarea>
-              <div class="row nowrap" style="margin-bottom:8px">
-                <button class="btn primary" style="flex:1" onclick="runWcSend(true)">✋ 半自动分享发（推荐）</button>
-                <button class="btn sm sky" onclick="runWcSend(false)">⚡ 智能发（直回优先）</button>
-              </div>
-              <div class="list-item" style="margin-bottom:0;padding:8px 10px">
-                <div class="row nowrap" style="justify-content:space-between;align-items:center">
-                  <div>
-                    <div class="item-title" style="margin:0;font-size:12.5px">全自动无障碍状态机（可选）</div>
-                    <div class="item-sub" id="wcAutoModeDesc" style="margin-top:2px">当前：默认关闭（半自动更稳且减少自动化风险）</div>
-                  </div>
-                  <button class="btn xs" id="btnToggleWcAuto" onclick="toggleWcAutoSend()">已关闭</button>
-                </div>
-              </div>
-              <div class="item-sub" id="wcLastResultBox" style="margin-top:7px;color:#cfd6e4"></div>
-            </div>
-
-            <!-- Sub-mode 2: Cellular Direct Dial + Semi-Auto Stage 1 WeChat Call -->
-            <div id="wcPanelCall" style="display:none">
-              <input id="wcCallTarget" placeholder="精确微信备注名，或蜂窝手机号（拨出前均弹确认卡）" style="margin-bottom:7px" />
-              <div class="row nowrap" style="margin-bottom:8px">
-                <button class="btn sm amber" style="flex:1" onclick="runWcCall('phone')">☎️ 蜂窝电话</button>
-                <button class="btn sm mint" style="flex:1" onclick="runWcCall('voice')">🎙️ 微信语音</button>
-                <button class="btn sm sky" style="flex:1" onclick="runWcCall('video')">📹 微信视频</button>
-              </div>
-              <div class="list-item" style="margin-bottom:0;padding:8px 10px">
-                <div class="row nowrap" style="justify-content:space-between;align-items:center">
-                  <div class="item-sub" id="wcCallPermSub" style="margin:0">蜂窝直拨权限：未授权（将打开系统拨号盘）</div>
-                  <button class="btn xs sky" id="btnCallPhonePerm" onclick="requestCallPhonePerm()">授权直拨</button>
-                </div>
-              </div>
-              <div class="item-sub" style="margin-top:6px">说明：微信通话采用第一阶段半自动——先打开并核对目标聊天页，交由你手动点「+」发起呼叫，绝不误报成功。批量群发与语音发送已在本版停用。</div>
-            </div>
-
-            <!-- Sub-mode 3: WeChat Diagnostics Export (C06) + Passive Local Archive -->
-            <div id="wcPanelDiag" style="display:none">
-              <div class="list-item" style="margin-bottom:8px">
-                <div class="item-title" style="margin-bottom:4px">真机排查探针（节点可读性 / 通知回复入口 / 轨迹）</div>
-                <div class="item-sub" id="wcDiagSummaryText" style="white-space:pre-line;color:#cfd6e4">加载中...</div>
-              </div>
-              <div class="row nowrap" style="margin-bottom:9px">
-                <button class="btn sm mint" style="flex:1" onclick="runWcHealthCheck()">🩺 检测节点可读性</button>
-                <button class="btn sm sky" style="flex:1" onclick="exportWcDiag()">🔬 导出诊断报告</button>
-              </div>
-              <input id="wcScrapeChat" placeholder="按会话筛选本地捕获的通知消息（留空归档全部）" style="margin-bottom:7px" />
-              <div class="row nowrap" style="margin-bottom:8px">
-                <button class="btn sm" style="flex:1" onclick="runWcScrape(false)">📥 归档到知识库</button>
-                <button class="btn sm sky" onclick="runWcScrape(true)">☁️ 确认后传飞书</button>
-              </div>
-              <button class="btn sm mint full" onclick="runWcTimelineExtract()">🗓️ 从本地消息提取项目时间线</button>
-            </div>
-          </div>
-
-          <!-- Project Timeline (Always Notify + Confirm Before Semi-Auto Send) -->
-          <div class="card">
-            <div class="card-head">
-              <div class="card-title">🗓️ 项目推进时间线（到点通知 · 确认后发）</div>
-              <span class="mono-meta" id="wcTimelineCount">0 个节点</span>
-            </div>
-            <details id="wcAddTimelineDetails" style="margin-bottom:9px;background:#0d1016;border:1px solid var(--border);border-radius:11px;padding:7px 10px">
-              <summary style="color:var(--ink);font-weight:600">＋ 手动添加时间线提醒节点</summary>
-              <div style="margin-top:8px">
-                <input id="tlProject" placeholder="项目名称（如：A项目上线）" style="margin-bottom:6px" />
+            <div id="infoSourcesGroups"></div>
+            <details class="drawer-sub" id="addInfoSourceDrawer" style="margin-top:8px;margin-bottom:0">
+              <summary><span>＋ 添加自定义信息源（无限拓展 · 自选图标与分类）</span></summary>
+              <div class="drawer-body">
                 <div class="row nowrap" style="margin-bottom:6px">
-                  <input id="tlChat" placeholder="精确微信群名/备注" style="flex:1;min-width:0" />
-                  <input id="tlTarget" placeholder="提及对象（选填）" style="flex:1;min-width:0" />
+                  <input id="srcIconInput" value="🌐" style="width:52px;text-align:center;flex-shrink:0" placeholder="图标" />
+                  <input id="srcTitleInput" placeholder="按钮名称（如：AI论文站 / 内部文档）" style="flex:1;min-width:0" />
                 </div>
-                <input id="tlMilestone" placeholder="推进节点事项（如：确认接口联调进度）" style="margin-bottom:6px" />
-                <input id="tlRemindAt" placeholder="提醒时间 YYYY-MM-DD HH:mm（如 2026-12-01 14:30）" style="margin-bottom:6px" />
-                <textarea id="tlDraft" rows="2" placeholder="温和提醒文案（留空则按你的说话风格自动起草）" style="margin-bottom:7px"></textarea>
-                <button class="btn primary full" onclick="addWcTimeline()">✨ 保存时间线节点</button>
+                <input id="srcUrlInput" placeholder="目标链接 https://..." style="margin-bottom:6px" />
+                <div class="row nowrap" style="margin-bottom:7px">
+                  <input id="srcCatInput" placeholder="归类分组（如：搜索引擎 / 行业资讯）" style="flex:1;min-width:0" />
+                  <input id="srcNoteInput" placeholder="简短备注（选填）" style="flex:1;min-width:0" />
+                </div>
+                <button class="btn primary full" onclick="saveInfoSource()">✨ 保存并归类到信息源</button>
               </div>
             </details>
-            <div id="wcTimelineList"></div>
-          </div>
-
-          <!-- Passively Captured Recent WeChat Messages -->
-          <div class="card">
-            <div class="card-head">
-              <div class="card-title">📨 最近本地捕获的微信通知消息</div>
-              <span class="mono-meta" id="wcMsgCount">0 条</span>
-            </div>
-            <div id="wcRecentMsgList"></div>
           </div>
         </div>
 
-        <!-- Compact Collapsible Execution Output -->
-        <details id="cmdResultDetails" style="margin-top:4px">
-          <summary>查看最近一次指令执行回执与微信联系人备注</summary>
-          <div id="agentLog" class="log-box" style="margin:6px 0">等待指令...</div>
-          <div class="row nowrap" style="margin-bottom:6px">
-            <button class="btn sm sky" style="flex:1" onclick="openWeChatContactModal()">👤 添加微信备注/群名映射</button>
-            <button class="btn sm danger" onclick="abortRun()">■ 急停</button>
-          </div>
-        </details>
-
-        <!-- Default-Collapsed Bottom Extension Drawer (Add Ideas / Links / Space-Saving Strategy) -->
-        <details id="vizExtendDetails" class="card" style="margin-top:10px;padding:11px 14px">
-          <summary style="font-weight:700;color:var(--ink);font-size:13.5px;padding:2px 0">＋ 拓展选项（添加想法 / 场景链接 / 防膨胀空间策略）</summary>
-          <div style="margin-top:10px">
+        <!-- Default-Collapsed Bottom Extension Drawer (基准样式) -->
+        <details id="vizExtendDetails" class="drawer-card" data-mod-id="vizExtendDetails" data-mod-title="＋ 拓展选项">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">＋ 拓展选项（添加想法 / 场景链接 / 防膨胀空间策略）</span></span>
+          </summary>
+          <div class="drawer-body">
             <div class="seg" id="extTypeSeg" style="margin-bottom:9px">
               <button type="button" class="seg-btn active" data-val="idea" onclick="pickExtType('idea')">💡 日常想法</button>
               <button type="button" class="seg-btn" data-val="link" onclick="pickExtType('link')">🔗 场景链接</button>
               <button type="button" class="seg-btn" data-val="space" onclick="pickExtType('space')">🗜️ 空间策略</button>
             </div>
-
-            <!-- Add Idea / Link Form -->
             <div id="extAddForm">
               <div class="item-sub" style="margin-bottom:6px">选择星盘/星链图标：</div>
               <div class="row" id="extIconRow" style="margin-bottom:8px;gap:6px"></div>
@@ -798,14 +851,12 @@
               <textarea id="extContent" rows="3" placeholder="写下日常想法，或说明该链接在什么场景下用来做什么..." style="margin-bottom:8px"></textarea>
               <button class="btn primary full" onclick="saveVizExtNode()">✨ 保存并自动分类联结（保存后自动收起）</button>
             </div>
-
-            <!-- Text Bloat Prevention & Storage Strategy Panel -->
             <div id="extSpacePanel" style="display:none">
               <div class="banner sky" style="margin-bottom:8px">
                 <strong>防文字膨胀三层策略（使用方法）：</strong><br/>
-                1. <strong>摘要按需加载</strong>：星盘与星链仅展示精简标题与时间胶囊，全文点入后再加载，绝不臃肿。<br/>
-                2. <strong>30天冷数据压缩归档</strong>：点击下方「一键压缩归档」，将超 30 天长文本折叠为月度摘要卡存入知识库，星盘永保轻快且可搜。<br/>
-                3. <strong>本地导出备份</strong>：一键导出为结构化 Markdown 文件并复制剪贴板，随时迁移至 Obsidian/Notion。
+                1. <strong>摘要按需加载</strong>：星盘与星链仅展示精简标题与时间胶囊，全文点入后再加载。<br/>
+                2. <strong>30天冷数据压缩归档</strong>：点击下方「归档30天前长文」，将旧长文折叠为摘要存入检索库。<br/>
+                3. <strong>本地导出备份</strong>：一键导出结构化 Markdown 并复制剪贴板，随时迁移至 Obsidian/Notion。
               </div>
               <div class="mono-meta" id="storageMetricsLine" style="margin-bottom:9px;white-space:normal">当前占用统计加载中...</div>
               <div class="row nowrap">
@@ -817,168 +868,237 @@
         </details>
       </section>
 
-      <!-- TAB 3: 收集箱 · 话术训练 · 虫部落/秘塔 -->
-      <section id="page-capture" class="page">
+      <!-- TAB 3: 需求史 (可视化后面的专属页 · Obsidian 风格关联一切 · 完整时间线看板 · 经验检索 · 导出需求文档, #13) -->
+      <section id="page-history" class="page" data-page-id="history">
         <div class="card">
           <div class="card-head">
-            <div class="card-title">🔖 快速收集入库</div>
-            <span class="mono-meta">SQLite 本地</span>
+            <div class="card-title">📜 需求史 · Obsidian 关联时间线</div>
+            <div class="row nowrap" style="gap:5px">
+              <button class="btn xs sky" onclick="exportTasksMd(false)">局部导出</button>
+              <button class="btn xs mint" onclick="exportTasksMd(true)">全局导出MD</button>
+            </div>
           </div>
-          <div class="seg" id="capKindSeg" style="margin-bottom:8px">
-            <button type="button" class="seg-btn active" data-val="url" onclick="pickCapKind('url')">网页链接</button>
-            <button type="button" class="seg-btn" data-val="idea" onclick="pickCapKind('idea')">灵感</button>
-            <button type="button" class="seg-btn" data-val="quote" onclick="pickCapKind('quote')">语录</button>
-            <button type="button" class="seg-btn" data-val="script" onclick="pickCapKind('script')">话术卡</button>
+          <div class="row nowrap" style="margin-bottom:8px">
+            <input id="histQuery" placeholder="检索需求序号、关键词、阻塞坑点或经验之谈..." oninput="renderHistoryPage()" style="flex:1;min-width:0" />
+            <button class="btn sm" onclick="clearHistFilter()">重置</button>
           </div>
-          <input id="capTitle" placeholder="标题或 https:// 网页链接" style="margin-bottom:7px" />
-          <textarea id="capContent" rows="3" placeholder="正文、原句出处或步骤要点（链接模式可留空自动抓取）" style="margin-bottom:7px"></textarea>
-          <div class="row nowrap">
-            <input id="capTags" placeholder="标签（如 沟通, 健身, 效率）" style="flex:1;min-width:0" />
-            <button class="btn primary" onclick="submitCapture()">📥 入库</button>
+          <div class="seg" id="histViewSeg" style="margin-bottom:9px">
+            <button type="button" class="seg-btn active" data-val="timeline" onclick="setHistView('timeline')">🕒 时间线看板</button>
+            <button type="button" class="seg-btn" data-val="graph" onclick="setHistView('graph')">🕸️ 双向关键词链</button>
+            <button type="button" class="seg-btn" data-val="lessons" onclick="setHistView('lessons')">💎 经验之谈</button>
           </div>
+          <div id="histSummaryLine" class="mono-meta" style="margin-bottom:8px;white-space:normal">加载中...</div>
+          <div id="histContent"></div>
         </div>
+      </section>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🗣️ 每日话术对练</div>
+      <!-- TAB 4: 检索库 (合并收集 + 知识库 + 外部平台连接器, 全部默认折叠, #3/#4/#5) -->
+      <section id="page-kb" class="page" data-page-id="kb">
+        <details class="drawer-card" id="mod-capture" data-mod-id="mod-capture" data-mod-title="🔖 快速收集入库">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🔖 快速收集入库</span></span>
+            <span class="mono-meta">SQLite 离线</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="seg" id="capKindSeg" style="margin-bottom:8px">
+              <button type="button" class="seg-btn active" data-val="url" onclick="pickCapKind('url')">网页链接</button>
+              <button type="button" class="seg-btn" data-val="idea" onclick="pickCapKind('idea')">灵感</button>
+              <button type="button" class="seg-btn" data-val="quote" onclick="pickCapKind('quote')">语录</button>
+              <button type="button" class="seg-btn" data-val="script" onclick="pickCapKind('script')">话术卡</button>
+            </div>
+            <input id="capTitle" placeholder="标题或 https:// 网页链接" style="margin-bottom:7px" />
+            <textarea id="capContent" rows="3" placeholder="正文、原句出处或步骤要点（链接模式可留空自动抓取）" style="margin-bottom:7px"></textarea>
+            <div class="row nowrap">
+              <input id="capTags" placeholder="标签（如 沟通, 健身, 效率）" style="flex:1;min-width:0" />
+              <button class="btn primary" onclick="submitCapture()">📥 入库</button>
+            </div>
+          </div>
+        </details>
+
+        <details class="drawer-card" id="mod-practice" data-mod-id="mod-practice" data-mod-title="🗣️ 每日话术对练">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🗣️ 每日话术对练</span></span>
             <span class="mono-meta" id="practiceCountMeta">自动存笔记</span>
-          </div>
-
-          <div class="seg" id="practiceModeSeg" style="margin-bottom:9px">
-            <button type="button" class="seg-btn active" data-val="cards" onclick="setPracticeMode('cards')">日常对练卡</button>
-            <button type="button" class="seg-btn" data-val="rpg" onclick="setPracticeMode('rpg')">🎮 领域闯关</button>
-          </div>
-
-          <!-- Collapsible Domain & Topic Selector (expands naturally without disturbing other cards!) -->
-          <details id="practiceDomainDetails" style="margin-bottom:9px;background:#0d1016;border:1px solid var(--border);border-radius:11px;padding:6px 10px">
-            <summary style="color:var(--ink);font-weight:600;display:flex;justify-content:space-between;align-items:center">
-              <span id="practiceSelSummary">领域与话题：职场推进 · 任务推进</span>
-              <span style="color:#9ba4b5;font-size:11px">▼ 展开</span>
-            </summary>
-            <div style="margin-top:8px">
-              <div class="item-sub" style="margin-bottom:5px">1. 选择领域（支持拓展）：</div>
-              <div class="row" id="domainChips" style="margin-bottom:8px;gap:6px"></div>
-              <div class="item-sub" style="margin-bottom:5px">2. 选择话题：</div>
-              <div class="row" id="topicChips" style="margin-bottom:8px;gap:6px"></div>
-              <div class="row nowrap" style="margin-bottom:4px">
-                <input id="customTopicInput" placeholder="拓展自定义话题（选填）" style="flex:1;padding:7px 9px;font-size:12px" />
-                <button class="btn xs sky" onclick="addCustomPracticeTopic()">＋ 拓展</button>
-              </div>
+          </summary>
+          <div class="drawer-body">
+            <div class="seg" id="practiceModeSeg" style="margin-bottom:9px">
+              <button type="button" class="seg-btn active" data-val="cards" onclick="setPracticeMode('cards')">日常对练卡</button>
+              <button type="button" class="seg-btn" data-val="rpg" onclick="setPracticeMode('rpg')">🎮 领域闯关</button>
             </div>
-          </details>
-
-          <!-- Regular Practice Cards View -->
-          <div id="practiceCardsWrap">
-            <div id="practiceList"></div>
-          </div>
-
-          <!-- RPG Level Challenge View (Memory-based, Free Entry/Exit!) -->
-          <div id="practiceRpgWrap" style="display:none">
-            <div class="item-sub" style="margin-bottom:6px">选择关卡等级（记忆已通关进度，重闯自动换新变式，随时可退出）：</div>
-            <div class="row" id="rpgLevelRow" style="margin-bottom:9px;gap:5px"></div>
-            <div class="row nowrap" style="margin-bottom:9px">
-              <button class="btn sm primary" style="flex:1" id="btnStartChallenge" onclick="startRpgChallenge()">🎯 出题开练</button>
-              <button class="btn sm" onclick="exitRpgChallenge()">退出闯关</button>
-            </div>
-            <div id="rpgStageBox" style="display:none">
-              <div class="list-item" style="border-color:rgba(255,90,38,0.38)">
-                <div class="item-top">
-                  <strong id="rpgStageLabel" style="font-size:12.5px;color:#ffb494">Lv.1</strong>
-                  <span class="badge sky" id="rpgVariantTag">首闯</span>
+            <details id="practiceDomainDetails" class="drawer-sub">
+              <summary><span id="practiceSelSummary">领域与话题：职场推进 · 任务推进</span></summary>
+              <div class="drawer-body">
+                <div class="item-sub" style="margin-bottom:5px">1. 选择领域（支持拓展）：</div>
+                <div class="row" id="domainChips" style="margin-bottom:8px;gap:6px"></div>
+                <div class="item-sub" style="margin-bottom:5px">2. 选择话题：</div>
+                <div class="row" id="topicChips" style="margin-bottom:8px;gap:6px"></div>
+                <div class="row nowrap" style="margin-bottom:4px">
+                  <input id="customTopicInput" placeholder="拓展自定义话题（选填）" style="flex:1;padding:7px 9px;font-size:12px" />
+                  <button class="btn xs sky" onclick="addCustomPracticeTopic()">＋ 拓展</button>
                 </div>
-                <div id="rpgScenarioText" class="item-sub" style="color:var(--ink);font-size:13px;margin-top:6px"></div>
-                <div id="rpgGoalText" class="item-sub" style="color:var(--sky);margin-top:4px"></div>
-                <details style="margin-top:6px">
-                  <summary>查看参考示范与本关技巧</summary>
-                  <div id="rpgExampleText" class="item-sub" style="color:var(--mint);margin-top:4px"></div>
-                  <div id="rpgTipText" class="item-sub" style="color:var(--amber);margin-top:3px"></div>
-                </details>
               </div>
-              <textarea id="rpgAnswerInput" rows="3" placeholder="输入你的实战回复（提交后自动打分并保存进知识库笔记）..." style="margin-bottom:8px"></textarea>
-              <div class="row nowrap" style="margin-bottom:8px">
-                <button class="btn sm primary" style="flex:1" onclick="submitRpgAnswer()">提交过关</button>
-                <button class="btn sm sky" onclick="startRpgChallenge()">换一题</button>
-                <button class="btn sm mint" onclick="nextRpgLevel()">下一关 →</button>
+            </details>
+            <div id="practiceCardsWrap"><div id="practiceList"></div></div>
+            <div id="practiceRpgWrap" style="display:none">
+              <div class="item-sub" style="margin-bottom:6px">选择关卡等级（记忆已通关进度，重闯自动换新变式，随时可退出）：</div>
+              <div class="row" id="rpgLevelRow" style="margin-bottom:9px;gap:5px"></div>
+              <div class="row nowrap" style="margin-bottom:9px">
+                <button class="btn sm primary" style="flex:1" id="btnStartChallenge" onclick="startRpgChallenge()">🎯 出题开练</button>
+                <button class="btn sm" onclick="exitRpgChallenge()">退出闯关</button>
               </div>
-              <div id="rpgFeedbackBox" class="banner mint" style="display:none;margin-bottom:0"></div>
+              <div id="rpgStageBox" style="display:none">
+                <div class="list-item" style="border-color:rgba(255,90,38,0.38)">
+                  <div class="item-top">
+                    <strong id="rpgStageLabel" style="font-size:12.5px;color:#ffb494">Lv.1</strong>
+                    <span class="badge sky" id="rpgVariantTag">首闯</span>
+                  </div>
+                  <div id="rpgScenarioText" class="item-sub" style="color:var(--ink);font-size:13px;margin-top:6px"></div>
+                  <div id="rpgGoalText" class="item-sub" style="color:var(--sky);margin-top:4px"></div>
+                  <details style="margin-top:6px">
+                    <summary>查看参考示范与本关技巧</summary>
+                    <div id="rpgExampleText" class="item-sub" style="color:var(--mint);margin-top:4px"></div>
+                    <div id="rpgTipText" class="item-sub" style="color:var(--amber);margin-top:3px"></div>
+                  </details>
+                </div>
+                <textarea id="rpgAnswerInput" rows="3" placeholder="输入你的实战回复（提交后自动打分并保存进知识库笔记）..." style="margin-bottom:8px"></textarea>
+                <div class="row nowrap" style="margin-bottom:8px">
+                  <button class="btn sm primary" style="flex:1" onclick="submitRpgAnswer()">提交过关</button>
+                  <button class="btn sm sky" onclick="startRpgChallenge()">换一题</button>
+                  <button class="btn sm mint" onclick="nextRpgLevel()">下一关 →</button>
+                </div>
+                <div id="rpgFeedbackBox" class="banner mint" style="display:none;margin-bottom:0"></div>
+              </div>
             </div>
           </div>
-        </div>
+        </details>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🔍 虫部落直达链接</div>
-            <span class="mono-meta">点击直达网页</span>
+        <details class="drawer-card" id="mod-chongbuluo" data-mod-id="mod-chongbuluo" data-mod-title="🔍 虫部落直达链接">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🔍 虫部落直达链接</span></span>
+            <span class="mono-meta">直达网页</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="row nowrap" style="margin-bottom:8px">
+              <input id="cblQuery" placeholder="输入关键词抓取虫部落真实直链..." style="flex:1;min-width:0" />
+              <button class="btn primary" onclick="runChongbuluo()">抓取</button>
+            </div>
+            <div id="cblActions" class="row" style="margin-bottom:8px;display:none">
+              <button class="btn sm sky" onclick="pushCblFeishu()">🚀 推飞书卡片</button>
+              <button class="btn sm mint" onclick="saveCblKb()">📥 存知识库</button>
+            </div>
+            <div id="cblLinksBox"></div>
           </div>
-          <div class="row nowrap" style="margin-bottom:8px">
-            <input id="cblQuery" placeholder="输入关键词抓取虫部落真实直链..." style="flex:1;min-width:0" />
-            <button class="btn primary" onclick="runChongbuluo()">抓取</button>
-          </div>
-          <div id="cblActions" class="row" style="margin-bottom:8px;display:none">
-            <button class="btn sm sky" onclick="pushCblFeishu()">🚀 推飞书卡片</button>
-            <button class="btn sm mint" onclick="saveCblKb()">📥 存知识库</button>
-          </div>
-          <div id="cblLinksBox"></div>
-        </div>
+        </details>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🚀 秘塔 AI 检索</div>
+        <details class="drawer-card" id="mod-metaso" data-mod-id="mod-metaso" data-mod-title="🚀 秘塔 AI 检索">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🚀 秘塔 AI 检索</span></span>
             <span class="mono-meta">自动存 Markdown</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="seg" id="metasoSeg" style="margin-bottom:8px">
+              <button type="button" class="seg-btn active" data-val="webpage" onclick="pickMetasoScope('webpage')">全网</button>
+              <button type="button" class="seg-btn" data-val="document" onclick="pickMetasoScope('document')">文库</button>
+              <button type="button" class="seg-btn" data-val="scholar" onclick="pickMetasoScope('scholar')">学术</button>
+            </div>
+            <div class="row nowrap" style="margin-bottom:8px">
+              <input id="metasoQuery" placeholder="输入研究问题（需先在外部连接器填秘塔 Key）" style="flex:1;min-width:0" />
+              <button class="btn sky" onclick="runMetaso()">检索</button>
+            </div>
+            <pre id="metasoOut" class="log-box" style="height:105px">支持秘塔直连检索并自动落盘 Markdown。</pre>
           </div>
-          <div class="seg" id="metasoSeg" style="margin-bottom:8px">
-            <button type="button" class="seg-btn active" data-val="webpage" onclick="pickMetasoScope('webpage')">全网</button>
-            <button type="button" class="seg-btn" data-val="document" onclick="pickMetasoScope('document')">文库</button>
-            <button type="button" class="seg-btn" data-val="scholar" onclick="pickMetasoScope('scholar')">学术</button>
-          </div>
-          <div class="row nowrap" style="margin-bottom:8px">
-            <input id="metasoQuery" placeholder="输入研究问题（需先在设置页填秘塔 Key）" style="flex:1;min-width:0" />
-            <button class="btn sky" onclick="runMetaso()">检索</button>
-          </div>
-          <pre id="metasoOut" class="log-box" style="height:105px">支持秘塔直连检索并自动落盘 Markdown。</pre>
-        </div>
-      </section>
+        </details>
 
-      <!-- TAB 4: 统一知识库与同步看板 -->
-      <section id="page-kb" class="page">
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🧠 本地统一知识库</div>
+        <details class="drawer-card" id="mod-local-kb" data-mod-id="mod-local-kb" data-mod-title="🧠 本地统一知识库">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🧠 本地统一知识库</span></span>
             <span class="mono-meta" id="kbCountMeta">0 条</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="row nowrap" style="margin-bottom:8px">
+              <input id="kbQuery" placeholder="搜索标题、正文或标签..." style="flex:1;min-width:0" />
+              <button class="btn sm sky" onclick="searchKb()">搜索</button>
+            </div>
+            <div class="seg" id="kbKindSeg" style="margin-bottom:10px">
+              <button type="button" class="seg-btn active" data-val="all" onclick="filterKb('all')">全部</button>
+              <button type="button" class="seg-btn" data-val="kb" onclick="filterKb('kb')">笔记</button>
+              <button type="button" class="seg-btn" data-val="capture" onclick="filterKb('capture')">收藏</button>
+              <button type="button" class="seg-btn" data-val="idea" onclick="filterKb('idea')">灵感</button>
+              <button type="button" class="seg-btn" data-val="script" onclick="filterKb('script')">话术</button>
+            </div>
+            <div id="kbList"></div>
           </div>
-          <div class="row nowrap" style="margin-bottom:8px">
-            <input id="kbQuery" placeholder="搜索标题、正文或标签..." style="flex:1;min-width:0" />
-            <button class="btn sm sky" onclick="searchKb()">搜索</button>
-          </div>
-          <div class="seg" id="kbKindSeg" style="margin-bottom:10px">
-            <button type="button" class="seg-btn active" data-val="all" onclick="filterKb('all')">全部</button>
-            <button type="button" class="seg-btn" data-val="kb" onclick="filterKb('kb')">笔记</button>
-            <button type="button" class="seg-btn" data-val="capture" onclick="filterKb('capture')">收藏</button>
-            <button type="button" class="seg-btn" data-val="idea" onclick="filterKb('idea')">灵感</button>
-            <button type="button" class="seg-btn" data-val="script" onclick="filterKb('script')">话术</button>
-          </div>
-          <div id="kbList"></div>
-        </div>
+        </details>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🔄 外部平台同步记录</div>
+        <details class="drawer-card" id="mod-sync-states" data-mod-id="mod-sync-states" data-mod-title="🔄 外部平台同步记录">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🔄 外部平台同步记录</span></span>
             <span class="mono-meta">sync_state</span>
+          </summary>
+          <div class="drawer-body">
+            <div id="syncStateList"></div>
           </div>
-          <div id="syncStateList"></div>
-        </div>
+        </details>
+
+        <!-- #4: 外部平台连接器移入检索库，默认折叠 -->
+        <details class="drawer-card" id="mod-connectors" data-mod-id="mod-connectors" data-mod-title="🔌 外部平台连接器">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🔌 外部平台连接器</span></span>
+            <span class="mono-meta">单向同步</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="list-item">
+              <div class="item-title" style="margin-bottom:6px">飞书群机器人 Webhook</div>
+              <input id="connFeishuWebhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." style="margin-bottom:6px" />
+              <div class="row">
+                <button class="btn sm" onclick="saveConn('feishu')">保存</button>
+                <button class="btn sm sky" onclick="syncConn('feishu')">发测试卡片</button>
+              </div>
+            </div>
+            <div class="list-item">
+              <div class="item-title" style="margin-bottom:6px">Notion Integration Token</div>
+              <input id="connNotionToken" type="password" placeholder="secret_..." style="margin-bottom:6px" />
+              <div class="row">
+                <button class="btn sm" onclick="saveConn('notion')">保存</button>
+                <button class="btn sm sky" onclick="testConn('notion')">测连通</button>
+                <button class="btn sm mint" onclick="syncConn('notion')">同步知识库</button>
+              </div>
+            </div>
+            <div class="list-item">
+              <div class="item-title" style="margin-bottom:6px">语雀 Personal Access Token</div>
+              <input id="connYuqueToken" type="password" placeholder="X-Auth-Token" style="margin-bottom:6px" />
+              <div class="row">
+                <button class="btn sm" onclick="saveConn('yuque')">保存</button>
+                <button class="btn sm sky" onclick="testConn('yuque')">测连通</button>
+              </div>
+            </div>
+            <div class="list-item">
+              <div class="item-title" style="margin-bottom:6px">Obsidian 本地 Vault 目录</div>
+              <input id="connObsPath" placeholder="/sdcard/Documents/Obsidian" style="margin-bottom:6px" />
+              <div class="row">
+                <button class="btn sm" onclick="saveConn('obsidian')">保存</button>
+                <button class="btn sm mint" onclick="syncConn('obsidian')">导入笔记</button>
+              </div>
+            </div>
+            <div class="list-item" style="margin-bottom:0">
+              <div class="item-title" style="margin-bottom:6px">秘塔 AI API Key</div>
+              <input id="connMetasoKey" type="password" placeholder="mk-..." style="margin-bottom:6px" />
+              <button class="btn sm" onclick="saveConn('metaso')">保存秘塔 Key</button>
+            </div>
+          </div>
+        </details>
       </section>
 
-      <!-- TAB 5: 设置（保留满意 UI 与状态指示，精准改动主模型/辅模型/原理明） -->
-      <section id="page-settings" class="page">
-        <!-- iOS Software Update Card -->
+      <!-- TAB 5: 设置 (软件更新[5连击版本回溯] · 折叠权限 · 折叠模型 · 📦 MISC统一收口) -->
+      <section id="page-settings" class="page" data-page-id="settings">
+        <!-- iOS Software Update Card (+ #11: 5秒内连点版本区5次解锁版本回溯!) -->
         <div class="ios-update-card">
           <div class="ios-app-row">
             <div class="ios-app-icon">⚡</div>
             <div style="flex:1;min-width:0">
-              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+              <div id="updVersionHitArea" onclick="onVersionAreaTap()" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;cursor:pointer;user-select:none">
                 <strong style="font-size:15px;white-space:nowrap">软件更新</strong>
-                <span class="badge sky" id="updBadge">v1.2.0 · 固定签名</span>
+                <span class="badge sky" id="updBadge">v1.5.0 · 固定签名</span>
               </div>
               <div class="item-sub" id="updSubtitle" style="margin-top:3px">固定签名覆盖更新 · 保留全部权限、API Key 与待办数据</div>
             </div>
@@ -991,243 +1111,370 @@
             <button class="btn primary" id="btnDownloadUpd" style="flex:1;display:none" onclick="downloadAppUpdate()">后台下载更新</button>
             <button class="btn ios-restart" id="btnRestartUpd" style="flex:1;display:none" onclick="restartAndApplyUpdate()">↻ 立即重启生效</button>
           </div>
+          <!-- Hidden 5-Tap Version Rollback Drawer (#11) -->
+          <div id="rollbackDrawer" style="display:none;margin-top:11px;padding-top:10px;border-top:1px dashed rgba(255,255,255,0.16)">
+            <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:7px">
+              <strong style="font-size:13px;color:#ffb494">⏮️ 隐藏功能：版本回溯（上一版本 / 指定版本）</strong>
+              <button class="btn xs" onclick="closeRollbackDrawer()">收起</button>
+            </div>
+            <div class="item-sub" style="margin-bottom:7px">选择任意历史版本可一键拉取回溯界面包（点击重启立即切换且保留全部数据），或下载历史 APK。</div>
+            <div id="rollbackList"><div class="item-sub">正在读取版本列表...</div></div>
+          </div>
         </div>
 
-        <!-- Permissions with Live Granted Visual Feedback (Unchanged layout!) -->
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🔑 手机权限状态（MI14）</div>
+        <!-- Permissions (默认折叠, #3) -->
+        <details class="drawer-card" id="mod-perms" data-mod-id="mod-perms" data-mod-title="🔑 手机权限状态（MI14）">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🔑 手机权限状态（MI14）</span></span>
             <span class="mono-meta" id="permSummaryMeta">检测中</span>
-          </div>
-          <div class="perm-row" id="permRowApp">
-            <div class="perm-info">
-              <div class="perm-title">1. 受限设置与后台弹出</div>
-              <div class="perm-sub" id="permAppSub">详情页右上角允许受限设置，并开启后台弹出界面</div>
-            </div>
-            <button class="btn sm primary" id="btnPermApp" onclick="callNative('perm.appDetails')">去设置 →</button>
-          </div>
-          <div class="perm-row" id="permRowA11y">
-            <div class="perm-info">
-              <div class="perm-title">2. 无障碍控屏服务</div>
-              <div class="perm-sub" id="permA11ySub">检测中...</div>
-            </div>
-            <button class="btn sm primary" id="btnPermA11y" onclick="callNative('perm.accessibility')">去开启 →</button>
-          </div>
-          <div class="perm-row" id="permRowPostNotif">
-            <div class="perm-info">
-              <div class="perm-title">3. 系统通知权限</div>
-              <div class="perm-sub" id="permPostNotifSub">用于离线排期、晨间计划与晚间复盘提醒</div>
-            </div>
-            <button class="btn sm primary" id="btnPermPostNotif" onclick="callNative('perm.notifications')">去开启 →</button>
-          </div>
-          <div class="perm-row" id="permRowListener">
-            <div class="perm-info">
-              <div class="perm-title">4. 微信通知监听</div>
-              <div class="perm-sub" id="permListenerSub">实时感知微信来信与白名单草稿（可选）</div>
-            </div>
-            <button class="btn sm" id="btnPermListener" onclick="callNative('perm.notificationListener')">去开启 →</button>
-          </div>
-          <div class="perm-row" id="permRowBattery">
-            <div class="perm-info">
-              <div class="perm-title">5. 忽略电池优化</div>
-              <div class="perm-sub" id="permBatterySub">防止澎湃 OS 清理后台导致定时提醒延误</div>
-            </div>
-            <button class="btn sm" id="btnPermBattery" onclick="callNative('perm.battery')">去放行 →</button>
-          </div>
-          <div class="perm-row" id="permRowInstall" style="margin-bottom:0">
-            <div class="perm-info">
-              <div class="perm-title">6. 应用内安装更新权限</div>
-              <div class="perm-sub" id="permInstallSub">允许下载新版后点击重启直接固定签名覆盖安装</div>
-            </div>
-            <button class="btn sm" id="btnPermInstall" onclick="callNative('perm.installPackages')">去授权 →</button>
-          </div>
-        </div>
-
-        <!-- Model Config: 主模型 + 辅模型 + 原理明 -->
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🤖 模型选择与直连配置</div>
-            <span class="mono-meta" id="activeRoleBadge">编辑中：主模型</span>
-          </div>
-
-          <!-- Role 1: 主模型 -->
-          <div class="model-field-label" style="margin-top:0">
-            <span class="model-role-title">
-              <span class="role-ico primary" aria-hidden="true">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-              </span>
-              主模型
-            </span>
-            <span class="badge" id="primaryAuthTag">未填KEY</span>
-          </div>
-          <button type="button" class="model-picker-bar active-edit" id="barPrimary" onclick="openModelPicker('primary')">
-            <span class="model-picker-val" id="valPrimary">bigmodel-free / glm-4.5</span>
-            <span class="model-picker-act">▼ 切换</span>
-          </button>
-
-          <!-- Role 2: 辅模型 -->
-          <div class="model-field-label">
-            <span class="model-role-title">
-              <span class="role-ico backup" aria-hidden="true">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-              </span>
-              辅模型
-            </span>
-            <span class="badge" id="backupAuthTag">未填KEY</span>
-          </div>
-          <button type="button" class="model-picker-bar" id="barBackup" onclick="openModelPicker('backup')">
-            <span class="model-picker-val" id="valBackup">modelscope-free / Qwen/Qwen3-30B-A3B-Instruct</span>
-            <span class="model-picker-act">▼ 切换</span>
-          </button>
-
-          <!-- Role 3: 原理明 (Idea Bulb Icon, Pure Knowledge Tree — NO Key/Save/Test needed!) -->
-          <div class="model-field-label">
-            <span class="model-role-title">
-              <span class="role-ico idea" aria-hidden="true">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
-              </span>
-              原理明
-            </span>
-            <span class="badge" style="color:#fbbf24;border-color:rgba(245,166,35,0.35)">特性百科 · 免填Key</span>
-          </div>
-          <button type="button" class="model-picker-bar idea-bar" id="barIdea" onclick="openModelPicker('principle')">
-            <span class="model-picker-val" id="valPrinciple">点击挑选模型查阅特性、参数与 Prompt 目录树</span>
-            <span class="model-picker-act">▼ 查阅</span>
-          </button>
-
-          <!-- Role Edit Switcher (Only 主模型 & 辅模型 need Key/Save/Test!) -->
-          <div class="seg" id="epRoleSeg" style="margin:12px 0 9px">
-            <button type="button" class="seg-btn active" data-val="primary" onclick="selectEpRole('primary')">⚡ 主模型</button>
-            <button type="button" class="seg-btn" data-val="backup" onclick="selectEpRole('backup')">🛡️ 辅模型</button>
-          </div>
-
-          <input id="epUrl" placeholder="Base URL（点选上方模型后自动填充）" oninput="markEpDirty()" style="margin-bottom:7px" />
-          <input id="epModel" placeholder="模型 ID（点选上方模型后自动填充）" oninput="markEpDirty()" style="margin-bottom:7px" />
-          <input id="epKey" type="password" placeholder="粘贴对应平台 API Key 后点保存（升级不清空）..." oninput="markEpDirty()" style="margin-bottom:9px" />
-
-          <div class="row nowrap">
-            <button class="btn primary" style="flex:1" onclick="saveEndpoint()">💾 保存配置</button>
-            <button class="btn sky" onclick="testEndpoint()">⚡ 测试连通</button>
-          </div>
-
-          <div id="modelFeedbackCard" class="feedback-card">
-            <div class="fb-head" id="modelFbHead"></div>
-            <div class="fb-tip" id="modelFbTip"></div>
-          </div>
-
-          <div class="mono-meta" id="tokenTelemetry" style="margin-top:10px;white-space:normal;line-height:1.5">Token 遥测：0 次请求 · 缓存命中 0%</div>
-        </div>
-
-        <!-- Safety Policy -->
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🛡️ 安全策略与零端口保护</div>
-            <span class="badge mint">零端口暴露</span>
-          </div>
-          <div class="item-sub" style="margin-bottom:8px">旧调试端口已永久关闭，密码/支付/验证码与银行应用在任意模式下均强制交还本人操作：</div>
-          <div class="seg" id="confirmModeSeg">
-            <button type="button" class="seg-btn" data-val="step" onclick="setConfirmMode('step')">逐步确认</button>
-            <button type="button" class="seg-btn active" data-val="sensitive" onclick="setConfirmMode('sensitive')">敏感确认</button>
-            <button type="button" class="seg-btn" data-val="quiet" onclick="setConfirmMode('quiet')">少打扰</button>
-          </div>
-        </div>
-
-        <!-- Connectors -->
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🔌 外部平台连接器</div>
-            <span class="mono-meta">单向同步</span>
-          </div>
-          <div class="list-item">
-            <div class="item-title" style="margin-bottom:6px">飞书群机器人 Webhook</div>
-            <input id="connFeishuWebhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." style="margin-bottom:6px" />
-            <div class="row">
-              <button class="btn sm" onclick="saveConn('feishu')">保存</button>
-              <button class="btn sm sky" onclick="syncConn('feishu')">发测试卡片</button>
-            </div>
-          </div>
-          <div class="list-item">
-            <div class="item-title" style="margin-bottom:6px">Notion Integration Token</div>
-            <input id="connNotionToken" type="password" placeholder="secret_..." style="margin-bottom:6px" />
-            <div class="row">
-              <button class="btn sm" onclick="saveConn('notion')">保存</button>
-              <button class="btn sm sky" onclick="testConn('notion')">测连通</button>
-              <button class="btn sm mint" onclick="syncConn('notion')">同步知识库</button>
-            </div>
-          </div>
-          <div class="list-item">
-            <div class="item-title" style="margin-bottom:6px">语雀 Personal Access Token</div>
-            <input id="connYuqueToken" type="password" placeholder="X-Auth-Token" style="margin-bottom:6px" />
-            <div class="row">
-              <button class="btn sm" onclick="saveConn('yuque')">保存</button>
-              <button class="btn sm sky" onclick="testConn('yuque')">测连通</button>
-            </div>
-          </div>
-          <div class="list-item">
-            <div class="item-title" style="margin-bottom:6px">Obsidian 本地 Vault 目录</div>
-            <input id="connObsPath" placeholder="/sdcard/Documents/Obsidian" style="margin-bottom:6px" />
-            <div class="row">
-              <button class="btn sm" onclick="saveConn('obsidian')">保存</button>
-              <button class="btn sm mint" onclick="syncConn('obsidian')">导入笔记</button>
-            </div>
-          </div>
-          <div class="list-item" style="margin-bottom:0">
-            <div class="item-title" style="margin-bottom:6px">秘塔 AI API Key</div>
-            <input id="connMetasoKey" type="password" placeholder="mk-..." style="margin-bottom:6px" />
-            <button class="btn sm" onclick="saveConn('metaso')">保存秘塔 Key</button>
-          </div>
-        </div>
-
-        <!-- Voice Changer / Voice Cloning & Owner Speaking Style -->
-        <details class="card" id="voiceStyleDetails">
-          <summary style="font-weight:700;color:var(--ink);font-size:14px;padding:2px 0;display:flex;justify-content:space-between;align-items:center">
-            <span>🎙️ 语音变声、声音克隆与当事人说话风格</span>
-            <span class="badge sky" id="voicePresetBadge">natural</span>
           </summary>
-          <div style="margin-top:10px">
-            <div class="item-sub" style="margin-bottom:6px">默认本地 TTS 声线预设（零服务器离线可用）：</div>
-            <div class="seg" id="cfgVoicePresetSeg" style="margin-bottom:9px">
-              <button type="button" class="seg-btn active" data-val="natural" onclick="pickCfgVoicePreset('natural')">自然</button>
-              <button type="button" class="seg-btn" data-val="warm" onclick="pickCfgVoicePreset('warm')">温和</button>
-              <button type="button" class="seg-btn" data-val="deep" onclick="pickCfgVoicePreset('deep')">沉稳</button>
-              <button type="button" class="seg-btn" data-val="bright" onclick="pickCfgVoicePreset('bright')">清亮</button>
-              <button type="button" class="seg-btn" data-val="playful" onclick="pickCfgVoicePreset('playful')">俏皮</button>
+          <div class="drawer-body">
+            <div class="perm-row" id="permRowApp">
+              <div class="perm-info"><div class="perm-title">1. 受限设置与后台弹出</div><div class="perm-sub" id="permAppSub">详情页右上角允许受限设置，并开启后台弹出界面</div></div>
+              <button class="btn sm primary" id="btnPermApp" onclick="callNative('perm.appDetails')">去设置 →</button>
             </div>
-            <div class="item-sub" style="margin-bottom:5px">可选：外部声音克隆 TTS API（兼容 OpenAI `/audio/speech`、FishAudio、CosyVoice）：</div>
-            <input id="cfgVoiceCloneUrl" placeholder="克隆 API 地址（选填，留空用本机变声）" style="margin-bottom:6px" />
-            <div class="row nowrap" style="margin-bottom:6px">
-              <input id="cfgVoiceCloneKey" type="password" placeholder="API Key（选填）" style="flex:1;min-width:0" />
-              <input id="cfgVoiceCloneId" placeholder="音色/Voice ID" style="flex:1;min-width:0" />
+            <div class="perm-row" id="permRowA11y">
+              <div class="perm-info"><div class="perm-title">2. 无障碍控屏服务</div><div class="perm-sub" id="permA11ySub">检测中...</div></div>
+              <button class="btn sm primary" id="btnPermA11y" onclick="callNative('perm.accessibility')">去开启 →</button>
             </div>
-            <div class="item-sub" style="margin-bottom:5px">当事人说话风格（项目时间线到点 @提醒时自动模仿你的语气）：</div>
-            <textarea id="cfgOwnerStyle" rows="3" placeholder="例如：礼貌简短、带一点轻松感、先表达理解辛苦再温和确认时间节点，避免生硬催促..." style="margin-bottom:8px"></textarea>
-            <div class="row nowrap">
-              <button class="btn sm sky" onclick="previewCfgVoice()">🔊 试听当前声线</button>
-              <button class="btn primary" style="flex:1" onclick="saveVoiceStyleConfig()">💾 保存声线与风格配置</button>
+            <div class="perm-row" id="permRowPostNotif">
+              <div class="perm-info"><div class="perm-title">3. 系统通知权限</div><div class="perm-sub" id="permPostNotifSub">用于离线排期、截止锁屏提醒与晚间复盘</div></div>
+              <button class="btn sm primary" id="btnPermPostNotif" onclick="callNative('perm.notifications')">去开启 →</button>
+            </div>
+            <div class="perm-row" id="permRowListener">
+              <div class="perm-info"><div class="perm-title">4. 微信通知监听</div><div class="perm-sub" id="permListenerSub">实时感知微信来信与通知直回入口（可选）</div></div>
+              <button class="btn sm" id="btnPermListener" onclick="callNative('perm.notificationListener')">去开启 →</button>
+            </div>
+            <div class="perm-row" id="permRowBattery">
+              <div class="perm-info"><div class="perm-title">5. 忽略电池优化</div><div class="perm-sub" id="permBatterySub">防止澎湃 OS 清理后台导致定时提醒延误</div></div>
+              <button class="btn sm" id="btnPermBattery" onclick="callNative('perm.battery')">去放行 →</button>
+            </div>
+            <div class="perm-row" id="permRowInstall" style="margin-bottom:0">
+              <div class="perm-info"><div class="perm-title">6. 应用内安装更新权限</div><div class="perm-sub" id="permInstallSub">允许下载新版后点击重启直接固定签名覆盖安装</div></div>
+              <button class="btn sm" id="btnPermInstall" onclick="callNative('perm.installPackages')">去授权 →</button>
             </div>
           </div>
         </details>
 
-        <!-- Diagnostics (Structured Exception + Action + Possible Solutions) -->
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🩺 诊断与运行日志</div>
-            <div class="row nowrap" style="gap:6px">
-              <button class="btn sm sky" onclick="copyDiagLogs()">📋 复制</button>
-              <button class="btn sm danger" onclick="clearDiagLogs()">清空</button>
+        <!-- Model Config (默认折叠, #3) -->
+        <details class="drawer-card" id="mod-models" data-mod-id="mod-models" data-mod-title="🤖 模型选择与直连配置">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">🤖 模型选择与直连配置</span></span>
+            <span class="mono-meta" id="activeRoleBadge">主模型</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="model-field-label" style="margin-top:0">
+              <span class="model-role-title"><span class="role-ico primary" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>主模型</span>
+              <span class="badge" id="primaryAuthTag">未填KEY</span>
             </div>
+            <button type="button" class="model-picker-bar active-edit" id="barPrimary" onclick="openModelPicker('primary')">
+              <span class="model-picker-val" id="valPrimary">bigmodel-free / glm-4.5</span><span class="model-picker-act">▼ 切换</span>
+            </button>
+            <div class="model-field-label">
+              <span class="model-role-title"><span class="role-ico backup" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>辅模型</span>
+              <span class="badge" id="backupAuthTag">未填KEY</span>
+            </div>
+            <button type="button" class="model-picker-bar" id="barBackup" onclick="openModelPicker('backup')">
+              <span class="model-picker-val" id="valBackup">modelscope-free / Qwen/Qwen3-30B-A3B-Instruct</span><span class="model-picker-act">▼ 切换</span>
+            </button>
+            <div class="model-field-label">
+              <span class="model-role-title"><span class="role-ico idea" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></span>原理明</span>
+              <span class="badge" style="color:#fbbf24;border-color:rgba(245,166,35,0.35)">特性百科 · 免填Key</span>
+            </div>
+            <button type="button" class="model-picker-bar idea-bar" id="barIdea" onclick="openModelPicker('principle')">
+              <span class="model-picker-val" id="valPrinciple">点击挑选模型查阅特性、参数与 Prompt 目录树</span><span class="model-picker-act">▼ 查阅</span>
+            </button>
+            <div class="seg" id="epRoleSeg" style="margin:12px 0 9px">
+              <button type="button" class="seg-btn active" data-val="primary" onclick="selectEpRole('primary')">⚡ 主模型</button>
+              <button type="button" class="seg-btn" data-val="backup" onclick="selectEpRole('backup')">🛡️ 辅模型</button>
+            </div>
+            <input id="epUrl" placeholder="Base URL（点选上方模型后自动填充）" oninput="markEpDirty()" style="margin-bottom:7px" />
+            <input id="epModel" placeholder="模型 ID（点选上方模型后自动填充）" oninput="markEpDirty()" style="margin-bottom:7px" />
+            <input id="epKey" type="password" placeholder="粘贴对应平台 API Key 后点保存（升级不清空）..." oninput="markEpDirty()" style="margin-bottom:9px" />
+            <div class="row nowrap">
+              <button class="btn primary" style="flex:1" onclick="saveEndpoint()">💾 保存配置</button>
+              <button class="btn sky" onclick="testEndpoint()">⚡ 测试连通</button>
+            </div>
+            <div id="modelFeedbackCard" class="feedback-card"><div class="fb-head" id="modelFbHead"></div><div class="fb-tip" id="modelFbTip"></div></div>
+            <div class="mono-meta" id="tokenTelemetry" style="margin-top:10px;white-space:normal;line-height:1.5">Token 遥测：0 次请求 · 缓存命中 0%</div>
           </div>
-          <div class="seg" id="diagFilterSeg" style="margin-bottom:8px">
-            <button type="button" class="seg-btn active" data-val="issues" onclick="setDiagFilter('issues')">异常与方案</button>
-            <button type="button" class="seg-btn" data-val="all" onclick="setDiagFilter('all')">全部日志</button>
+        </details>
+
+        <!-- 📦 MISC Master Drawer (#2, #4, #19, #23, #24, #26: 默认折叠，内部逐层展开!) -->
+        <details class="drawer-card" id="miscMasterDrawer">
+          <summary>
+            <span class="drawer-title-wrap"><span class="t">📦 MISC（复盘 · 安全 · 微信 · 布局 · J人 · 隐私 · 诊断）</span></span>
+            <span class="badge violet">8 项</span>
+          </summary>
+          <div class="drawer-body">
+            <!-- MISC-1: 周复盘与个人偏好（含编辑个人偏好 & 手机桌面整理，采用拓展选项同款折叠层 #2） -->
+            <details class="drawer-sub" id="miscReviewDrawer">
+              <summary><span>📈 周复盘、个人偏好与桌面整理</span></summary>
+              <div class="drawer-body">
+                <div class="row nowrap" style="gap:6px;margin-bottom:7px">
+                  <button class="btn sm primary" style="flex:1" onclick="loadWeeklyReview()">生成复盘</button>
+                  <button class="btn sm" onclick="clearWeeklyReview()">🧹 清空复盘</button>
+                </div>
+                <pre id="reviewBox" class="log-box" style="height:105px;margin-bottom:8px">点击上方生成本周完成率、待破局项与下周建议。</pre>
+
+                <details class="drawer-sub" id="prefsSubDrawer">
+                  <summary><span>✍️ 编辑个人偏好规则（模型对话时自动遵循）</span></summary>
+                  <div class="drawer-body">
+                    <textarea id="prefsInput" rows="3" style="margin-bottom:7px"></textarea>
+                    <button class="btn sm mint full" onclick="savePrefs()">💾 保存个人偏好</button>
+                  </div>
+                </details>
+
+                <details class="drawer-sub" id="desktopTidyDetails" style="margin-bottom:0">
+                  <summary><span>📱 手机桌面整理（图标分类与布局）</span></summary>
+                  <div class="drawer-body">
+                    <div class="item-sub" style="margin-bottom:7px">扫描本机应用并生成主题文件夹与首屏规划方案，先预览后确认，不误删任何应用。</div>
+                    <textarea id="desktopPlanInput" rows="2" placeholder="自定义整理策略..." style="margin-bottom:7px"></textarea>
+                    <div class="row nowrap" style="margin-bottom:7px">
+                      <button class="btn sm sky" style="flex:1" onclick="previewDesktopTidy()">🔍 扫描预览</button>
+                      <button class="btn sm mint" onclick="saveDesktopPlan()">💾 保存规则</button>
+                    </div>
+                    <div id="desktopTidyPreview"></div>
+                  </div>
+                </details>
+              </div>
+            </details>
+
+            <!-- MISC-2: 安全策略 (#4) -->
+            <details class="drawer-sub" id="miscSafetyDrawer">
+              <summary><span>🛡️ 安全策略与零端口保护</span><span class="badge mint">零端口</span></summary>
+              <div class="drawer-body">
+                <div class="item-sub" style="margin-bottom:8px">旧调试端口已永久关闭，密码/支付/验证码与银行应用在任意模式下均强制交还本人操作：</div>
+                <div class="seg" id="confirmModeSeg">
+                  <button type="button" class="seg-btn" data-val="step" onclick="setConfirmMode('step')">逐步确认</button>
+                  <button type="button" class="seg-btn active" data-val="sensitive" onclick="setConfirmMode('sensitive')">敏感确认</button>
+                  <button type="button" class="seg-btn" data-val="quiet" onclick="setConfirmMode('quiet')">少打扰</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- MISC-3: 语音变声与当事人说话风格 (#4) -->
+            <details class="drawer-sub" id="voiceStyleDetails">
+              <summary><span>🎙️ 语音变声与当事人说话风格</span><span class="badge sky" id="voicePresetBadge">natural</span></summary>
+              <div class="drawer-body">
+                <div class="item-sub" style="margin-bottom:6px">本地声线预设（语音自动发送已在 v1.4.1 停用，文字说话风格仍生效）：</div>
+                <div class="seg" id="cfgVoicePresetSeg" style="margin-bottom:8px">
+                  <button type="button" class="seg-btn active" data-val="natural" onclick="pickCfgVoicePreset('natural')">自然</button>
+                  <button type="button" class="seg-btn" data-val="warm" onclick="pickCfgVoicePreset('warm')">温和</button>
+                  <button type="button" class="seg-btn" data-val="deep" onclick="pickCfgVoicePreset('deep')">沉稳</button>
+                  <button type="button" class="seg-btn" data-val="bright" onclick="pickCfgVoicePreset('bright')">清亮</button>
+                  <button type="button" class="seg-btn" data-val="playful" onclick="pickCfgVoicePreset('playful')">俏皮</button>
+                </div>
+                <input id="cfgVoiceCloneUrl" placeholder="可选克隆 API 地址" style="margin-bottom:6px" />
+                <div class="row nowrap" style="margin-bottom:6px">
+                  <input id="cfgVoiceCloneKey" type="password" placeholder="API Key（选填）" style="flex:1;min-width:0" />
+                  <input id="cfgVoiceCloneId" placeholder="音色/Voice ID" style="flex:1;min-width:0" />
+                </div>
+                <textarea id="cfgOwnerStyle" rows="3" placeholder="当事人说话风格..." style="margin-bottom:8px"></textarea>
+                <div class="row nowrap">
+                  <button class="btn sm sky" onclick="previewCfgVoice()">说明</button>
+                  <button class="btn primary" style="flex:1" onclick="saveVoiceStyleConfig()">💾 保存风格配置</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- MISC-4: 微信半自动控制台 + 查看最近一次指令执行回执置底同布局 (#4) -->
+            <details class="drawer-sub" id="miscWechatDrawer">
+              <summary><span>💬 微信与通话控制台（半自动优先）</span><span class="badge sky" id="wcDirectBadge">直回 0</span></summary>
+              <div class="drawer-body" id="vizWechatWrap">
+                <div class="item-sub" id="wcDirectListHint" style="margin-bottom:8px">所有发送与通话前均弹确认卡；主动发消息默认走微信系统分享（你选人并点发送）。</div>
+                <div class="seg" id="wcSubModeSeg" style="margin-bottom:9px">
+                  <button type="button" class="seg-btn active" data-val="chat" onclick="setWcSubMode('chat')">💬 发消息</button>
+                  <button type="button" class="seg-btn" data-val="call" onclick="setWcSubMode('call')">📞 打电话</button>
+                  <button type="button" class="seg-btn" data-val="diag" onclick="setWcSubMode('diag')">🔬 诊断/归档</button>
+                </div>
+                <div id="wcPanelChat">
+                  <input id="wcTargetInput" placeholder="精确备注名 / 群名（留空直接拉起微信分享选人）" style="margin-bottom:7px" />
+                  <textarea id="wcMsgInput" rows="2" placeholder="输入消息正文..." style="margin-bottom:8px"></textarea>
+                  <div class="row nowrap" style="margin-bottom:8px">
+                    <button class="btn primary" style="flex:1" onclick="runWcSend(true)">✋ 半自动分享发</button>
+                    <button class="btn sm sky" onclick="runWcSend(false)">⚡ 智能发</button>
+                  </div>
+                  <div class="list-item" style="margin-bottom:7px;padding:8px 10px">
+                    <div class="row nowrap" style="justify-content:space-between;align-items:center">
+                      <div><div class="item-title" style="margin:0;font-size:12px">全自动无障碍状态机（可选）</div><div class="item-sub" id="wcAutoModeDesc">当前：默认关闭</div></div>
+                      <button class="btn xs" id="btnToggleWcAuto" onclick="toggleWcAutoSend()">已关闭</button>
+                    </div>
+                  </div>
+                  <div class="item-sub" id="wcLastResultBox" style="color:#cfd6e4"></div>
+                </div>
+                <div id="wcPanelCall" style="display:none">
+                  <input id="wcCallTarget" placeholder="精确微信备注名，或蜂窝手机号" style="margin-bottom:7px" />
+                  <div class="row nowrap" style="margin-bottom:8px">
+                    <button class="btn sm amber" style="flex:1" onclick="runWcCall('phone')">☎️ 蜂窝电话</button>
+                    <button class="btn sm mint" style="flex:1" onclick="runWcCall('voice')">🎙️ 微信语音</button>
+                    <button class="btn sm sky" style="flex:1" onclick="runWcCall('video')">📹 微信视频</button>
+                  </div>
+                  <div class="list-item" style="margin-bottom:0;padding:8px 10px">
+                    <div class="row nowrap" style="justify-content:space-between;align-items:center">
+                      <div class="item-sub" id="wcCallPermSub" style="margin:0">蜂窝直拨权限：未授权</div>
+                      <button class="btn xs sky" id="btnCallPhonePerm" onclick="requestCallPhonePerm()">授权直拨</button>
+                    </div>
+                  </div>
+                </div>
+                <div id="wcPanelDiag" style="display:none">
+                  <div class="list-item" style="margin-bottom:8px">
+                    <div class="item-title" style="margin-bottom:4px">真机排查探针</div>
+                    <div class="item-sub" id="wcDiagSummaryText" style="white-space:pre-line;color:#cfd6e4">加载中...</div>
+                  </div>
+                  <div class="row nowrap" style="margin-bottom:8px">
+                    <button class="btn sm mint" style="flex:1" onclick="runWcHealthCheck()">🩺 检测节点可读性</button>
+                    <button class="btn sm sky" style="flex:1" onclick="exportWcDiag()">🔬 导出诊断报告</button>
+                  </div>
+                  <input id="wcScrapeChat" placeholder="按会话筛选本地通知消息（留空归档全部）" style="margin-bottom:7px" />
+                  <div class="row nowrap" style="margin-bottom:8px">
+                    <button class="btn sm" style="flex:1" onclick="runWcScrape(false)">📥 归档到知识库</button>
+                    <button class="btn sm sky" onclick="runWcScrape(true)">☁️ 确认后传飞书</button>
+                  </div>
+                  <button class="btn sm mint full" onclick="runWcTimelineExtract()">🗓️ 提取项目时间线</button>
+                </div>
+
+                <!-- 微信时间线 & 最近本地捕获 -->
+                <details class="drawer-sub" style="margin-top:9px">
+                  <summary><span>🗓️ 微信项目时间线</span><span class="mono-meta" id="wcTimelineCount">0 个</span></summary>
+                  <div class="drawer-body">
+                    <details id="wcAddTimelineDetails" class="drawer-sub">
+                      <summary><span>＋ 手动添加时间线节点</span></summary>
+                      <div class="drawer-body">
+                        <input id="tlProject" placeholder="项目名称" style="margin-bottom:6px" />
+                        <div class="row nowrap" style="margin-bottom:6px">
+                          <input id="tlChat" placeholder="精确微信群名/备注" style="flex:1;min-width:0" />
+                          <input id="tlTarget" placeholder="提及对象" style="flex:1;min-width:0" />
+                        </div>
+                        <input id="tlMilestone" placeholder="推进节点事项" style="margin-bottom:6px" />
+                        <button type="button" class="date-pick-bar" style="width:100%;margin-bottom:6px" onclick="openWheelPickerFor('tlRemindAt','tlRemindLabel')">
+                          <span id="tlRemindLabel">选择提醒时间</span><span class="tri">▼</span>
+                        </button>
+                        <input id="tlRemindAt" type="hidden" value="" />
+                        <textarea id="tlDraft" rows="2" placeholder="温和提醒文案（留空自动起草）" style="margin-bottom:7px"></textarea>
+                        <button class="btn primary full" onclick="addWcTimeline()">✨ 保存节点</button>
+                      </div>
+                    </details>
+                    <div id="wcTimelineList"></div>
+                  </div>
+                </details>
+
+                <details class="drawer-sub">
+                  <summary><span>📨 最近本地捕获的微信通知消息</span><span class="mono-meta" id="wcMsgCount">0 条</span></summary>
+                  <div class="drawer-body"><div id="wcRecentMsgList"></div></div>
+                </details>
+
+                <!-- #4: 查看最近一次指令执行回执放在微信-最近本地捕获下方，完全相同的布局与形式! -->
+                <details class="drawer-sub" id="cmdResultDetails" style="margin-bottom:0">
+                  <summary><span>📋 最近一次指令执行回执与微信备注</span></summary>
+                  <div class="drawer-body">
+                    <div id="agentLog" class="log-box" style="margin-bottom:7px">等待指令...</div>
+                    <div class="row nowrap">
+                      <button class="btn sm sky" style="flex:1" onclick="openWeChatContactModal()">👤 添加微信备注/群名映射</button>
+                      <button class="btn sm danger" onclick="abortRun()">■ 急停</button>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </details>
+
+            <!-- MISC-5: 离线修改布局 & 心仪布局同步 (#19 / #26) -->
+            <details class="drawer-sub" id="miscLayoutDrawer">
+              <summary><span>🧩 修改布局（离线按页 / 跨页 / 拓展）</span><span class="badge sky" id="layoutPresetBadge">默认均衡流</span></summary>
+              <div class="drawer-body">
+                <div class="seg" id="layoutEditModeSeg" style="margin-bottom:8px">
+                  <button type="button" class="seg-btn active" data-val="page" onclick="setLayoutEditMode('page')">按页排序</button>
+                  <button type="button" class="seg-btn" data-val="cross" onclick="setLayoutEditMode('cross')">跨页迁移</button>
+                  <button type="button" class="seg-btn" data-val="extra" onclick="setLayoutEditMode('extra')">拓展选项</button>
+                </div>
+                <div id="layoutEditorBody"></div>
+                <details class="drawer-sub" style="margin-top:8px;margin-bottom:0">
+                  <summary><span>✨ 心仪布局同步（AI 记忆个人喜好）</span></summary>
+                  <div class="drawer-body">
+                    <div class="item-sub" style="margin-bottom:7px">挑一套最顺手的布局一键同步（纯离线生效），系统将同步记录你的使用偏好供 AI 辅助排版与排期：</div>
+                    <div class="row" style="gap:6px;margin-bottom:7px">
+                      <button class="btn sm primary" onclick="applyLayoutPreset('极简专注流')">🎯 极简专注流</button>
+                      <button class="btn sm sky" onclick="applyLayoutPreset('全能总控流')">🧭 全能总控流</button>
+                      <button class="btn sm mint" onclick="applyLayoutPreset('复盘成长流')">📚 复盘成长流</button>
+                      <button class="btn sm" onclick="applyLayoutPreset('默认均衡流')">↺ 恢复默认</button>
+                    </div>
+                    <div id="layoutSyncHint" class="item-sub"></div>
+                  </div>
+                </details>
+              </div>
+            </details>
+
+            <!-- MISC-6: J人养成记 (#23) -->
+            <details class="drawer-sub" id="miscJPlanDrawer">
+              <summary><span>🎯 J人养成记（系统框架 · 闯关进度）</span><span class="badge mint" id="jPlanPctBadge">0%</span></summary>
+              <div class="drawer-body">
+                <div class="banner sky" style="margin-bottom:8px;font-size:12px">
+                  <strong>AI 系统框架：</strong>P→J 过渡不靠意志力硬扛，而靠「微启动锚点 → 30% 余量缓冲 → 闭环反馈 → 精力对齐 → 自洽留白」五步自然养成。
+                </div>
+                <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:5px">
+                  <span class="mono-meta" id="jPlanProgressText">已完成 0/5 关</span>
+                  <button class="btn xs primary" onclick="evaluateJPlan()">🤖 AI/离线评估</button>
+                </div>
+                <div class="progress-bar-bg" style="margin-bottom:9px"><div class="progress-bar-fg" id="jPlanProgressBar" style="width:0%"></div></div>
+                <div id="jPlanEvalBox" class="banner mint" style="display:none;white-space:pre-line;font-size:12px"></div>
+                <div id="jPlanList"></div>
+                <details class="drawer-sub" style="margin-top:8px;margin-bottom:0">
+                  <summary><span>＋ 拓展自定义 J 人闯关节点</span></summary>
+                  <div class="drawer-body">
+                    <input id="jpTitle" placeholder="阶段标题（如：Lv.6 晨间10分钟规划）" style="margin-bottom:6px" />
+                    <input id="jpMilestone" placeholder="具体落地目标" style="margin-bottom:6px" />
+                    <input id="jpLogic" placeholder="背后推进逻辑（选填）" style="margin-bottom:6px" />
+                    <textarea id="jpAction" rows="2" placeholder="可执行方案步骤..." style="margin-bottom:7px"></textarea>
+                    <button class="btn sm primary full" onclick="addJPlanCustom()">✨ 加入养成计划</button>
+                  </div>
+                </details>
+              </div>
+            </details>
+
+            <!-- MISC-7: 权限与隐私明细 (#24) -->
+            <details class="drawer-sub" id="miscPrivacyDrawer">
+              <summary><span>🔒 权限与隐私明细（底层架构与边界）</span><span class="badge">透明披露</span></summary>
+              <div class="drawer-body" style="font-size:12px;line-height:1.6;color:#cfd6e4">
+                <div class="banner mint" style="margin-bottom:8px">
+                  <strong>1. 100% 本地沙盒持久化（绝不自动上传）：</strong><br/>
+                  待办、需求史、健康维度、信息源、J人养成记、API Key 保险箱与布局配置全部存储在应用私有 SQLite（<code>codeplant_v1.db</code>）与 <code>SharedPreferences</code>，无中心服务器、零开放端口。
+                </div>
+                <div class="banner amber" style="margin-bottom:8px">
+                  <strong>2. 什么时候可能发生数据出站（潜在隐私边界）：</strong><br/>
+                  • <strong>调用大模型 API 时</strong>：仅当你主动发指令、破局拆解或点 AI 评估时，当前问题与极少量偏好摘要会发往你所选的模型服务商（GLM/DeepSeek/OpenAI 等）。<br/>
+                  • <strong>点击「传飞书 / 同步 Notion / 语雀」时</strong>：仅在你主动点击并确认后，所选摘要会发往对应平台。<br/>
+                  • <strong>使用内置必应浏览器或虫部落/秘塔时</strong>：搜索词与访问请求会直连对应网站。<br/>
+                  • <strong>导出诊断报告时</strong>：节点树与轨迹仅写入本机私有导出目录并复制剪贴板，请勿直接发给无关第三方。
+                </div>
+                <div class="list-item" style="margin-bottom:0">
+                  <div class="item-title" style="margin-bottom:4px">3. 7 项系统权限底层用途</div>
+                  <div class="item-sub">• <strong>无障碍服务</strong>：仅在执行控屏/半自动打开聊天页时按包名硬过滤读取目标窗口；密码框与银行黑名单应用硬拦截不读屏。<br/>• <strong>通知监听</strong>：仅本地记录微信通知摘要与提取官方直回句柄。<br/>• <strong>系统通知 / 忽略电池优化</strong>：保障离线排期与锁屏截止提醒准时到达。<br/>• <strong>应用使用时长（可选）</strong>：仅本机聚合屏幕/听歌时长供健康图表展示。<br/>• <strong>拨打电话 CALL_PHONE（可选）</strong>：仅在你于确认卡点允许后直拨蜂窝电话。<br/>• <strong>安装未知应用</strong>：仅用于本应用固定签名覆盖更新。</div>
+                </div>
+              </div>
+            </details>
+
+            <!-- MISC-8: 诊断与运行日志 (#4) -->
+            <details class="drawer-sub" id="miscDiagDrawer" style="margin-bottom:0">
+              <summary><span>🩺 诊断与运行日志</span></summary>
+              <div class="drawer-body">
+                <div class="row nowrap" style="gap:6px;margin-bottom:8px">
+                  <button class="btn sm sky" style="flex:1" onclick="copyDiagLogs()">📋 复制日志</button>
+                  <button class="btn sm danger" onclick="clearDiagLogs()">清空</button>
+                </div>
+                <div class="seg" id="diagFilterSeg" style="margin-bottom:8px">
+                  <button type="button" class="seg-btn active" data-val="issues" onclick="setDiagFilter('issues')">异常与方案</button>
+                  <button type="button" class="seg-btn" data-val="all" onclick="setDiagFilter('all')">全部日志</button>
+                </div>
+                <div id="diagStructuredBox" style="max-height:220px;overflow-y:auto"></div>
+                <pre id="diagLogsBox" style="display:none"></pre>
+              </div>
+            </details>
           </div>
-          <div id="diagStructuredBox" style="max-height:220px;overflow-y:auto"></div>
-          <pre id="diagLogsBox" style="display:none"></pre>
-        </div>
+        </details>
       </section>
     </main>
 
-    <!-- Minimal Docked Command Composer (zero verbose hint clutter!) + 5-Tab Bar -->
+    <!-- Minimal Docked Command Composer + New 5-Tab Bar (#5 / #9 / #13) -->
     <div class="bottom-wrap">
       <div class="composer-area">
         <div id="liveStrip" class="live-strip">
@@ -1235,16 +1482,16 @@
           <button class="btn sm danger" onclick="abortRun()">■ 停止</button>
         </div>
         <div class="composer-row">
-          <textarea id="chatInput" rows="1" placeholder="输入指令..."></textarea>
+          <textarea id="chatInput" rows="1" placeholder="输入指令（离线可记待办/查需求史）..."></textarea>
           <button class="btn primary" id="sendBtn" style="height:40px;padding:0 15px" onclick="sendChat()">▶</button>
         </div>
       </div>
 
       <nav class="tabbar" role="tablist">
-        <button class="nav-btn active" data-tab="today" onclick="switchTab('today')"><span class="ico">📅</span>今日</button>
+        <button class="nav-btn active" data-tab="today" onclick="switchTab('today')"><span class="ico"><span class="cal-ico" id="liveDayBadge">01</span></span>待办</button>
         <button class="nav-btn" data-tab="viz" onclick="switchTab('viz')"><span class="ico">📊</span>可视化</button>
-        <button class="nav-btn" data-tab="capture" onclick="switchTab('capture')"><span class="ico">🔖</span>收集</button>
-        <button class="nav-btn" data-tab="kb" onclick="switchTab('kb')"><span class="ico">🧠</span>知识库</button>
+        <button class="nav-btn" data-tab="history" onclick="switchTab('history')"><span class="ico">📜</span>需求史</button>
+        <button class="nav-btn" data-tab="kb" onclick="switchTab('kb')"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3a3.5 3.5 0 0 0-3.3 4.6A3.2 3.2 0 0 0 4 10.7a3.3 3.3 0 0 0 1.4 2.7A3.2 3.2 0 0 0 8.5 18H11V4.5A2.5 2.5 0 0 0 9.5 3Z"/><path d="M14.5 3a2.5 2.5 0 0 0-1.5 1.5V12"/><path d="M14.5 3a3.5 3.5 0 0 1 3.3 4.6A3.2 3.2 0 0 1 20 10.7"/><circle cx="17.2" cy="16.5" r="3.2" fill="var(--bg)" stroke="var(--sky)" stroke-width="1.9"/><path d="M19.7 19l2.1 2.1" stroke="var(--sky)" stroke-width="2"/></svg></span>检索库</button>
         <button class="nav-btn" data-tab="settings" onclick="switchTab('settings')"><span class="ico">⚙️</span>设置</button>
       </nav>
     </div>
@@ -1408,7 +1655,7 @@
     let selPri = "P1";
     let selTaskType = "normal";
     let todoFilter = "all";
-    let selPlanMode = "now";
+    let selPlanMode = "balanced";
     let selCapKind = "url";
     let selMetasoScope = "webpage";
     let selKbKind = "all";
@@ -1542,6 +1789,7 @@
       document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
       document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
       if (name === "viz") renderVisualization();
+      if (name === "history") renderHistoryPage();
     }
 
     function setLive(show, text) {
@@ -1584,7 +1832,7 @@
 
     function updateHeaderModelAnimated(modelName, hitPct) {
       const el = document.getElementById("topMeta");
-      const label = `${modelName || "未配模型"} · 缓存 ${hitPct ?? 0}%`;
+      const label = `${modelName || "未配模型"} · 缓存命中 ${hitPct ?? 0}%`;
       if (lastHeaderModel && lastHeaderModel !== modelName) {
         el.classList.remove("model-swapped");
         void el.offsetWidth;
@@ -1638,29 +1886,73 @@
           </div>
         </div>`).join("");
 
+      updateLiveCalendarBadge();
       renderTasks(tasks);
+      renderOverdueSection();
       renderSlots(slots);
+      renderTodoKeywordsCloud(tasks);
+      renderHistoryPage();
       renderPractice(appState.practiceDue || []);
       renderKb(appState.items || []);
       renderSyncStates(appState.syncStates || []);
       renderSettings();
+      renderWechatHub();
+      renderLayoutEditor();
+      renderJPlan();
       renderUpdateCard();
+      applySavedLayoutConfig();
       if (currentTab === "viz") renderVisualization();
     }
 
     // ---------- TAB 1: Tasks + Composite Project Steps + iOS Swipe-to-Delete ----------
+    function formatDueCountdown(dueAt) {
+      if (!dueAt) return { text: "未设截止", cls: "" };
+      const clean = String(dueAt).trim().replace(" ", "T");
+      const parsed = new Date(clean.length === 10 ? clean + "T23:59:00" : clean);
+      if (isNaN(parsed.getTime())) return { text: esc(dueAt), cls: "sky" };
+      const diffMin = Math.round((parsed.getTime() - Date.now()) / 60000);
+      if (diffMin < 0) {
+        const over = Math.abs(diffMin);
+        const txt = over >= 1440 ? `已超时 ${Math.floor(over / 1440)}d ${Math.floor((over % 1440) / 60)}h` : over >= 60 ? `已超时 ${Math.floor(over / 60)}h` : `已超时 ${over}min`;
+        return { text: txt, cls: "danger" };
+      }
+      if (diffMin >= 1440) {
+        const d = Math.floor(diffMin / 1440);
+        const h = Math.floor((diffMin % 1440) / 60);
+        return { text: `剩 ${d}d ${h}h`, cls: "sky" };
+      }
+      if (diffMin >= 60) {
+        const h = Math.floor(diffMin / 60);
+        const m = diffMin % 60;
+        return { text: `剩 ${h}h ${m}m`, cls: "amber" };
+      }
+      return { text: `剩 ${Math.max(1, diffMin)}min`, cls: "danger" };
+    }
+
     function renderTasks(tasks) {
-      const list = tasks.filter((t) => todoFilter === "all" ? true : t.status === todoFilter);
+      const numbered = (tasks || []).map((t, i) => Object.assign({ _seq: i + 1 }, t));
+      const q = (document.getElementById("todoSearchInput")?.value || "").trim().toLowerCase();
+      let list = numbered.filter((t) => todoFilter === "all" ? true : t.status === todoFilter);
+      if (q) {
+        list = list.filter((t) => String(t._seq) === q || `${t._seq}-${t.title} ${t.category || ""} ${t.keywords || ""} ${t.notes || ""}`.toLowerCase().includes(q));
+      }
+      if (todoFilter === "done") {
+        list.sort((a, b) => String(b.completedAt || b.updatedAt || "").localeCompare(String(a.completedAt || a.updatedAt || "")));
+      }
       const box = document.getElementById("tasksList");
+      if (!box) return;
       if (!list.length) {
-        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:12px 0">暂无待办，可在上方新建或底部直接输入指令</div>`;
+        box.innerHTML = `<div class="item-sub" style="text-align:center;padding:12px 0">暂无匹配待办，可在上方新建或输入指令</div>`;
         return;
       }
       box.innerHTML = list.map((t) => {
         const isDone = t.status === "done";
+        const isDoing = t.status === "doing";
         const isBlocked = t.status === "blocked";
         const isProject = t.taskType === "project";
         const steps = t.steps || [];
+        const cd = formatDueCountdown(t.dueAt);
+        const priCls = String(t.priority || "P1").includes("P0") ? "P0" : String(t.priority || "P1").includes("P1") ? "P1" : "P2";
 
         const projectBlock = isProject ? `
           <div style="margin-top:8px;padding-top:7px;border-top:1px dashed rgba(255,255,255,0.09)">
@@ -1686,22 +1978,26 @@
           </div>
         ` : "";
 
-        return `<div class="list-item ${isDone ? "done" : ""}">
-          <div class="item-top">
-            <div class="item-title">${isDone ? "✅ " : isBlocked ? "✦ " : isProject ? "🌿 " : ""}${esc(t.title)}</div>
-            <div class="row nowrap" style="gap:5px;flex-shrink:0">
-              <button class="btn sm ${isDone ? "" : "mint"}" onclick="toggleTask(${t.id}, '${isDone ? "todo" : "done"}')">${isDone ? "撤回" : "✓"}</button>
-              <button class="btn sm amber" onclick="openBlockerModal(${t.id}, '${esc(t.title)}')">破局</button>
-              ${!isProject ? `<button class="btn sm violet" onclick="promoteToProject(${t.id})">项目</button>` : ""}
-              <button class="btn sm danger" onclick="delTask(${t.id})">×</button>
+        return `<div class="list-item ${isDone ? "done" : ""}" ondblclick="onTodoDblClick(event, this, ${t.id})">
+          <div class="item-top" style="align-items:center">
+            <button type="button" class="todo-check-circle ${isDone ? "done" : ""}" title="点击完成/撤回" onclick="toggleTask(${t.id}, '${isDone ? "todo" : "done"}')">${isDone ? "✓" : ""}</button>
+            <div class="item-title" style="flex:1;min-width:0;margin:0 4px"><span class="todo-seq">${t._seq}-</span>${isBlocked ? "✦ " : isProject ? "🌿 " : ""}${esc(t.title)}</div>
+            <div class="row nowrap" style="gap:4px;flex-shrink:0">
+              ${!isDone && !isDoing ? `<button class="btn xs mint" onclick="startTaskToPlan(${t.id})">▶ 启动</button>` : ""}
+              <button class="btn xs sky" onclick="openEditTaskModal(${t.id})">编辑</button>
+              <button class="btn xs amber" onclick="openBlockerModal(${t.id}, '${esc(t.title)}')">破局</button>
+              <button class="btn xs danger" onclick="delTask(${t.id})">×</button>
             </div>
           </div>
+          ${t.notes ? `<div class="item-sub" style="margin-top:4px;color:#cfd6e4">${esc(t.notes)}</div>` : ""}
           ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">待破局点：${esc(t.blocker)}</div>` : ""}
           <div class="badges">
-            <span class="badge ${esc(t.priority)}">${esc(t.priority)}</span>
-            ${isProject ? `<span class="badge violet">项目 · ${steps.length} 环节</span>` : ""}
-            <span class="badge">${t.estimateMin} 分钟</span>
-            ${t.dueAt ? `<span class="badge sky">截止 ${esc(t.dueAt)}</span>` : ""}
+            <span class="badge ${priCls}">${esc(t.priority)}</span>
+            <span class="badge">${esc(t.category || "个人规划")}</span>
+            ${isDoing ? `<span class="badge mint">▶ 已入排期</span>` : !isDone ? `<span class="badge">未启动</span>` : `<span class="badge mint">已完成</span>`}
+            ${isProject ? `<span class="badge violet">项目·${steps.length}步</span>` : ""}
+            ${t.dueAt ? `<span class="badge ${cd.cls}">${cd.text}</span>` : `<span class="badge">未设截止</span>`}
+            ${t.remindEnabled ? `<span class="badge amber">🔔 提醒中</span>` : ""}
           </div>
           ${projectBlock}
         </div>`;
@@ -1920,18 +2216,20 @@
       document.getElementById("vizWatchWrap").style.display = vizMode === "watch" ? "block" : "none";
       document.getElementById("vizChartsWrap").style.display = vizMode === "charts" ? "block" : "none";
       document.getElementById("vizProjectsWrap").style.display = vizMode === "projects" ? "block" : "none";
-      document.getElementById("vizWechatWrap").style.display = vizMode === "wechat" ? "block" : "none";
+      const srcWrap = document.getElementById("vizSourcesWrap");
+      if (srcWrap) srcWrap.style.display = vizMode === "sources" ? "block" : "none";
 
       if (vizMode === "watch") {
         mountWatchConstellation();
         renderVizZoomState();
+        renderGlobalKeywordGalaxy();
       } else if (vizMode === "charts") {
         renderChartsHub();
       } else if (vizMode === "projects") {
         renderStarChainGraph();
         renderProjectChainGraph();
-      } else if (vizMode === "wechat") {
-        renderWechatHub();
+      } else if (vizMode === "sources") {
+        renderInfoSources();
       }
     }
 
@@ -2512,8 +2810,21 @@
       if (vizCategory === "overview" || vizCategory === "health") {
         const dsS = getTopicDataset("sleep");
         const dsW = getTopicDataset("workout");
-        panels.push(`<div class="card"><div class="card-head"><div class="card-title">⌚ 睡眠结构与运动心率</div><button class="btn xs sky" onclick="openHealthLogModal()">＋ 记录</button></div>
-          <div class="chart-box">${renderSvgChart(dsS.series, shapes[1], dsS.unit)}</div>
+        const dims = appState?.healthDimensions || [];
+        const usageOk = Boolean(viz.usagePermissionOk);
+        panels.push(`<div class="card">
+          <div class="card-head"><div class="card-title">💚 健康全景（饮食 · 作息 · 运动 · 学习 · 压力 · 指标）</div><button class="btn xs primary" onclick="openEditHealthDimModal(0)">＋ 拓展</button></div>
+          <div class="row nowrap" style="margin-bottom:10px;gap:6px">
+            <button class="btn sm sky" style="flex:1" onclick="syncMiHealth()">⌚ 同步小米健康</button>
+            <button class="btn sm violet" style="flex:1" onclick="openHealthLogModal()">＋ 记录睡眠/运动</button>
+            <button class="btn sm ${usageOk ? "mint" : ""}" id="btnUsageAuth" onclick="callNative('perm.usageStats')">${usageOk ? "✓ 时长已连" : "📱 时长授权"}</button>
+          </div>
+          ${dims.map((d) => `<div class="list-item" style="cursor:pointer" onclick="openEditHealthDimModal(${d.id})">
+            <div class="item-top"><span class="item-title">${esc(d.icon || "💚")} ${esc(d.title)}</span><span class="badge ${d.dimKey === "stress" ? (d.score >= 7 ? "danger" : "amber") : "mint"}">${d.dimKey === "stress" ? "压力 " + d.score + "/10" : "评分 " + d.score + "/10"}</span></div>
+            <div class="item-sub" style="color:#d6dce8">${esc(d.valueText)}</div>
+            ${d.note ? `<div class="item-sub">${esc(d.note)}</div>` : ""}
+          </div>`).join("")}
+          <div class="chart-box" style="margin-top:10px">${renderSvgChart(dsS.series, shapes[1], dsS.unit)}</div>
           <div class="item-sub" style="margin-top:6px;color:#b8d4ff">${esc(health.sleepAdvice || "")}</div>
           <div class="chart-box" style="margin-top:10px">${renderSvgChart(dsW.series, shapes[2], dsW.unit)}</div>
           <div class="item-sub" style="margin-top:6px;color:#9df2ce">${esc(health.planAdvice || "")}</div>
@@ -3002,7 +3313,29 @@
       const tipEl = document.getElementById("modelFbTip");
       tipEl.textContent = tip || ""; tipEl.style.display = tip ? "block" : "none";
     }
-    function pickPri(v) { selPri = v; setSeg("priSeg", v); }
+    let selPriSet = new Set(["P1"]);
+    function togglePriCombo(v) {
+      if (selPriSet.has(v)) {
+        if (selPriSet.size > 1) selPriSet.delete(v);
+      } else {
+        selPriSet.add(v);
+      }
+      const ordered = ["P0", "P1", "P2"].filter((x) => selPriSet.has(x));
+      selPri = ordered.join("+");
+      document.querySelectorAll("#priComboRow .pri-combo-btn").forEach((b) => b.classList.toggle("active", selPriSet.has(b.dataset.val)));
+      const qMap = {
+        "P0+P1": "第一象限（重要且紧急 · 立即攻克）",
+        "P1": "第二象限（重要不紧急 · 黄金投入）",
+        "P0": "第三象限（紧急不重要 · 快速委派/收口）",
+        "P2": "第四象限（常规日常 · 碎片处理）",
+        "P0+P1+P2": "全维度重点关注",
+        "P0+P2": "限时日常事项",
+        "P1+P2": "长期积累日常"
+      };
+      const hint = document.getElementById("quadrantHint");
+      if (hint) hint.textContent = `当前象限：${selPri}（${qMap[selPri] || "组合象限"}）· 支持多选组合等效四象限`;
+    }
+    function pickPri(v) { selPriSet = new Set(String(v || "P1").split("+")); togglePriCombo(Array.from(selPriSet)[0]); }
     function pickTaskType(v) { selTaskType = v; setSeg("taskTypeSeg", v); }
     function setTodoFilter(v) { todoFilter = v; setSeg("todoFilterSeg", v); renderTasks(appState?.tasks || []); }
     function pickPlanMode(v) { selPlanMode = v; setSeg("planSeg", v); }
@@ -3026,8 +3359,13 @@
       });
       document.getElementById("todoTitle").value = "";
       document.getElementById("todoDue").value = "";
-      document.getElementById("todoDueLabel").textContent = "截止日期";
-      showToast(selTaskType === "project" ? "🌿 已创建项目待办，可点击 ＋ 添加推进环节" : "✅ 已创建待办");
+      document.getElementById("todoDueLabel").textContent = "截止时间";
+      showToast(selTaskType === "project" ? "🌿 已创建项目待办（未启动，点「▶ 启动」自动入排期）" : "✅ 已创建待办（未启动，点「▶ 启动」自动入排期）");
+      refreshStatus();
+    }
+    async function startTaskToPlan(id) {
+      await callNative("task.update", { id, status: "doing" });
+      showToast("▶ 已启动并按时间顺序加入今日排期");
       refreshStatus();
     }
     async function toggleTask(id, status) { await callNative("task.update", { id, status }); refreshStatus(); }
@@ -3050,9 +3388,23 @@
       refreshStatus();
     }
     function renderSlots(slots) {
+      const meta = document.getElementById("planSlotCountMeta");
+      if (meta) meta.textContent = `${(slots || []).length} 块`;
       const box = document.getElementById("planSlotsList");
-      if (!slots.length) return (box.innerHTML = `<div class="item-sub">今日尚未排期，点击上方一键排定（含 30% 缓冲）。</div>`);
-      box.innerHTML = slots.map((s) => `<div class="slot-row ${s.done ? "done" : ""}" onclick="toggleSlot('${esc(s.id)}', ${!s.done})"><div class="slot-time">${esc(s.startTime)}-${esc(s.endTime)}</div><div style="flex:1;font-size:13.5px;min-width:0">${s.done ? "✅" : "⏳"} ${esc(s.title)}</div></div>`).join("");
+      if (!box) return;
+      if (!slots.length) return (box.innerHTML = `<div class="item-sub">今日尚未排期。点击待办旁的「▶ 启动」或上方「AI 三问加权排期」即可生成。</div>`);
+      const taskMap = new Map((appState?.tasks || []).map((t) => [t.id, t]));
+      box.innerHTML = slots.map((s) => {
+        const linked = taskMap.get(s.taskId);
+        const reminding = Boolean(linked?.remindEnabled) && !s.done;
+        const cd = linked?.dueAt ? formatDueCountdown(linked.dueAt) : null;
+        return `<div class="slot-row ${s.done ? "done" : ""} ${reminding ? "reminding" : ""}" onclick="toggleSlot('${esc(s.id)}', ${!s.done})">
+          <button type="button" class="todo-check-circle ${s.done ? "done" : ""}">${s.done ? "✓" : ""}</button>
+          <div class="slot-time">${esc(s.startTime)}-${esc(s.endTime)}</div>
+          <div style="flex:1;font-size:13px;min-width:0">${reminding ? "🔔 " : ""}${esc(s.title)}</div>
+          ${cd ? `<span class="badge ${cd.cls}" style="flex-shrink:0">${cd.text}</span>` : ""}
+        </div>`;
+      }).join("");
     }
     async function genPlan() {
       const payload = selPlanMode === "now" ? { fromNow: true } : { startHour: Number(selPlanMode), fromNow: false };
@@ -3078,24 +3430,138 @@
       const d = new Date(); d.setDate(d.getDate() + days);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     }
-    function openDueDatePicker() {
-      const cur = document.getElementById("todoDue").value || "";
-      const today = fmtDateOffset(0), tomorrow = fmtDateOffset(1), in3 = fmtDateOffset(3), in7 = fmtDateOffset(7);
-      openSheet("📅 选择截止日期", `
-        <div class="row" style="margin-bottom:10px">
-          <button class="btn sm primary" onclick="applyDueDate('${today}')">今天 (${today.slice(5)})</button>
-          <button class="btn sm sky" onclick="applyDueDate('${tomorrow}')">明天 (${tomorrow.slice(5)})</button>
-          <button class="btn sm" onclick="applyDueDate('${in3}')">3天后 (${in3.slice(5)})</button>
-          <button class="btn sm" onclick="applyDueDate('${in7}')">7天后 (${in7.slice(5)})</button>
-          <button class="btn sm danger" onclick="applyDueDate('')">不设截止</button>
+    // iOS 3D Scroll Wheel Time Picker with Web Audio Media-Volume Tick Sound (#15 / #21)
+    let wheelTargetInputId = "todoDue";
+    let wheelTargetLabelId = "todoDueLabel";
+    let wheelAudioCtx = null;
+    let wheelState = { year: new Date().getFullYear(), month: new Date().getMonth() + 1, day: new Date().getDate(), hour: 18, min: 0 };
+
+    function playWheelTick() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!wheelAudioCtx) wheelAudioCtx = new AC();
+        if (wheelAudioCtx.state === "suspended") wheelAudioCtx.resume();
+        const osc = wheelAudioCtx.createOscillator();
+        const gain = wheelAudioCtx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(1180, wheelAudioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(420, wheelAudioCtx.currentTime + 0.018);
+        gain.gain.setValueAtTime(0.08, wheelAudioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, wheelAudioCtx.currentTime + 0.02);
+        osc.connect(gain); gain.connect(wheelAudioCtx.destination);
+        osc.start(); osc.stop(wheelAudioCtx.currentTime + 0.022);
+      } catch (e) {}
+    }
+
+    function openDueDatePicker() { openWheelPickerFor("todoDue", "todoDueLabel"); }
+
+    function openWheelPickerFor(inputId, labelId) {
+      wheelTargetInputId = inputId;
+      wheelTargetLabelId = labelId;
+      const now = new Date();
+      wheelState = { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate(), hour: Math.min(22, now.getHours() + 1), min: 0 };
+      const curVal = document.getElementById(inputId)?.value || "";
+      const m = curVal.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+      if (m) {
+        wheelState.year = Math.max(now.getFullYear(), Number(m[1]));
+        wheelState.month = Number(m[2]);
+        wheelState.day = Number(m[3]);
+        if (m[4] !== undefined) wheelState.hour = Number(m[4]);
+        if (m[5] !== undefined) wheelState.min = Number(m[5]);
+      }
+      openSheet("⏱️ 选择截止时间（滑动带媒体音量拨轮声）", `
+        <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+          <span class="item-sub" style="margin:0">自动过滤过去日期 · 仅显示现在与将来</span>
+          <button class="btn xs" id="wheelYearBtn" onclick="cycleWheelYear()">${wheelState.year}年 ▾</button>
         </div>
-        <div class="item-sub" style="margin-bottom:6px">或手动指定日期（YYYY-MM-DD）：</div>
+        <div class="wheel-wrap">
+          <div class="wheel-col" id="wColMonth" onscroll="onWheelScroll('month', this)"></div>
+          <div class="wheel-col" id="wColDay" onscroll="onWheelScroll('day', this)"></div>
+          <div class="wheel-col" id="wColHour" onscroll="onWheelScroll('hour', this)"></div>
+          <div class="wheel-col" id="wColMin" onscroll="onWheelScroll('min', this)"></div>
+        </div>
         <div class="row nowrap">
-          <input id="manualDueInput" value="${esc(cur || tomorrow)}" placeholder="2026-12-05" style="flex:1" />
-          <button class="btn sm mint" onclick="applyDueDate(document.getElementById('manualDueInput').value.trim())">确定</button>
+          <button class="btn sm danger" onclick="applyWheelPicker('')">清除</button>
+          <button class="btn primary" style="flex:1" onclick="confirmWheelPicker()">✓ 确认时间</button>
         </div>
       `);
+      renderWheelColumns();
     }
+
+    function cycleWheelYear() {
+      const curY = new Date().getFullYear();
+      wheelState.year = wheelState.year >= curY + 2 ? curY : wheelState.year + 1;
+      const btn = document.getElementById("wheelYearBtn");
+      if (btn) btn.textContent = wheelState.year + "年 ▾";
+      playWheelTick();
+      renderWheelColumns();
+    }
+
+    function renderWheelColumns() {
+      const now = new Date();
+      const curY = now.getFullYear(), curM = now.getMonth() + 1, curD = now.getDate();
+      const startM = wheelState.year === curY ? curM : 1;
+      if (wheelState.month < startM) wheelState.month = startM;
+      const months = [];
+      for (let m = startM; m <= 12; m++) months.push(m);
+      const maxD = new Date(wheelState.year, wheelState.month, 0).getDate();
+      const startD = (wheelState.year === curY && wheelState.month === curM) ? curD : 1;
+      if (wheelState.day < startD) wheelState.day = startD;
+      if (wheelState.day > maxD) wheelState.day = maxD;
+      const days = [];
+      for (let d = startD; d <= maxD; d++) days.push(d);
+      const hours = Array.from({ length: 24 }, (_, i) => i);
+      const mins = Array.from({ length: 12 }, (_, i) => i * 5);
+
+      fillWheelCol("wColMonth", months, (v) => String(v).padStart(2, "0") + "月", wheelState.month, "month");
+      fillWheelCol("wColDay", days, (v) => String(v).padStart(2, "0") + "日", wheelState.day, "day");
+      fillWheelCol("wColHour", hours, (v) => String(v).padStart(2, "0") + "时", wheelState.hour, "hour");
+      fillWheelCol("wColMin", mins, (v) => String(v).padStart(2, "0") + "分", Math.floor(wheelState.min / 5) * 5, "min");
+    }
+
+    function fillWheelCol(id, vals, fmt, selectedVal, field) {
+      const col = document.getElementById(id);
+      if (!col) return;
+      col.dataset.vals = JSON.stringify(vals);
+      col.innerHTML = vals.map((v, i) => `<div class="wheel-item ${v === selectedVal ? "sel" : ""}" onclick="snapWheelTo('${field}', '${id}', ${i})">${fmt(v)}</div>`).join("");
+      const idx = Math.max(0, vals.indexOf(selectedVal));
+      col.scrollTop = idx * 38;
+    }
+
+    function snapWheelTo(field, id, idx) {
+      const col = document.getElementById(id);
+      if (!col) return;
+      col.scrollTo({ top: idx * 38, behavior: "smooth" });
+    }
+
+    function onWheelScroll(field, col) {
+      const vals = JSON.parse(col.dataset.vals || "[]");
+      if (!vals.length) return;
+      const idx = Math.max(0, Math.min(vals.length - 1, Math.round(col.scrollTop / 38)));
+      const nextVal = vals[idx];
+      if (wheelState[field] !== nextVal) {
+        wheelState[field] = nextVal;
+        playWheelTick();
+        Array.from(col.children).forEach((el, i) => el.classList.toggle("sel", i === idx));
+        if (field === "month") renderWheelColumns();
+      }
+    }
+
+    function confirmWheelPicker() {
+      const pad = (n) => String(n).padStart(2, "0");
+      const val = `${wheelState.year}-${pad(wheelState.month)}-${pad(wheelState.day)} ${pad(wheelState.hour)}:${pad(wheelState.min)}`;
+      applyWheelPicker(val);
+    }
+
+    function applyWheelPicker(val) {
+      const inp = document.getElementById(wheelTargetInputId);
+      const lbl = document.getElementById(wheelTargetLabelId);
+      if (inp) inp.value = val;
+      if (lbl) lbl.textContent = val ? val.slice(5) : "截止时间";
+      closeSheet();
+    }
+
     function applyDueDate(val) {
       document.getElementById("todoDue").value = val;
       document.getElementById("todoDueLabel").textContent = val ? val.slice(5) : "截止日期";
@@ -3633,8 +4099,582 @@
       refreshStatus();
     }
 
+    // ==================== v1.5.0 New Feature Controllers ====================
+
+    // #9 Dynamic Offline Live-Date Calendar Badge
+    function updateLiveCalendarBadge() {
+      const el = document.getElementById("liveDayBadge");
+      if (el) el.textContent = String(new Date().getDate()).padStart(2, "0");
+    }
+
+    // #12 Double-click Todo -> Select & Pop Floating Copy Button
+    let copyPopText = "";
+    function onTodoDblClick(ev, el, taskId) {
+      const t = (appState?.tasks || []).find((x) => x.id === taskId);
+      if (!t) return;
+      copyPopText = `${t.title}${t.notes ? "\n" + t.notes : ""}${t.dueAt ? "\n截止：" + t.dueAt : ""}`;
+      const pop = document.getElementById("copyPop");
+      const prev = document.getElementById("copyPopPreview");
+      if (!pop || !prev) return;
+      prev.textContent = t.title;
+      pop.style.left = Math.max(12, Math.min(window.innerWidth - 230, (ev.clientX || 80) - 60)) + "px";
+      pop.style.top = Math.max(60, (ev.clientY || 140) - 46) + "px";
+      pop.classList.add("show");
+      try {
+        const range = document.createRange();
+        const titleEl = el.querySelector(".item-title");
+        if (titleEl) { range.selectNodeContents(titleEl); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); }
+      } catch (e) {}
+    }
+    async function confirmCopyPop() {
+      await callNative("clipboard.copy", { text: copyPopText });
+      hideCopyPop();
+      showToast("📋 已一键复制待办文本");
+    }
+    function hideCopyPop() { document.getElementById("copyPop")?.classList.remove("show"); }
+
+    // #13 Interactive Editable Todo Modal + Local/Global MD Export
+    function openEditTaskModal(id) {
+      const t = (appState?.tasks || []).find((x) => x.id === id);
+      if (!t) return;
+      openSheet("✏️ 编辑待办（可追溯 · 自动归类）", `
+        <input id="edTaskTitle" value="${esc(t.title)}" placeholder="标题" style="margin-bottom:7px" />
+        <div class="row nowrap" style="margin-bottom:7px">
+          <input id="edTaskPri" value="${esc(t.priority || "P1")}" placeholder="P0/P1/P2组合" style="width:110px" />
+          <input id="edTaskCat" value="${esc(t.category || "")}" placeholder="归类（自动或手改）" style="flex:1;min-width:0" />
+        </div>
+        <button type="button" class="date-pick-bar" style="width:100%;margin-bottom:7px" onclick="openWheelPickerFor('edTaskDue','edTaskDueLbl')">
+          <span id="edTaskDueLbl">${esc(t.dueAt ? t.dueAt.slice(5) : "设置截止时间")}</span><span class="tri">▼</span>
+        </button>
+        <input id="edTaskDue" type="hidden" value="${esc(t.dueAt || "")}" />
+        <textarea id="edTaskNotes" rows="3" placeholder="备注、经验教训或关联说明..." style="margin-bottom:7px">${esc(t.notes || "")}</textarea>
+        <div class="item-sub" style="margin-bottom:8px">设定：${esc((t.createdAt||"").slice(5,16).replace("T"," "))} · 开始：${esc((t.startedAt||"未启动").slice(5,16).replace("T"," "))} · 完成：${esc((t.completedAt||"未完成").slice(5,16).replace("T"," "))}</div>
+        <div class="row nowrap">
+          <button class="btn primary" style="flex:1" onclick="submitEditTask(${id})">💾 保存修改</button>
+          <button class="btn sm sky" onclick="exportSingleTaskMd(${id})">📤 导出MD</button>
+        </div>
+      `);
+    }
+    async function submitEditTask(id) {
+      await callNative("task.update", {
+        id,
+        title: document.getElementById("edTaskTitle").value.trim(),
+        priority: document.getElementById("edTaskPri").value.trim() || "P1",
+        category: document.getElementById("edTaskCat").value.trim(),
+        dueAt: document.getElementById("edTaskDue").value.trim(),
+        notes: document.getElementById("edTaskNotes").value.trim()
+      });
+      closeSheet();
+      showToast("✅ 待办已更新并重新关联关键词");
+      refreshStatus();
+    }
+    async function exportSingleTaskMd(id) {
+      const res = await callNative("task.exportMd", { ids: [id] });
+      showToast(res.message || "已导出单条 Markdown");
+    }
+    async function exportTasksMd(globalAll) {
+      let ids = [];
+      if (!globalAll) {
+        const q = (document.getElementById("todoSearchInput")?.value || document.getElementById("histQuery")?.value || "").trim().toLowerCase();
+        ids = (appState?.tasks || []).filter((t, i) => !q || String(i + 1) === q || `${t.title} ${t.category} ${t.keywords} ${t.notes}`.toLowerCase().includes(q)).map((t) => t.id);
+      }
+      const res = await callNative("task.exportMd", { ids });
+      showToast(res.message || "✅ Markdown 已导出并复制剪贴板");
+    }
+
+    // #3 Overdue section inside Today tab
+    function renderOverdueSection() {
+      const overdue = appState?.vizDashboard?.tasksAnalytics?.overdue || [];
+      const badge = document.getElementById("overdueBadgeMeta");
+      if (badge) badge.textContent = `${overdue.length} 项`;
+      const box = document.getElementById("overdueSummaryList");
+      if (!box) return;
+      if (!overdue.length) {
+        box.innerHTML = `<div class="item-sub" style="color:var(--mint)">🎉 当前无逾期待办，节奏保持得很好！</div>`;
+        return;
+      }
+      box.innerHTML = overdue.map((o) => `<div class="list-item"><div class="item-title">⏰ ${esc(o.title)}</div><div class="item-sub" style="color:var(--amber)">归因：${esc(o.reason)}</div><div class="item-sub" style="color:var(--mint)">可行方案：${esc(o.suggestion)}</div></div>`).join("");
+    }
+
+    // #20 AI 3-Question Weighted Pre-Schedule Wizard + Weights / Score / Comp Coefficients
+    function openAiScheduleWizard() {
+      const sp = appState?.schedulePrefs || {};
+      const strategyLabel = selPlanMode === "will" ? "🎯 强意愿优先" : selPlanMode === "sprint" ? "🔥 截止冲刺" : "⚖️ 均衡节流";
+      openSheet("⚡ AI 排期前置三问（记住偏好 · 计算权重系数）", `
+        <div class="banner sky" style="font-size:12px;margin-bottom:9px">当前排期策略：<strong>${strategyLabel}</strong> · 回答 3 个关键问题后将计算紧迫度/重要度/意愿/精力权重、综合评分系数与拖延补偿系数。</div>
+        <div class="item-sub" style="margin-bottom:5px;color:var(--ink);font-weight:600">1. 今天整体精力与专注水位如何？</div>
+        <div class="seg" id="wizEnergySeg" style="margin-bottom:9px">
+          <button type="button" class="seg-btn ${sp.energyLevel === "high" ? "active" : ""}" data-val="high" onclick="pickWizEnergy('high')">🔥 精力充沛</button>
+          <button type="button" class="seg-btn ${!sp.energyLevel || sp.energyLevel === "medium" ? "active" : ""}" data-val="medium" onclick="pickWizEnergy('medium')">⚖️ 正常平稳</button>
+          <button type="button" class="seg-btn ${sp.energyLevel === "low" ? "active" : ""}" data-val="low" onclick="pickWizEnergy('low')">🌙 偏累低电量</button>
+        </div>
+        <div class="item-sub" style="margin-bottom:5px;color:var(--ink);font-weight:600">2. 今天「强意愿想攻克」vs「弱意愿易拖延」的关键词？</div>
+        <input id="wizStrong" value="${esc(sp.strongWill || "")}" placeholder="强意愿关键词（逗号分隔，如：布局, 需求）" style="margin-bottom:6px" />
+        <input id="wizWeak" value="${esc(sp.weakWill || "")}" placeholder="弱意愿关键词（系统自动加 1.15x 补偿缓冲）" style="margin-bottom:9px" />
+        <div class="item-sub" style="margin-bottom:5px;color:var(--ink);font-weight:600">3. 今天是否有固定会议 / 不可被打断时段？</div>
+        <input id="wizBusy" value="${esc(sp.busyWindow || "")}" placeholder="例如：14:00-15:30 开会（可留空）" style="margin-bottom:10px" />
+        <button class="btn primary full" onclick="runAiWeightedSchedule()">✨ 计算权重系数并生成今日排期</button>
+      `);
+    }
+    let wizEnergyVal = "medium";
+    function pickWizEnergy(v) { wizEnergyVal = v; setSeg("wizEnergySeg", v); }
+    async function runAiWeightedSchedule() {
+      const strategy = (selPlanMode === "will" || selPlanMode === "sprint") ? selPlanMode : "balanced";
+      const plan = await callNative("plan.weightedGenerate", {
+        strategy,
+        energyLevel: wizEnergyVal,
+        strongWill: document.getElementById("wizStrong")?.value.trim() || "",
+        weakWill: document.getElementById("wizWeak")?.value.trim() || "",
+        busyWindow: document.getElementById("wizBusy")?.value.trim() || ""
+      });
+      closeSheet();
+      const b = document.getElementById("planWeightBanner");
+      if (b && plan.modelMeta) {
+        b.style.display = "block";
+        b.innerHTML = `<strong>📊 排期权重与系数：</strong>${esc(plan.modelMeta.summary)}<br/><span style="color:var(--mint)">🤖 建议：${esc(plan.aiCoachTip || "")}</span>`;
+      }
+      document.getElementById("planConflict").innerHTML = plan.conflictWarning ? `<div class="banner amber">${esc(plan.conflictWarning)}</div>` : "";
+      showToast(`✅ 已按加权模型排定 ${plan.slots?.length || 0} 个时间块`);
+      refreshStatus();
+    }
+
+    // #21 Schedule Deadline Reminder Selector (Wobble + Lock-screen Notification)
+    function openScheduleRemindModal() {
+      const slots = appState?.todayPlan?.slots || [];
+      const taskMap = new Map((appState?.tasks || []).map((t) => [t.id, t]));
+      const items = slots.map((s) => taskMap.get(s.taskId)).filter((t, i, arr) => t && arr.indexOf(t) === i);
+      if (!items.length) return showToast("当前今日排期暂无待办，请先点击待办「▶ 启动」或生成排期", true);
+      openSheet("🔔 选择排期提醒（到期晃动 + 锁屏通知）", `
+        <div class="item-sub" style="margin-bottom:9px">勾选的排期待办将在界面柔和晃动提示，锁屏时由系统在锁屏页弹出截止提醒：</div>
+        ${items.map((t) => `<div class="list-item" style="cursor:pointer" onclick="toggleTaskRemind(${t.id}, ${!t.remindEnabled})">
+          <div class="item-top"><span class="item-title">${t.remindEnabled ? "🔔" : "🔕"} ${esc(t.title)}</span><span class="badge ${t.remindEnabled ? "amber" : ""}">${t.remindEnabled ? "提醒中" : "点击开启"}</span></div>
+          <div class="item-sub">截止时间：${esc(t.dueAt || "未设（建议先编辑截止时间）")}</div>
+        </div>`).join("")}
+      `);
+    }
+    async function toggleTaskRemind(id, enabled) {
+      await callNative("task.update", { id, remindEnabled: Boolean(enabled) });
+      showToast(enabled ? "🔔 已开启截止提醒（界面晃动 + 锁屏推送）" : "已关闭该项提醒");
+      closeSheet();
+      refreshStatus();
+    }
+
+    // #28 Todo Keywords Visualization & #8 Global Historical Keyword Galaxy
+    function collectKeywords(includeGlobal) {
+      const freq = new Map();
+      const bump = (kw, weight, src) => {
+        const clean = String(kw || "").trim();
+        if (clean.length < 2 || clean.length > 14) return;
+        if (!freq.has(clean)) freq.set(clean, { kw: clean, count: 0, sources: new Set() });
+        const o = freq.get(clean);
+        o.count += weight;
+        o.sources.add(src);
+      };
+      (appState?.tasks || []).forEach((t) => {
+        bump(t.category, 2, "待办");
+        String(t.keywords || "").split(/[,，s]+/).forEach((k) => bump(k, 2, "待办"));
+      });
+      if (includeGlobal) {
+        (appState?.items || []).forEach((it) => {
+          bump(it.category, 1, "检索库");
+          String(it.tags || "").split(/[,，s]+/).forEach((k) => bump(k, 2, "检索库"));
+        });
+        (appState?.vizDashboard?.vizNodes || []).forEach((n) => {
+          bump(n.title, 3, "星盘");
+          bump(n.category, 2, "星盘");
+          bump(n.topic, 2, "星盘");
+        });
+        (appState?.infoSources || []).forEach((s) => bump(s.category, 1, "信息源"));
+        (appState?.healthDimensions || []).forEach((h) => bump(h.title.slice(0, 6), 1, "健康"));
+      }
+      return Array.from(freq.values()).sort((a, b) => b.count - a.count).slice(0, 42);
+    }
+
+    function renderTodoKeywordsCloud(tasks) {
+      const list = collectKeywords(false);
+      const meta = document.getElementById("todoKwCountMeta");
+      if (meta) meta.textContent = `${list.length} 词`;
+      const box = document.getElementById("todoKeywordsCloud");
+      if (!box) return;
+      if (!list.length) { box.innerHTML = `<div class="item-sub">新建待办后将自动抽取全部历史与当前关键词。</div>`; return; }
+      box.innerHTML = list.map((k) => {
+        const fs = Math.min(16, 11 + k.count);
+        return `<span class="kw-bubble" style="font-size:${fs}px;padding:${Math.round(fs*0.32)}px ${Math.round(fs*0.72)}px" onclick="jumpKeywordToHistory('${esc(k.kw).replace(/'/g, "\'")}')">#${esc(k.kw)} <small style="opacity:.68">${k.count}</small></span>`;
+      }).join("");
+    }
+
+    function renderGlobalKeywordGalaxy() {
+      const list = collectKeywords(true);
+      const meta = document.getElementById("globalKwCountMeta");
+      if (meta) meta.textContent = `${list.length} 词`;
+      const box = document.getElementById("globalKeywordGalaxy");
+      if (!box) return;
+      if (!list.length) { box.innerHTML = `<div class="item-sub">日常记录待办、想法、笔记与信息源后，这里将生长出你的思想关键词星云。</div>`; return; }
+      const palettes = [
+        "rgba(255,90,38,0.16);border-color:rgba(255,90,38,0.45);color:#ffc2ab",
+        "rgba(88,166,255,0.14);border-color:rgba(88,166,255,0.42);color:#bfe0ff",
+        "rgba(46,229,157,0.14);border-color:rgba(46,229,157,0.42);color:#a7f4d4",
+        "rgba(167,139,250,0.15);border-color:rgba(167,139,250,0.44);color:#ddd0ff",
+        "rgba(245,166,35,0.14);border-color:rgba(245,166,35,0.42);color:#fae0a8"
+      ];
+      box.innerHTML = list.map((k, i) => {
+        const fs = Math.min(18, 11.5 + Math.min(6.5, k.count * 0.9));
+        const st = palettes[i % palettes.length];
+        return `<span class="kw-bubble" style="background:${st};font-size:${fs}px;padding:${Math.round(fs*0.36)}px ${Math.round(fs*0.78)}px" onclick="focusVizBySearchQuery('${esc(k.kw).replace(/'/g, "\'")}')">${esc(k.kw)} <small style="opacity:.7">×${k.count}</small></span>`;
+      }).join("");
+    }
+
+    function jumpKeywordToHistory(kw) {
+      switchTab("history");
+      const inp = document.getElementById("histQuery");
+      if (inp) inp.value = kw;
+      renderHistoryPage();
+    }
+
+    // #13 Dedicated Requirement History Page (Obsidian-style Timeline + Bidirectional Keyword Graph + Lessons)
+    let histView = "timeline";
+    function setHistView(v) { histView = v; setSeg("histViewSeg", v); renderHistoryPage(); }
+    function clearHistFilter() { const i = document.getElementById("histQuery"); if (i) i.value = ""; renderHistoryPage(); }
+    function renderHistoryPage() {
+      const box = document.getElementById("histContent");
+      const sum = document.getElementById("histSummaryLine");
+      if (!box) return;
+      const tasks = (appState?.tasks || []).map((t, i) => Object.assign({ _seq: i + 1 }, t));
+      const q = (document.getElementById("histQuery")?.value || "").trim().toLowerCase();
+      const filtered = q ? tasks.filter((t) => String(t._seq) === q || `${t.title} ${t.category} ${t.keywords} ${t.notes} ${t.blocker}`.toLowerCase().includes(q)) : tasks;
+      const doneCnt = filtered.filter((t) => t.status === "done").length;
+      if (sum) sum.textContent = `共 ${filtered.length} 条需求档案 · 已闭环 ${doneCnt} 条 · 可随时按序号/关键词溯源与导出 Markdown`;
+
+      if (!filtered.length) { box.innerHTML = `<div class="empty">暂无匹配的需求历史记录。</div>`; return; }
+
+      if (histView === "timeline") {
+        box.innerHTML = `<div class="chain-rail">${filtered.slice().reverse().map((t) => {
+          const kws = String(t.keywords || "").split(",").filter(Boolean);
+          return `<div class="chain-node" style="border-color:${t.status === "done" ? "rgba(46,229,157,0.42)" : "rgba(88,166,255,0.34)"}">
+            <div class="item-top"><span class="item-title"><span class="todo-seq">${t._seq}-</span>${esc(t.title)}</span><button class="btn xs sky" onclick="openEditTaskModal(${t.id})">编辑/导出</button></div>
+            <div class="item-sub" style="margin-top:4px">设定：${esc((t.createdAt||"").slice(5,16).replace("T"," "))} → 启动：${esc((t.startedAt||"未启动").slice(5,16).replace("T"," "))} → 截止：${esc(t.dueAt||"未设")} → 完成：${esc((t.completedAt||"进行中").slice(5,16).replace("T"," "))}</div>
+            ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">⚡ 坑点/阻塞：${esc(t.blocker)}</div>` : ""}
+            ${t.notes ? `<div class="item-sub" style="color:#cfd6e4">📝 经验备注：${esc(t.notes)}</div>` : ""}
+            <div class="badges" style="margin-top:5px">${kws.map((k) => `<span class="star-link-chip" onclick="jumpKeywordToHistory('${esc(k).replace(/'/g, "\'")}')">[[${esc(k)}]]</span>`).join("")}</div>
+          </div>`;
+        }).join("")}</div>`;
+      } else if (histView === "graph") {
+        const kwMap = new Map();
+        filtered.forEach((t) => {
+          const kws = [t.category, ...String(t.keywords || "").split(",")].map((s) => String(s || "").trim()).filter(Boolean);
+          Array.from(new Set(kws)).forEach((k) => {
+            if (!kwMap.has(k)) kwMap.set(k, []);
+            kwMap.get(k).push(t);
+          });
+        });
+        const entries = Array.from(kwMap.entries()).sort((a, b) => b[1].length - a[1].length);
+        box.innerHTML = entries.map(([kw, arr]) => `<details class="drawer-sub">
+          <summary><span>🕸️ [[${esc(kw)}]]</span><span class="badge sky">${arr.length} 条关联</span></summary>
+          <div class="drawer-body">${arr.map((t) => `<div class="list-item" onclick="openEditTaskModal(${t.id})" style="cursor:pointer"><div class="item-title"><span class="todo-seq">${t._seq}-</span>${esc(t.title)}</div><div class="item-sub">${esc(t.status)} · 截止 ${esc(t.dueAt||"未设")}</div></div>`).join("")}</div>
+        </details>`).join("");
+      } else {
+        const lessons = filtered.filter((t) => t.blocker || t.notes || (t.steps || []).some((s) => s.problem || s.solution));
+        if (!lessons.length) { box.innerHTML = `<div class="empty">暂无经验之谈。给待办填写「破局」或「备注」后会自动沉淀到这里，避免重复踩坑！</div>`; return; }
+        box.innerHTML = lessons.map((t) => `<div class="list-item">
+          <div class="item-top"><span class="item-title">💎 ${t._seq}- ${esc(t.title)}</span><span class="badge violet">${esc(t.category||"经验")}</span></div>
+          ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">踩坑/阻塞：${esc(t.blocker)}</div>` : ""}
+          ${t.notes ? `<div class="item-sub" style="color:var(--mint)">复盘经验：${esc(t.notes)}</div>` : ""}
+        </div>`).join("");
+      }
+    }
+
+    // #6 Info Sources + Built-in Bing Browser
+    function renderInfoSources() {
+      const list = appState?.infoSources || [];
+      const box = document.getElementById("infoSourcesGroups");
+      if (!box) return;
+      if (!list.length) { box.innerHTML = `<div class="empty">暂无信息源，点击下方「＋ 添加自定义信息源」无限拓展。</div>`; return; }
+      const groups = new Map();
+      list.forEach((s) => {
+        const c = s.category || "默认分组";
+        if (!groups.has(c)) groups.set(c, []);
+        groups.get(c).push(s);
+      });
+      let out = "";
+      groups.forEach((arr, cat) => {
+        out += `<details class="drawer-sub" open>
+          <summary><span>📁 ${esc(cat)}</span><span class="badge sky">${arr.length} 个</span></summary>
+          <div class="drawer-body"><div class="row" style="gap:7px">${arr.map((s) => `
+            <div class="list-item" style="flex:1 1 46%;min-width:130px;margin-bottom:0;padding:9px 10px">
+              <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+                <strong style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.icon||"🌐")} ${esc(s.title)}</strong>
+                <button class="btn xs danger" style="padding:2px 6px" onclick="deleteInfoSource(${s.id})">×</button>
+              </div>
+              ${s.note ? `<div class="item-sub" style="font-size:11px;margin-bottom:6px">${esc(s.note)}</div>` : ""}
+              <button class="btn xs sky full" onclick="openBingBrowser('${esc(s.url).replace(/'/g, "\'")}')">🚀 必应直达</button>
+            </div>`).join("")}</div></div>
+        </details>`;
+      });
+      box.innerHTML = out;
+    }
+    async function openBingBrowser(url) { await callNative("browser.open", { url: url || "https://cn.bing.com" }); }
+    function quickOpenBingInput() {
+      const q = (document.getElementById("bingQuickInput")?.value || "").trim();
+      const target = !q ? "https://cn.bing.com" : (/^https?:\/\//i.test(q) ? q : "https://cn.bing.com/search?q=" + encodeURIComponent(q));
+      openBingBrowser(target);
+    }
+    async function saveInfoSource() {
+      const title = document.getElementById("srcTitleInput").value.trim();
+      const url = document.getElementById("srcUrlInput").value.trim();
+      if (!url) return showToast("请输入目标链接地址", true);
+      await callNative("infoSource.save", {
+        icon: document.getElementById("srcIconInput").value.trim() || "🌐",
+        title: title || url,
+        url,
+        category: document.getElementById("srcCatInput").value.trim() || "自定义",
+        note: document.getElementById("srcNoteInput").value.trim()
+      });
+      ["srcTitleInput", "srcUrlInput", "srcCatInput", "srcNoteInput"].forEach((id) => { document.getElementById(id).value = ""; });
+      document.getElementById("addInfoSourceDrawer").open = false;
+      showToast("✅ 已添加到信息源");
+      refreshStatus();
+    }
+    async function deleteInfoSource(id) { await callNative("infoSource.delete", { id }); showToast("已移除该信息源"); refreshStatus(); }
+
+    // #25 Editable Health Dimensions Modal
+    function openEditHealthDimModal(id) {
+      const d = (appState?.healthDimensions || []).find((x) => x.id === id) || { id: 0, dimKey: "custom", title: "", icon: "💚", valueText: "", score: 7, note: "" };
+      openSheet(id ? `💚 编辑健康项：${d.title}` : "＋ 新增健康拓展维度", `
+        <div class="row nowrap" style="margin-bottom:7px">
+          <input id="hdIcon" value="${esc(d.icon || "💚")}" style="width:52px;text-align:center" />
+          <input id="hdTitle" value="${esc(d.title)}" placeholder="维度名称（如：饮水量 / 冥想 / 体检）" style="flex:1;min-width:0" />
+        </div>
+        <input id="hdVal" value="${esc(d.valueText)}" placeholder="当前状态/餐盘记录/指标数据..." style="margin-bottom:7px" />
+        <div class="row nowrap" style="margin-bottom:7px;align-items:center">
+          <span class="item-sub" style="margin:0">${d.dimKey === "stress" ? "当前压力值 (1-10)：" : "状态评分 (1-10)："}</span>
+          <input id="hdScore" type="number" min="1" max="10" value="${d.score || 7}" style="width:68px;text-align:center" />
+        </div>
+        <textarea id="hdNote" rows="2" placeholder="压力源头、饮食搭配或改进笔记..." style="margin-bottom:9px">${esc(d.note || "")}</textarea>
+        <div class="row nowrap">
+          <button class="btn primary" style="flex:1" onclick="saveHealthDim(${d.id}, '${esc(d.dimKey || "custom")}')">💾 保存</button>
+          ${d.id ? `<button class="btn sm danger" onclick="deleteHealthDim(${d.id})">删除</button>` : ""}
+        </div>
+      `);
+    }
+    async function saveHealthDim(id, dimKey) {
+      const title = document.getElementById("hdTitle").value.trim();
+      if (!title) return showToast("请输入维度名称", true);
+      await callNative("healthDim.save", {
+        id, dimKey, title,
+        icon: document.getElementById("hdIcon").value.trim() || "💚",
+        valueText: document.getElementById("hdVal").value.trim(),
+        score: Number(document.getElementById("hdScore").value || 7),
+        note: document.getElementById("hdNote").value.trim()
+      });
+      closeSheet(); showToast("✅ 健康记录已离线保存"); refreshStatus();
+    }
+    async function deleteHealthDim(id) { await callNative("healthDim.delete", { id }); closeSheet(); showToast("已删除该健康维度"); refreshStatus(); }
+
+    // #11 5-Tap Version Rollback Easter Egg (5 taps within 5 seconds!)
+    let verTapTimestamps = [];
+    function onVersionAreaTap() {
+      const now = Date.now();
+      verTapTimestamps = verTapTimestamps.filter((ts) => now - ts <= 5000);
+      verTapTimestamps.push(now);
+      if (verTapTimestamps.length >= 5) {
+        verTapTimestamps = [];
+        openRollbackDrawer();
+      }
+    }
+    async function openRollbackDrawer() {
+      const dr = document.getElementById("rollbackDrawer");
+      const listEl = document.getElementById("rollbackList");
+      if (!dr || !listEl) return;
+      dr.style.display = "block";
+      listEl.innerHTML = `<div class="item-sub">⏳ 正在拉取历史发布版本列表...</div>`;
+      showToast("🔓 已解锁隐藏「版本回溯」功能");
+      const res = await callNative("update.listVersions");
+      const versions = res.versions || [];
+      if (!versions.length) {
+        listEl.innerHTML = `<div class="item-sub">${esc(res.message || "暂未获取到历史版本（离线或网络受限）")}</div>`;
+        return;
+      }
+      listEl.innerHTML = versions.map((v, idx) => `<div class="list-item" style="padding:8px 10px">
+        <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+          <strong style="font-size:12.5px">${esc(v.tag)} ${v.isCurrent ? "（当前）" : idx === 1 ? "（上一版本）" : ""}</strong>
+          <span class="mono-meta">${esc(v.publishedAt)}</span>
+        </div>
+        <div class="item-sub" style="font-size:11.5px;margin-bottom:6px">${esc(v.notes || "历史发布版本")}</div>
+        ${v.isCurrent ? `<span class="badge mint">正在使用</span>` : `<button class="btn xs amber" onclick="triggerRollback('${esc(v.versionName)}', '${esc(v.webBundleUrl||"")}', '${esc(v.apkUrl||"")}')">⏮️ 回溯到此版本</button>`}
+      </div>`).join("");
+    }
+    function closeRollbackDrawer() { const dr = document.getElementById("rollbackDrawer"); if (dr) dr.style.display = "none"; }
+    async function triggerRollback(ver, webUrl, apkUrl) {
+      showToast(`⏳ 正在拉取 v${ver} 回溯包...`);
+      const res = await callNative("update.rollback", { versionName: ver, webBundleUrl: webUrl, apkUrl });
+      showToast(res.message || res.error || "回溯操作已处理", !res.ok);
+      if (res.ok) { updateUiState = "ready_to_restart"; renderUpdateCard(); triggerRestartButtonPulse(); }
+    }
+
+    // #19 & #26 Offline Layout Editor (Per-page / Cross-page / Presets Sync)
+    let layoutEditMode = "page";
+    function setLayoutEditMode(m) { layoutEditMode = m; setSeg("layoutEditModeSeg", m); renderLayoutEditor(); }
+    function getAllLayoutModules() {
+      return Array.from(document.querySelectorAll("[data-mod-id]")).map((el) => ({
+        id: el.dataset.modId,
+        title: el.dataset.modTitle || el.dataset.modId,
+        pageId: el.closest(".page")?.dataset.pageId || "today",
+        open: el.open
+      }));
+    }
+    function renderLayoutEditor() {
+      const badge = document.getElementById("layoutPresetBadge");
+      if (badge) badge.textContent = appState?.layoutPresetName || "默认均衡流";
+      const box = document.getElementById("layoutEditorBody");
+      if (!box) return;
+      const mods = getAllLayoutModules();
+      if (layoutEditMode === "page") {
+        box.innerHTML = `<div class="item-sub" style="margin-bottom:7px">调整同页卡片上下顺序（实时离线生效并记住）：</div>` +
+          mods.map((m) => `<div class="list-item" style="padding:7px 9px;margin-bottom:6px">
+            <div class="row nowrap" style="justify-content:space-between;align-items:center">
+              <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.title)} <small style="color:var(--muted)">[${esc(m.pageId)}]</small></span>
+              <div class="row nowrap" style="gap:4px">
+                <button class="btn xs" onclick="moveLayoutMod('${m.id}', -1)">↑</button>
+                <button class="btn xs" onclick="moveLayoutMod('${m.id}', 1)">↓</button>
+              </div>
+            </div>
+          </div>`).join("");
+      } else if (layoutEditMode === "cross") {
+        box.innerHTML = `<div class="item-sub" style="margin-bottom:7px">跨页迁移：将任意模块挪到另一页（离线保存）：</div>` +
+          mods.map((m) => `<div class="list-item" style="padding:7px 9px;margin-bottom:6px">
+            <div class="item-title" style="font-size:12px;margin-bottom:5px">${esc(m.title)}（当前：${esc(m.pageId)}）</div>
+            <div class="row nowrap" style="gap:4px">
+              <button class="btn xs ${m.pageId==="today"?"primary":""}" onclick="moveModToPage('${m.id}','today')">待办</button>
+              <button class="btn xs ${m.pageId==="viz"?"primary":""}" onclick="moveModToPage('${m.id}','viz')">可视化</button>
+              <button class="btn xs ${m.pageId==="history"?"primary":""}" onclick="moveModToPage('${m.id}','history')">需求史</button>
+              <button class="btn xs ${m.pageId==="kb"?"primary":""}" onclick="moveModToPage('${m.id}','kb')">检索库</button>
+              <button class="btn xs ${m.pageId==="settings"?"primary":""}" onclick="moveModToPage('${m.id}','settings')">设置</button>
+            </div>
+          </div>`).join("");
+      } else {
+        box.innerHTML = `<div class="banner sky" style="font-size:12px">预留拓展选项：支持一键全部折叠或展开当前页大功能块，后续可扩展自定义快捷面板与手势热区。</div>
+          <div class="row nowrap" style="gap:6px">
+            <button class="btn sm" style="flex:1" onclick="setAllDrawersOpen(false)">📦 全部收起</button>
+            <button class="btn sm sky" style="flex:1" onclick="setAllDrawersOpen(true)">📂 全部展开</button>
+          </div>`;
+      }
+    }
+    async function moveLayoutMod(modId, dir) {
+      const el = document.querySelector(`[data-mod-id="${modId}"]`);
+      if (!el || !el.parentElement) return;
+      if (dir < 0 && el.previousElementSibling?.dataset?.modId) el.parentElement.insertBefore(el, el.previousElementSibling);
+      else if (dir > 0 && el.nextElementSibling?.dataset?.modId) el.parentElement.insertBefore(el.nextElementSibling, el);
+      await persistCurrentLayout("自定义布局");
+      renderLayoutEditor();
+    }
+    async function moveModToPage(modId, targetPageId) {
+      const el = document.querySelector(`[data-mod-id="${modId}"]`);
+      const targetPage = document.getElementById("page-" + targetPageId);
+      if (!el || !targetPage) return;
+      targetPage.appendChild(el);
+      await persistCurrentLayout("自定义跨页布局");
+      showToast(`✅ 已迁移至「${targetPageId}」页`);
+      renderLayoutEditor();
+    }
+    function setAllDrawersOpen(isOpen) {
+      document.querySelectorAll("details.drawer-card").forEach((d) => { d.open = Boolean(isOpen); });
+      showToast(isOpen ? "已展开所有大功能模块" : "已全部收起为简洁折叠态");
+    }
+    async function persistCurrentLayout(presetName) {
+      const placements = {};
+      document.querySelectorAll("[data-mod-id]").forEach((el, idx) => {
+        placements[el.dataset.modId] = { page: el.closest(".page")?.dataset.pageId || "today", order: idx };
+      });
+      await callNative("layout.save", { layoutConfig: { placements }, presetName });
+    }
+    async function applyLayoutPreset(name) {
+      const home = {
+        "mod-todo-list": "today", "mod-overdue-card": "today", "mod-plan-card": "today", "mod-todo-viz": "today",
+        "vizExtendDetails": "viz", "mod-capture": "kb", "mod-practice": "kb", "mod-chongbuluo": "kb", "mod-metaso": "kb",
+        "mod-local-kb": "kb", "mod-sync-states": "kb", "mod-connectors": "kb", "mod-perms": "settings", "mod-models": "settings"
+      };
+      Object.entries(home).forEach(([id, p]) => {
+        const el = document.querySelector(`[data-mod-id="${id}"]`);
+        const pg = document.getElementById("page-" + p);
+        if (el && pg) {
+          pg.appendChild(el);
+          if (name === "极简专注流") el.open = (id === "mod-todo-list" || id === "mod-plan-card");
+          else if (name === "复盘成长流") el.open = (id === "mod-todo-viz" || id === "mod-local-kb");
+          else if (name === "全能总控流") el.open = true;
+          else el.open = false;
+        }
+      });
+      await persistCurrentLayout(name);
+      const hint = document.getElementById("layoutSyncHint");
+      if (hint) hint.textContent = `✓ 已同步「${name}」并记录到个人偏好档案。`;
+      showToast(`✨ 已同步心仪布局：${name}`);
+      refreshStatus();
+    }
+    let layoutAppliedOnce = false;
+    function applySavedLayoutConfig() {
+      if (layoutAppliedOnce) return;
+      const placements = appState?.layoutConfig?.placements;
+      if (!placements) return;
+      layoutAppliedOnce = true;
+      Object.entries(placements).sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).forEach(([id, cfg]) => {
+        const el = document.querySelector(`[data-mod-id="${id}"]`);
+        const pg = document.getElementById("page-" + cfg.page);
+        if (el && pg && el.parentElement !== pg) pg.appendChild(el);
+      });
+    }
+
+    // #23 J人养成记 Controller
+    function renderJPlan() {
+      const stages = appState?.jPlanStages || [];
+      const done = stages.filter((s) => s.completed).length;
+      const pct = stages.length ? Math.round((done * 100) / stages.length) : 0;
+      const badge = document.getElementById("jPlanPctBadge");
+      if (badge) badge.textContent = pct + "%";
+      const txt = document.getElementById("jPlanProgressText");
+      if (txt) txt.textContent = `J人养成闯关进度：${done}/${stages.length} 关（${pct}%）`;
+      const bar = document.getElementById("jPlanProgressBar");
+      if (bar) bar.style.width = pct + "%";
+      const box = document.getElementById("jPlanList");
+      if (!box) return;
+      box.innerHTML = stages.map((s) => `<div class="list-item" style="border-color:${s.completed ? "rgba(46,229,157,0.42)" : "var(--border)"}">
+        <div class="item-top" style="align-items:center">
+          <button type="button" class="todo-check-circle ${s.completed ? "done" : ""}" onclick="toggleJStage(${s.id}, ${!s.completed})">${s.completed ? "✓" : ""}</button>
+          <span class="item-title" style="flex:1;margin:0 6px">${esc(s.stageTitle)} · ${esc(s.milestoneTitle)}</span>
+          <span class="badge sky">可行 ${s.feasibilityPct}%</span>
+        </div>
+        ${s.logicNote ? `<div class="item-sub" style="margin-top:4px;color:#bfe0ff">💡 思路逻辑：${esc(s.logicNote)}</div>` : ""}
+        ${s.actionPlan ? `<div class="item-sub" style="margin-top:3px;color:var(--mint)">✅ 落地动作：${esc(s.actionPlan)}</div>` : ""}
+      </div>`).join("");
+    }
+    async function toggleJStage(id, completed) {
+      await callNative("jplan.toggle", { id, completed });
+      showToast(completed ? "🎉 J人养成通关 +1！" : "已取消该关完成标记");
+      refreshStatus();
+    }
+    async function evaluateJPlan() {
+      const box = document.getElementById("jPlanEvalBox");
+      if (box) { box.style.display = "block"; box.textContent = "⏳ 正在结合你的完成率与偏好进行系统评估..."; }
+      const res = await callNative("jplan.evaluate");
+      if (box) box.textContent = res.evaluation || "评估完成";
+    }
+    async function addJPlanCustom() {
+      const milestoneTitle = document.getElementById("jpMilestone").value.trim();
+      if (!milestoneTitle) return showToast("请输入具体落地目标", true);
+      await callNative("jplan.add", {
+        stageTitle: document.getElementById("jpTitle").value.trim(),
+        milestoneTitle,
+        logicNote: document.getElementById("jpLogic").value.trim(),
+        actionPlan: document.getElementById("jpAction").value.trim(),
+        feasibilityPct: 85
+      });
+      ["jpTitle", "jpMilestone", "jpLogic", "jpAction"].forEach((id) => { document.getElementById(id).value = ""; });
+      showToast("✅ 已新增 J 人养成闯关节点");
+      refreshStatus();
+    }
+
+    updateLiveCalendarBadge();
     refreshStatus();
-    setInterval(refreshStatus, 6000);
+    setInterval(() => { updateLiveCalendarBadge(); refreshStatus(); }, 6000);
   </script>
 </body>
 </html>

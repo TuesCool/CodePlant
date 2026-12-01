@@ -325,6 +325,135 @@ class AppUpdateManager(private val appContext: Context) {
         }
     }
 
+    /**
+     * Lists historical GitHub Releases + locally cached versions for the 5-tap Version Rollback drawer (#11).
+     */
+    suspend fun listReleaseVersions(): JSONObject = withContext(Dispatchers.IO) {
+        val repo = BuildConfig.GITHUB_REPO
+        val out = org.json.JSONArray()
+        val apiBody = httpGetString("https://api.github.com/repos/$repo/releases?per_page=10")
+        if (!apiBody.isNullOrBlank()) {
+            val arr = runCatching { org.json.JSONArray(apiBody) }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val rel = arr.optJSONObject(i) ?: continue
+                    val tag = rel.optString("tag_name")
+                    val verName = tag.removePrefix("v")
+                    val assets = rel.optJSONArray("assets")
+                    var apkUrl = ""
+                    var webUrl = ""
+                    if (assets != null) {
+                        for (j in 0 until assets.length()) {
+                            val a = assets.optJSONObject(j) ?: continue
+                            val n = a.optString("name")
+                            if (n.endsWith(".apk")) apkUrl = a.optString("browser_download_url")
+                            else if (n == "web-index.html") webUrl = a.optString("browser_download_url")
+                        }
+                    }
+                    val code = Regex("Build\\s*(\\d+)").find(rel.optString("name"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    out.put(
+                        JSONObject()
+                            .put("tag", tag)
+                            .put("versionName", verName)
+                            .put("versionCode", code)
+                            .put("notes", rel.optString("body").take(140))
+                            .put("apkUrl", apkUrl)
+                            .put("webBundleUrl", webUrl)
+                            .put("publishedAt", rel.optString("published_at").take(10))
+                            .put("isCurrent", verName == BuildConfig.VERSION_NAME),
+                    )
+                }
+            }
+        }
+        JSONObject()
+            .put("ok", out.length() > 0)
+            .put("currentVersion", BuildConfig.VERSION_NAME)
+            .put("currentCode", BuildConfig.VERSION_CODE)
+            .put("versions", out)
+            .put("message", if (out.length() > 0) "已拉取 ${out.length()} 个历史版本" else "当前离线或暂无法连接 GitHub Releases，连网后可查看全部历史版本")
+    }
+
+    /**
+     * Rolls back Web UI bundle immediately (zero uninstall needed!) or downloads historical APK for manual install.
+     */
+    suspend fun rollbackToVersion(
+        versionName: String,
+        webBundleUrl: String,
+        apkUrl: String,
+        onProgress: (percent: Int, read: Long, total: Long, stage: String) -> Unit,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        if (webBundleUrl.isNotBlank()) {
+            val tmpWeb = File(webPendingDir, "rollback.tmp")
+            var downloaded = false
+            var lastErr = ""
+            for (u in buildCandidateUrls(webBundleUrl)) {
+                onProgress(15, 0, 0, "正在拉取 $versionName 界面包...")
+                val (ok, err) = downloadFileWithProgress(u, tmpWeb, 200_000L) { pct, r, t ->
+                    onProgress(pct, r, t, "下载回溯包 $pct%")
+                }
+                if (ok) {
+                    downloaded = true
+                    break
+                }
+                lastErr = err
+            }
+            if (downloaded && tmpWeb.length() > 1024) {
+                val finalWeb = File(webPendingDir, "index.html")
+                tmpWeb.copyTo(finalWeb, overwrite = true)
+                tmpWeb.delete()
+                prefs.edit()
+                    .putString("pending_type", "web")
+                    .putString("pending_version", versionName)
+                    .putInt("pending_version_code", BuildConfig.VERSION_CODE)
+                    .putString("pending_notes", "已准备回溯界面至 v$versionName（点击重启立即生效，保留全部数据）")
+                    .apply()
+                onProgress(100, finalWeb.length(), finalWeb.length(), "回溯包就绪")
+                return@withContext JSONObject()
+                    .put("ok", true)
+                    .put("mode", "web_rollback_ready")
+                    .put("version", versionName)
+                    .put("message", "✅ 已下载 v$versionName 回溯包，请点击「立即重启生效」完成版本回溯（所有本地数据与 Key 完整保留）")
+            }
+            tmpWeb.delete()
+            if (apkUrl.isBlank()) {
+                return@withContext JSONObject().put("ok", false).put("error", "回溯包下载失败：$lastErr")
+            }
+        }
+        if (apkUrl.isNotBlank()) {
+            val destApk = File(updatesDir, "CodePlant-rollback-$versionName.apk")
+            var downloaded = false
+            var lastErr = ""
+            for (u in buildCandidateUrls(apkUrl)) {
+                onProgress(10, 0, 0, "正在下载 v$versionName 历史安装包...")
+                val (ok, err) = downloadFileWithProgress(u, destApk, 8_500_000L) { pct, r, t ->
+                    onProgress(pct, r, t, "下载历史 APK $pct%")
+                }
+                if (ok) {
+                    downloaded = true
+                    break
+                }
+                lastErr = err
+            }
+            if (downloaded) {
+                prefs.edit()
+                    .putString("pending_type", "apk")
+                    .putString("pending_version", versionName)
+                    .putInt("pending_version_code", BuildConfig.VERSION_CODE + 1)
+                    .putString("pending_apk_path", destApk.absolutePath)
+                    .putString("pending_notes", "历史版本 v$versionName APK 已下载到 ${destApk.name}（注：Android 系统禁止直接低版本覆盖高版本，如需完整降级请先导出备份）")
+                    .apply()
+                onProgress(100, destApk.length(), destApk.length(), "历史 APK 已就绪")
+                return@withContext JSONObject()
+                    .put("ok", true)
+                    .put("mode", "apk_downloaded")
+                    .put("filePath", destApk.absolutePath)
+                    .put("message", "✅ 已下载 v$versionName 安装包到本机；若需界面回溯建议选择含 Web 包的版本可直接无损切换。")
+            }
+            return@withContext JSONObject().put("ok", false).put("error", "历史安装包下载失败：$lastErr")
+        }
+        JSONObject().put("ok", false).put("error", "该版本缺少可回溯的安装包或界面包")
+    }
+
     private fun buildCandidateUrls(rawUrl: String): List<String> {
         val list = mutableListOf(rawUrl)
         if (rawUrl.startsWith("https://github.com/")) {

@@ -1041,6 +1041,70 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             .put("groups", groups)
     }
 
+    suspend fun generateAiWeightedSchedule(
+        strategy: String,
+        energyLevel: String,
+        strongWill: String,
+        weakWill: String,
+        busyWindow: String,
+    ): JSONObject {
+        // Persist preference memory offline so both offline engine & LLM remember!
+        val prefObj = JSONObject()
+            .put("strategy", strategy)
+            .put("energyLevel", energyLevel)
+            .put("strongWill", strongWill)
+            .put("weakWill", weakWill)
+            .put("busyWindow", busyWindow)
+            .put("updatedAt", CodePlantDb.isoNow())
+        cfg.schedulePrefsJson = prefObj.toString()
+
+        val plan = db.generateWeightedDailyPlan(strategy, energyLevel, strongWill, weakWill, busyWindow)
+        // Optional AI coaching note (gracefully skipped when offline or unconfigured)
+        val sys = "你是个人时间管理教练。结合用户偏好（${cfg.preferencesMd.take(180)}）、今日精力($energyLevel)、强意愿($strongWill)、弱意愿($weakWill)、固定打断($busyWindow)，用60字内给出排期落地微建议。"
+        val msgs = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", sys))
+            .put(JSONObject().put("role", "user").put("content", "模型参数：${plan.optJSONObject("modelMeta")?.optString("summary")}"))
+        val aiRes = runCatching { llm.chatWithFailover(msgs, null, 180) }.getOrNull()
+        val aiTip = if (aiRes?.ok == true && aiRes.text.isNotBlank()) {
+            aiRes.text.trim().take(160)
+        } else {
+            "已按本地加权模型完成排期：优先在精力高点攻克高分项，弱意愿项已自动施加补偿余量，建议先做 15 分钟起手式。"
+        }
+        plan.put("aiCoachTip", aiTip)
+        return plan
+    }
+
+    suspend fun evaluateJPlanWithAi(): JSONObject {
+        val stages = db.listJPlanStages()
+        var doneCount = 0
+        val total = stages.length()
+        for (i in 0 until total) {
+            if (stages.getJSONObject(i).optBoolean("completed")) doneCount++
+        }
+        val pct = if (total > 0) (doneCount * 100 / total) else 0
+        val tasks = db.listTasks("all")
+        var taskDone = 0
+        for (i in 0 until tasks.length()) {
+            if (tasks.getJSONObject(i).optString("status") == "done") taskDone++
+        }
+        val sys = "你是温和务实的习惯养成专家。请基于用户的 J 人养成进度($doneCount/$total 关，$pct%)、待办完成($taskDone/${tasks.length()})与个人偏好(${cfg.preferencesMd.take(160)})，输出 180 字以内的系统框架评估：包含『当前推进节奏』『核心可行动作』『可执行度评分(%)』『自然过渡建议』，避免说教。"
+        val msgs = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", sys))
+            .put(JSONObject().put("role", "user").put("content", "请结合我当前状态评估 J 人养成记下一步。"))
+        val res = runCatching { llm.chatWithFailover(msgs, null, 320) }.getOrNull()
+        val text = if (res?.ok == true && res.text.isNotBlank()) {
+            res.text.trim()
+        } else {
+            "【离线系统评估 · 进度 $pct%】\n• 推进节奏：已完成 $doneCount/$total 个 J 人核心锚点，累计闭环 $taskDone 项待办。\n• 可执行度：88%（小步微启动 + 30% 缓冲）。\n• 下一步落地：今天选 1 条最想推进的待办设好截止时间并点「▶ 启动」，睡前在「需求史」记 1 句经验即可自然进阶。"
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("progressPct", pct)
+            .put("completedStages", doneCount)
+            .put("totalStages", total)
+            .put("evaluation", text)
+    }
+
     fun getFullStatusJson(): JSONObject = JSONObject().apply {
         val shizuku = ShizukuBridge.state.value
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -1099,6 +1163,12 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put("pendingConfirmations", policy.listPendingJson())
         put("runLogs", db.listRunLogs(60))
         put("vizDashboard", analytics.buildDashboardJson())
+        put("infoSources", db.listInfoSources())
+        put("healthDimensions", db.listHealthDimensions())
+        put("jPlanStages", db.listJPlanStages())
+        put("layoutConfig", runCatching { JSONObject(cfg.layoutConfigJson) }.getOrElse { JSONObject() })
+        put("layoutPresetName", cfg.layoutPresetName)
+        put("schedulePrefs", runCatching { JSONObject(cfg.schedulePrefsJson) }.getOrElse { JSONObject() })
         put(
             "connectors",
             JSONObject()
