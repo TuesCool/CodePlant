@@ -613,12 +613,23 @@
     </div>
   </div>
 
+  <!-- Dedicated Top-Layer Wheel Picker Sheet (never overwrites Edit Task / Edit Slot modal! #5) -->
+  <div id="wheelSheetMask" class="sheet-mask" style="z-index:10050" onclick="if(event.target===this) closeWheelSheet()">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <strong id="wheelSheetTitle" style="font-size:15px">⏱️ 选择时间</strong>
+        <button class="btn sm" onclick="closeWheelSheet()">关闭</button>
+      </div>
+      <div id="wheelSheetBody" class="sheet-body"></div>
+    </div>
+  </div>
+
   <div class="app-shell">
     <!-- Top Status Header -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-txt">
-          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.5.1</span></div>
+          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.5.2</span></div>
           <div class="brand-sub" id="topMeta">glm-4.5 · 缓存命中 0%</div>
         </div>
       </div>
@@ -633,6 +644,20 @@
     <main class="stage">
       <!-- Global Confirmation Box (WeChat / Music Download Approval / Sensitive Ops) -->
       <div id="globalConfirmBox"></div>
+
+      <!-- Live AI Assistant Reply Card (visible right away whenever bottom command runs! #7) -->
+      <div id="aiReplyCard" class="card" style="display:none;border-color:rgba(88,166,255,0.38);background:linear-gradient(180deg,rgba(18,26,40,0.96),rgba(14,17,24,0.98))">
+        <div class="card-head" style="margin-bottom:7px">
+          <div class="card-title" style="font-size:13.5px;color:#bfe0ff" id="aiReplyHead">🤖 AI 管家回复</div>
+          <button class="btn xs" onclick="closeAiReplyCard()">收起</button>
+        </div>
+        <div id="aiReplyBody" class="item-sub" style="white-space:pre-wrap;color:var(--ink);font-size:13px;line-height:1.58;max-height:240px;overflow-y:auto;margin-bottom:8px"></div>
+        <div class="row nowrap" style="gap:6px">
+          <button class="btn xs mint" onclick="saveLastAiReplyToKb()">📥 存检索库</button>
+          <button class="btn xs sky" onclick="pushLastAiReplyToGithub()">🐙 推 GitHub</button>
+          <button class="btn xs" onclick="copyLastAiReply()">📋 复制</button>
+        </div>
+      </div>
 
       <!-- TAB 1: 待办 (动态日期图标 · 全默认折叠 · 四象限组合 · 启动入排期 · 倒计时 · AI加权排期 · 提醒晃动 · 待办可视化) -->
       <section id="page-today" class="page active" data-page-id="today">
@@ -1102,10 +1127,22 @@
                 <button class="btn sm mint" onclick="syncConn('obsidian')">导入笔记</button>
               </div>
             </div>
-            <div class="list-item" style="margin-bottom:0">
+            <div class="list-item">
               <div class="item-title" style="margin-bottom:6px">秘塔 AI API Key</div>
               <input id="connMetasoKey" type="password" placeholder="mk-..." style="margin-bottom:6px" />
               <button class="btn sm" onclick="saveConn('metaso')">保存秘塔 Key</button>
+            </div>
+            <div class="list-item" style="margin-bottom:0">
+              <div class="item-title" style="margin-bottom:6px">GitHub 仓库同步（AI 自动推送 Markdown）</div>
+              <div class="row nowrap" style="margin-bottom:6px">
+                <input id="connGithubRepo" placeholder="owner/repo（如 TuesCool/CodePlant）" style="flex:1;min-width:0" />
+                <input id="connGithubBranch" placeholder="main" style="width:74px" />
+              </div>
+              <input id="connGithubToken" type="password" placeholder="GitHub Personal Access Token (ghp_...)" style="margin-bottom:6px" />
+              <div class="row">
+                <button class="btn sm" onclick="saveConn('github')">保存</button>
+                <button class="btn sm sky" onclick="testConn('github')">测连通</button>
+              </div>
             </div>
           </div>
         </details>
@@ -1733,22 +1770,29 @@
     window.__onNativeEvent = function (event, data) {
       if (event === "task_start") {
         setLive(true, "🤖 执行中：" + (data.input || "").slice(0, 28));
+        showAiReplyCard("🤖 正在思考与执行：" + (data.input || "").slice(0, 24), "⏳ 正在调用大模型与内部工具...");
         appendLog("\n🧑 你: " + data.input + "\n🤖 Agent: ");
       } else if (event === "step") {
         setLive(true, "⚙️ " + (data.label || ""));
+        showAiReplyCard("⚙️ 执行中", (data.label || "") + "...");
         appendLog("\n[步骤] " + data.label);
       } else if (event === "done") {
         setLive(false, "");
-        appendLog("\n" + (data.text || "完成") + "\n");
-        showToast(data.text ? data.text.slice(0, 38) : "✅ 执行完成");
+        const replyTxt = data.text || "已完成。";
+        lastAiReplyText = replyTxt;
+        showAiReplyCard("🤖 AI 管家回复", replyTxt);
+        appendLog("\n" + replyTxt + "\n");
+        showToast(replyTxt.slice(0, 38));
         refreshStatus();
       } else if (event === "aborted") {
         setLive(false, "");
+        showAiReplyCard("🛑 已中止", data.reason || "已中止当前操作");
         appendLog("\n🛑 " + (data.reason || "已中止") + "\n");
         showToast("🛑 已中止当前操作");
         refreshStatus();
       } else if (event === "error") {
         setLive(false, "");
+        showAiReplyCard("❌ 执行异常", data.error || "执行失败");
         appendLog("\n❌ " + (data.error || "执行异常") + "\n");
         showToast(data.error || "执行失败", true);
         refreshStatus();
@@ -1769,6 +1813,8 @@
     };
 
     window.__onAndroidBack = function () {
+      const wSheet = document.getElementById("wheelSheetMask");
+      if (wSheet && wSheet.classList.contains("open")) { closeWheelSheet(); return true; }
       const sheet = document.getElementById("sheetMask");
       if (sheet.classList.contains("open")) { closeSheet(); return true; }
       if (currentTab === "viz" && vizZoomStack.length > 0) { stepBackVizLevel(); return true; }
@@ -1957,7 +2003,15 @@
       else openProjectStepIds.delete(taskId);
     }
 
+    function computeChronoSeqMap(tasks) {
+      const asc = (tasks || []).slice().sort((a, b) => (a.id || 0) - (b.id || 0));
+      const m = new Map();
+      asc.forEach((t, idx) => m.set(t.id, idx + 1));
+      return m;
+    }
+
     function renderTasks(tasks) {
+      const seqMap = computeChronoSeqMap(tasks);
       const sortedAll = (tasks || []).slice().sort((a, b) => {
         const aDone = a.status === "done" ? 1 : 0;
         const bDone = b.status === "done" ? 1 : 0;
@@ -1968,7 +2022,7 @@
         }
         return (b.id || 0) - (a.id || 0);
       });
-      const numbered = sortedAll.map((t, i) => Object.assign({ _seq: i + 1 }, t));
+      const numbered = sortedAll.map((t) => Object.assign({ _seq: seqMap.get(t.id) || 1 }, t));
       const q = (document.getElementById("todoSearchInput")?.value || "").trim().toLowerCase();
       let list = numbered.filter((t) => todoFilter === "all" ? true : t.status === todoFilter);
       if (q) {
@@ -2039,6 +2093,7 @@
             ${t.remindEnabled ? `<span class="badge amber">🔔 提醒中</span>` : ""}
           </div>
           <div class="todo-actions-row">
+            ${t.linkUrl ? `<button class="btn xs sky" onclick="openBingBrowser('${esc(t.linkUrl).replace(/'/g, "\\'")}')">🔗 直达</button>` : `<button class="btn xs" title="添加直达链接" onclick="openTaskLinkModal(${t.id})">🔗</button>`}
             ${!isDone && !isDoing ? `<button class="btn xs mint" onclick="startTaskToPlan(${t.id})">▶ 启动</button>` : ""}
             <button class="btn xs sky" onclick="openEditTaskModal(${t.id})">编辑</button>
             <button class="btn xs amber" onclick="openBlockerModal(${t.id}, '${esc(t.title)}')">破局</button>
@@ -3052,6 +3107,12 @@
       const conns = appState.connectors || {};
       if (document.activeElement?.id !== "connFeishuWebhook") document.getElementById("connFeishuWebhook").value = conns.feishu?.webhookUrl || "";
       if (document.activeElement?.id !== "connObsPath") document.getElementById("connObsPath").value = conns.obsidian?.vaultPath || "/sdcard/Documents/Obsidian";
+      const ghRepoEl = document.getElementById("connGithubRepo");
+      const ghBranchEl = document.getElementById("connGithubBranch");
+      const ghTokEl = document.getElementById("connGithubToken");
+      if (ghRepoEl && document.activeElement?.id !== "connGithubRepo") ghRepoEl.value = conns.github?.repo || "";
+      if (ghBranchEl && document.activeElement?.id !== "connGithubBranch") ghBranchEl.value = conns.github?.branch || "main";
+      if (ghTokEl && conns.github?.token) ghTokEl.placeholder = `已配置 Token（${conns.github.token}，留空保持不变）`;
 
       const logs = appState.runLogs || [];
       document.getElementById("diagLogsBox").textContent = logs.length
@@ -3443,10 +3504,10 @@
         const linked = taskMap.get(s.taskId);
         const reminding = Boolean(linked?.remindEnabled) && !s.done;
         const cd = linked?.dueAt ? formatDueCountdown(linked.dueAt) : null;
-        return `<div class="slot-row ${s.done ? "done" : ""} ${reminding ? "reminding" : ""}" onclick="toggleSlot('${esc(s.id)}', ${!s.done})">
-          <button type="button" class="todo-check-circle ${s.done ? "done" : ""}">${s.done ? "✓" : ""}</button>
-          <div class="slot-time">${esc(s.startTime)}-${esc(s.endTime)}</div>
-          <div style="flex:1;font-size:13px;min-width:0">${reminding ? "🔔 " : ""}${esc(s.title)}</div>
+        return `<div class="slot-row ${s.done ? "done" : ""} ${reminding ? "reminding" : ""}">
+          <button type="button" class="todo-check-circle ${s.done ? "done" : ""}" onclick="toggleSlot('${esc(s.id)}', ${!s.done})">${s.done ? "✓" : ""}</button>
+          <button type="button" class="btn xs" style="padding:3px 7px;font-family:var(--mono);flex-shrink:0" title="点击修改排期时间" onclick="openEditSlotModal('${esc(s.id)}','${esc(s.title).replace(/'/g, "\\'")}','${esc(s.startTime)}','${esc(s.endTime)}')">${esc(s.startTime)}-${esc(s.endTime)} ✎</button>
+          <div style="flex:1;font-size:13px;min-width:0;cursor:pointer" onclick="toggleSlot('${esc(s.id)}', ${!s.done})">${reminding ? "🔔 " : ""}${esc(s.title)}</div>
           ${cd ? `<span class="badge ${cd.cls}" style="flex-shrink:0">${cd.text}</span>` : ""}
         </div>`;
       }).join("");
@@ -3501,33 +3562,47 @@
 
     function openDueDatePicker() { openWheelPickerFor("todoDue", "todoDueLabel"); }
 
-    function openWheelPickerFor(inputId, labelId) {
+    let wheelTimeOnly = false;
+    function openWheelSheet(title, htmlStr) {
+      document.getElementById("wheelSheetTitle").textContent = title;
+      document.getElementById("wheelSheetBody").innerHTML = htmlStr;
+      document.getElementById("wheelSheetMask").classList.add("open");
+    }
+    function closeWheelSheet() { document.getElementById("wheelSheetMask")?.classList.remove("open"); }
+
+    function openWheelPickerFor(inputId, labelId, timeOnly = false) {
       wheelTargetInputId = inputId;
       wheelTargetLabelId = labelId;
+      wheelTimeOnly = Boolean(timeOnly);
       const now = new Date();
       wheelState = { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate(), hour: Math.min(22, now.getHours() + 1), min: 0 };
       const curVal = document.getElementById(inputId)?.value || "";
-      const m = curVal.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
-      if (m) {
-        wheelState.year = Math.max(now.getFullYear(), Number(m[1]));
-        wheelState.month = Number(m[2]);
-        wheelState.day = Number(m[3]);
-        if (m[4] !== undefined) wheelState.hour = Number(m[4]);
-        if (m[5] !== undefined) wheelState.min = Number(m[5]);
+      if (wheelTimeOnly) {
+        const tm = curVal.match(/^(\d{1,2}):(\d{2})$/);
+        if (tm) { wheelState.hour = Number(tm[1]); wheelState.min = Number(tm[2]); }
+      } else {
+        const m = curVal.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+        if (m) {
+          wheelState.year = Math.max(now.getFullYear(), Number(m[1]));
+          wheelState.month = Number(m[2]);
+          wheelState.day = Number(m[3]);
+          if (m[4] !== undefined) wheelState.hour = Number(m[4]);
+          if (m[5] !== undefined) wheelState.min = Number(m[5]);
+        }
       }
-      openSheet("⏱️ 选择截止时间（滑动带媒体音量拨轮声）", `
-        <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      openWheelSheet(wheelTimeOnly ? "🕒 调整排期时刻" : "⏱️ 选择截止时间（滑动带媒体音量拨轮声）", `
+        ${wheelTimeOnly ? "" : `<div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:8px">
           <span class="item-sub" style="margin:0">自动过滤过去日期 · 仅显示现在与将来</span>
           <button class="btn xs" id="wheelYearBtn" onclick="cycleWheelYear()">${wheelState.year}年 ▾</button>
-        </div>
+        </div>`}
         <div class="wheel-wrap">
-          <div class="wheel-col" id="wColMonth" onscroll="onWheelScroll('month', this)"></div>
-          <div class="wheel-col" id="wColDay" onscroll="onWheelScroll('day', this)"></div>
+          ${wheelTimeOnly ? "" : `<div class="wheel-col" id="wColMonth" onscroll="onWheelScroll('month', this)"></div>
+          <div class="wheel-col" id="wColDay" onscroll="onWheelScroll('day', this)"></div>`}
           <div class="wheel-col" id="wColHour" onscroll="onWheelScroll('hour', this)"></div>
           <div class="wheel-col" id="wColMin" onscroll="onWheelScroll('min', this)"></div>
         </div>
         <div class="row nowrap">
-          <button class="btn sm danger" onclick="applyWheelPicker('')">清除</button>
+          ${wheelTimeOnly ? "" : `<button class="btn sm danger" onclick="applyWheelPicker('')">清除</button>`}
           <button class="btn primary" style="flex:1" onclick="confirmWheelPicker()">✓ 确认时间</button>
         </div>
       `);
@@ -3595,7 +3670,9 @@
 
     function confirmWheelPicker() {
       const pad = (n) => String(n).padStart(2, "0");
-      const val = `${wheelState.year}-${pad(wheelState.month)}-${pad(wheelState.day)} ${pad(wheelState.hour)}:${pad(wheelState.min)}`;
+      const val = wheelTimeOnly
+        ? `${pad(wheelState.hour)}:${pad(wheelState.min)}`
+        : `${wheelState.year}-${pad(wheelState.month)}-${pad(wheelState.day)} ${pad(wheelState.hour)}:${pad(wheelState.min)}`;
       applyWheelPicker(val);
     }
 
@@ -3603,8 +3680,8 @@
       const inp = document.getElementById(wheelTargetInputId);
       const lbl = document.getElementById(wheelTargetLabelId);
       if (inp) inp.value = val;
-      if (lbl) lbl.textContent = val ? val.slice(5) : "截止时间";
-      closeSheet();
+      if (lbl) lbl.textContent = val ? (wheelTimeOnly ? val : val.slice(5)) : "截止时间";
+      closeWheelSheet();
     }
 
     function applyDueDate(val) {
@@ -3841,6 +3918,12 @@
       if (platform === "yuque") patch.token = document.getElementById("connYuqueToken").value.trim();
       if (platform === "obsidian") patch.vaultPath = document.getElementById("connObsPath").value.trim();
       if (platform === "metaso") patch.apiKey = document.getElementById("connMetasoKey").value.trim();
+      if (platform === "github") {
+        patch.repo = document.getElementById("connGithubRepo").value.trim();
+        patch.branch = document.getElementById("connGithubBranch").value.trim() || "main";
+        const gt = document.getElementById("connGithubToken").value.trim();
+        if (gt) patch.token = gt;
+      }
       await callNative("connector.save", { platform, patch }); showToast(`✅ ${platform} 已保存`); refreshStatus();
     }
     async function testConn(p) { const res = await callNative("connector.test", { platform: p }); showToast(res.message, !res.ok); }
@@ -4202,20 +4285,40 @@
       try { window.getSelection()?.removeAllRanges(); } catch (e) {}
     }
 
-    // #13 Interactive Editable Todo Modal + Local/Global MD Export
+    // #6 Multi-Scenario & Domain Categories (custom dark dropdown picker, zero native select!)
+    const TASK_CATEGORIES = [
+      "工作推进", "产品需求", "技术研发", "学习成长", "健康生活", "日常事务",
+      "个人规划", "沟通社交", "财务理财", "灵感创作", "出行安排", "家庭事务"
+    ];
+    function pickEditTaskCat(cat) {
+      const inp = document.getElementById("edTaskCat");
+      if (inp) inp.value = cat;
+      const lbl = document.getElementById("edCatPickedLbl");
+      if (lbl) lbl.textContent = cat;
+      const det = document.getElementById("edCatDropdown");
+      if (det) det.open = false;
+    }
+
+    // #13 / #5 / #6 / #8 Interactive Editable Todo Modal (Wheel Picker opens on top layer, never resets!)
     function openEditTaskModal(id) {
       const t = (appState?.tasks || []).find((x) => x.id === id);
       if (!t) return;
-      openSheet("✏️ 编辑待办（可追溯 · 自动归类）", `
+      const curCat = t.category || "个人规划";
+      openSheet("✏️ 编辑待办（可追溯 · 多场景归类 · 链接直达）", `
         <input id="edTaskTitle" value="${esc(t.title)}" placeholder="标题" style="margin-bottom:7px" />
         <div class="row nowrap" style="margin-bottom:7px">
-          <input id="edTaskPri" value="${esc(t.priority || "P1")}" placeholder="P0/P1/P2组合" style="width:110px" />
-          <input id="edTaskCat" value="${esc(t.category || "")}" placeholder="归类（自动或手改）" style="flex:1;min-width:0" />
+          <input id="edTaskPri" value="${esc(t.priority || "P1")}" placeholder="P0/P1/P2组合" style="width:104px" />
+          <input id="edTaskCat" value="${esc(curCat)}" placeholder="场景/领域标签（可自填或下方挑选）" style="flex:1;min-width:0" />
         </div>
-        <button type="button" class="date-pick-bar" style="width:100%;margin-bottom:7px" onclick="openWheelPickerFor('edTaskDue','edTaskDueLbl')">
+        <details class="drawer-sub" id="edCatDropdown" style="margin-bottom:7px">
+          <summary><span>🏷️ 选择场景与领域：<strong id="edCatPickedLbl">${esc(curCat)}</strong></span></summary>
+          <div class="drawer-body"><div class="row" style="gap:6px">${TASK_CATEGORIES.map((c) => `<button type="button" class="btn xs ${c === curCat ? "primary" : ""}" onclick="pickEditTaskCat('${c}')">${c}</button>`).join("")}</div></div>
+        </details>
+        <button type="button" class="date-pick-bar" style="width:100%;margin-bottom:7px" onclick="openWheelPickerFor('edTaskDue','edTaskDueLbl',false)">
           <span id="edTaskDueLbl">${esc(t.dueAt ? t.dueAt.slice(5) : "设置截止时间")}</span><span class="tri">▼</span>
         </button>
         <input id="edTaskDue" type="hidden" value="${esc(t.dueAt || "")}" />
+        <input id="edTaskLink" value="${esc(t.linkUrl || "")}" placeholder="🔗 关联直达链接 https://...（选填，点待办🔗一键直达）" style="margin-bottom:7px" />
         <textarea id="edTaskNotes" rows="3" placeholder="备注、经验教训或关联说明..." style="margin-bottom:7px">${esc(t.notes || "")}</textarea>
         <div class="item-sub" style="margin-bottom:8px">设定：${esc((t.createdAt||"").slice(5,16).replace("T"," "))} · 开始：${esc((t.startedAt||"未启动").slice(5,16).replace("T"," "))} · 完成：${esc((t.completedAt||"未完成").slice(5,16).replace("T"," "))}</div>
         <div class="row nowrap">
@@ -4231,11 +4334,92 @@
         priority: document.getElementById("edTaskPri").value.trim() || "P1",
         category: document.getElementById("edTaskCat").value.trim(),
         dueAt: document.getElementById("edTaskDue").value.trim(),
+        linkUrl: document.getElementById("edTaskLink").value.trim(),
         notes: document.getElementById("edTaskNotes").value.trim()
       });
       closeSheet();
-      showToast("✅ 待办已更新并重新关联关键词");
+      showToast("✅ 待办已保存生效");
       refreshStatus();
+    }
+
+    // #8 Quick Link Attach Modal per Todo
+    function openTaskLinkModal(id) {
+      const t = (appState?.tasks || []).find((x) => x.id === id);
+      if (!t) return;
+      openSheet("🔗 为待办绑定一键直达链接", `
+        <div class="item-sub" style="margin-bottom:7px">待办：<strong>${esc(t.title)}</strong></div>
+        <input id="quickLinkInput" value="${esc(t.linkUrl || "")}" placeholder="输入 https://...（保存后点击 🔗 直达内置必应浏览器）" style="margin-bottom:9px" />
+        <button class="btn primary full" onclick="saveTaskQuickLink(${id})">💾 保存直达链接</button>
+      `);
+    }
+    async function saveTaskQuickLink(id) {
+      const raw = (document.getElementById("quickLinkInput")?.value || "").trim();
+      const url = raw ? (/^https?:\/\//i.test(raw) ? raw : "https://" + raw) : "";
+      await callNative("task.update", { id, linkUrl: url });
+      closeSheet();
+      showToast(url ? "🔗 直达链接已绑定" : "已清除链接");
+      refreshStatus();
+    }
+
+    // #5 Edit Today Schedule Slot Start/End Time via Top-Layer Wheel Picker
+    function openEditSlotModal(slotId, title, startTime, endTime) {
+      openSheet("🕒 修改今日排期时间", `
+        <div class="item-sub" style="margin-bottom:8px">排期项：<strong>${esc(title)}</strong></div>
+        <div class="row nowrap" style="gap:8px;margin-bottom:10px">
+          <div style="flex:1">
+            <div class="item-sub" style="margin-bottom:4px">开始时间</div>
+            <button type="button" class="date-pick-bar" style="width:100%" onclick="openWheelPickerFor('edSlotStart','edSlotStartLbl',true)">
+              <span id="edSlotStartLbl">${esc(startTime)}</span><span class="tri">▼</span>
+            </button>
+            <input id="edSlotStart" type="hidden" value="${esc(startTime)}" />
+          </div>
+          <div style="flex:1">
+            <div class="item-sub" style="margin-bottom:4px">结束时间</div>
+            <button type="button" class="date-pick-bar" style="width:100%" onclick="openWheelPickerFor('edSlotEnd','edSlotEndLbl',true)">
+              <span id="edSlotEndLbl">${esc(endTime)}</span><span class="tri">▼</span>
+            </button>
+            <input id="edSlotEnd" type="hidden" value="${esc(endTime)}" />
+          </div>
+        </div>
+        <button class="btn primary full" onclick="submitEditSlotTime('${esc(slotId)}')">💾 保存排期时间</button>
+      `);
+    }
+    async function submitEditSlotTime(slotId) {
+      const startTime = document.getElementById("edSlotStart").value.trim();
+      const endTime = document.getElementById("edSlotEnd").value.trim();
+      await callNative("plan.updateSlot", { slotId, startTime, endTime });
+      closeSheet();
+      showToast(`✅ 排期时间已更新为 ${startTime}-${endTime}`);
+      refreshStatus();
+    }
+
+    // #7 Live AI Reply Card Actions
+    let lastAiReplyText = "";
+    function showAiReplyCard(head, body) {
+      const card = document.getElementById("aiReplyCard");
+      const h = document.getElementById("aiReplyHead");
+      const b = document.getElementById("aiReplyBody");
+      if (!card || !h || !b) return;
+      h.textContent = head;
+      b.textContent = body;
+      card.style.display = "block";
+    }
+    function closeAiReplyCard() { const c = document.getElementById("aiReplyCard"); if (c) c.style.display = "none"; }
+    async function copyLastAiReply() {
+      if (!lastAiReplyText) return;
+      await callNative("clipboard.copy", { text: lastAiReplyText });
+      showToast("📋 已复制 AI 回复");
+    }
+    async function saveLastAiReplyToKb() {
+      if (!lastAiReplyText) return;
+      await callNative("item.save", { kind: "kb", category: "notes", title: "AI 整理：" + lastAiReplyText.slice(0, 20), content: lastAiReplyText, tags: "AI整理,问答" });
+      showToast("📥 已保存到本地检索库");
+      refreshStatus();
+    }
+    async function pushLastAiReplyToGithub() {
+      if (!lastAiReplyText) return;
+      const res = await callNative("connector.pushGithub", { title: "AI整理笔记", markdown: lastAiReplyText });
+      showToast(res.message || "已推送 GitHub", !res.ok);
     }
     async function exportSingleTaskMd(id) {
       const res = await callNative("task.exportMd", { ids: [id] });
@@ -4328,12 +4512,29 @@
       refreshStatus();
     }
 
+    // #2 / #3 Clean Keyword Filter (eliminates meaningless fragments like "而且我希" / "不然这个")
+    const KW_STOP_SET = new Set([
+      "而且", "而且我", "而且我希", "我希望", "希望", "不然", "不然这个", "这个", "那个", "这些", "那些",
+      "需要", "完成", "一下", "进行", "处理", "关于", "今天", "明天", "目前", "现在", "当前", "然后",
+      "可以", "应该", "能够", "已经", "还是", "或者", "因为", "所以", "如果", "虽然", "但是", "不过",
+      "就是", "不是", "没有", "不要", "不能", "怎么", "什么", "如何", "一个", "一些", "东西", "地方",
+      "时候", "问题", "事情", "内容", "方面", "这样", "那样", "自己", "我们", "非常", "比较", "可能"
+    ]);
+    function isMeaningfulKeyword(raw) {
+      const s = String(raw || "").trim();
+      if (s.length < 2 || s.length > 12) return false;
+      if (KW_STOP_SET.has(s)) return false;
+      if (/^\d+$/.test(s)) return false;
+      if (/^(而且|不然|我希望|但是|不过|因为|所以|如果|虽然|这个|那个|就是|不是|没有|不要|怎么|什么|如何)/.test(s)) return false;
+      return true;
+    }
+
     // #28 Todo Keywords Visualization & #8 Global Historical Keyword Galaxy
     function collectKeywords(includeGlobal) {
       const freq = new Map();
       const bump = (kw, weight, src) => {
         const clean = String(kw || "").trim();
-        if (clean.length < 2 || clean.length > 14) return;
+        if (!isMeaningfulKeyword(clean)) return;
         if (!freq.has(clean)) freq.set(clean, { kw: clean, count: 0, sources: new Set() });
         const o = freq.get(clean);
         o.count += weight;
@@ -4346,7 +4547,7 @@
       if (includeGlobal) {
         (appState?.items || []).forEach((it) => {
           bump(it.category, 1, "检索库");
-          String(it.tags || "").split(/[,，s]+/).forEach((k) => bump(k, 2, "检索库"));
+          String(it.tags || "").split(/[,，\s]+/).forEach((k) => bump(k, 2, "检索库"));
         });
         (appState?.vizDashboard?.vizNodes || []).forEach((n) => {
           bump(n.title, 3, "星盘");
@@ -4404,51 +4605,120 @@
     let histView = "timeline";
     function setHistView(v) { histView = v; setSeg("histViewSeg", v); renderHistoryPage(); }
     function clearHistFilter() { const i = document.getElementById("histQuery"); if (i) i.value = ""; renderHistoryPage(); }
+    // #4 Curated Reusable Methodologies & Models pinned at top of 经验之谈
+    const BUILTIN_METHODOLOGIES = [
+      {
+        name: "✂️ 需求精简三刀法",
+        target: "需求膨胀 / 范围失控",
+        model: "① 去伪需求（不解决核心痛点先砍）→ ② 缩最小闭环（只留可验证的主路径）→ ③ 定完成标准（验收条件一句话写死）。"
+      },
+      {
+        name: "⚡ 复杂问题 15 分钟破局模型",
+        target: "拖延 / 不知从何下手",
+        model: "把大目标压缩成 15 分钟内必能出结果的第一步（写 1 个最小复现 / 发 1 条确认消息 / 列 3 行框架），先启动再迭代。"
+      },
+      {
+        name: "🧭 四象限 + 30% 缓冲排期法则",
+        target: "计划总崩盘 / 低估耗时",
+        model: "P0+P1 优先攻克，弱意愿任务加 1.15x 心理补偿余量，所有时间块统一预留 30% 缓冲防止连锁延期。"
+      },
+      {
+        name: "🛡️ 高风险操作半自动边界法",
+        target: "自动化易翻车 / 隐私与风控",
+        model: "AI 负责检索、整理、起草与核对，最终关键点击（发消息/付款/外传）由人确认收口，既提效又零误伤。"
+      }
+    ];
+
+    function openAddMethodologyModal() {
+      openSheet("💎 沉淀可复用方法论 / 策略模型", `
+        <input id="methName" placeholder="方法论名称（如：接口联调三步排查法）" style="margin-bottom:7px" />
+        <input id="methTarget" placeholder="适用具体事物/场景（如：跨团队排期延期）" style="margin-bottom:7px" />
+        <textarea id="methBody" rows="3" placeholder="提炼后的核心步骤、判断原则或避坑模型..." style="margin-bottom:9px"></textarea>
+        <button class="btn primary full" onclick="saveUserMethodology()">✨ 置顶保存到经验之谈</button>
+      `);
+    }
+    async function saveUserMethodology() {
+      const name = document.getElementById("methName").value.trim();
+      const target = document.getElementById("methTarget").value.trim();
+      const body = document.getElementById("methBody").value.trim();
+      if (!name || !body) return showToast("请填写方法论名称与核心模型内容", true);
+      await callNative("item.save", {
+        kind: "kb", category: "methodology", title: name,
+        content: (target ? "【适用场景】" + target + "\n" : "") + body,
+        tags: "方法论,策略模型"
+      });
+      closeSheet(); showToast("💎 已置顶保存到经验之谈与检索库"); refreshStatus();
+    }
+
     function renderHistoryPage() {
       const box = document.getElementById("histContent");
       const sum = document.getElementById("histSummaryLine");
       if (!box) return;
-      const tasks = (appState?.tasks || []).map((t, i) => Object.assign({ _seq: i + 1 }, t));
+      const rawTasks = appState?.tasks || [];
+      const seqMap = computeChronoSeqMap(rawTasks);
+      const tasks = rawTasks.slice().sort((a, b) => (b.id || 0) - (a.id || 0)).map((t) => Object.assign({ _seq: seqMap.get(t.id) || 1 }, t));
       const q = (document.getElementById("histQuery")?.value || "").trim().toLowerCase();
       const filtered = q ? tasks.filter((t) => String(t._seq) === q || `${t.title} ${t.category} ${t.keywords} ${t.notes} ${t.blocker}`.toLowerCase().includes(q)) : tasks;
       const doneCnt = filtered.filter((t) => t.status === "done").length;
-      if (sum) sum.textContent = `共 ${filtered.length} 条需求档案 · 已闭环 ${doneCnt} 条 · 可随时按序号/关键词溯源与导出 Markdown`;
-
-      if (!filtered.length) { box.innerHTML = `<div class="empty">暂无匹配的需求历史记录。</div>`; return; }
+      if (sum) sum.textContent = `共 ${filtered.length} 条需求档案 · 已闭环 ${doneCnt} 条 · 永久序号与待办一致`;
 
       if (histView === "timeline") {
-        box.innerHTML = `<div class="chain-rail">${filtered.slice().reverse().map((t) => {
-          const kws = String(t.keywords || "").split(",").filter(Boolean);
+        if (!filtered.length) { box.innerHTML = `<div class="empty">暂无匹配的需求历史记录。</div>`; return; }
+        box.innerHTML = `<div class="chain-rail">${filtered.map((t) => {
+          const kws = String(t.keywords || "").split(",").map((s) => s.trim()).filter(isMeaningfulKeyword);
           return `<div class="chain-node" style="border-color:${t.status === "done" ? "rgba(46,229,157,0.42)" : "rgba(88,166,255,0.34)"}">
-            <div class="item-top"><span class="item-title"><span class="todo-seq">${t._seq}-</span>${esc(t.title)}</span><button class="btn xs sky" onclick="openEditTaskModal(${t.id})">编辑/导出</button></div>
+            <div class="todo-head-row" style="justify-content:space-between">
+              <div class="todo-title-text"><span class="todo-seq">${t._seq}-</span>${esc(t.title)}</div>
+              <button class="btn xs sky" style="flex-shrink:0" onclick="openEditTaskModal(${t.id})">编辑</button>
+            </div>
             <div class="item-sub" style="margin-top:4px">设定：${esc((t.createdAt||"").slice(5,16).replace("T"," "))} → 启动：${esc((t.startedAt||"未启动").slice(5,16).replace("T"," "))} → 截止：${esc(t.dueAt||"未设")} → 完成：${esc((t.completedAt||"进行中").slice(5,16).replace("T"," "))}</div>
+            ${t.linkUrl ? `<div style="margin-top:4px"><button class="btn xs sky" onclick="openBingBrowser('${esc(t.linkUrl).replace(/'/g, "\\'")}')">🔗 打开关联链接</button></div>` : ""}
             ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">⚡ 坑点/阻塞：${esc(t.blocker)}</div>` : ""}
             ${t.notes ? `<div class="item-sub" style="color:#cfd6e4">📝 经验备注：${esc(t.notes)}</div>` : ""}
-            <div class="badges" style="margin-top:5px">${kws.map((k) => `<span class="star-link-chip" onclick="jumpKeywordToHistory('${esc(k).replace(/'/g, "\'")}')">[[${esc(k)}]]</span>`).join("")}</div>
+            ${kws.length ? `<div class="badges" style="margin-top:5px">${kws.map((k) => `<span class="star-link-chip" onclick="jumpKeywordToHistory('${esc(k).replace(/'/g, "\\'")}')">[[${esc(k)}]]</span>`).join("")}</div>` : ""}
           </div>`;
         }).join("")}</div>`;
       } else if (histView === "graph") {
         const kwMap = new Map();
         filtered.forEach((t) => {
-          const kws = [t.category, ...String(t.keywords || "").split(",")].map((s) => String(s || "").trim()).filter(Boolean);
+          const kws = [t.category, ...String(t.keywords || "").split(",")].map((s) => String(s || "").trim()).filter(isMeaningfulKeyword);
           Array.from(new Set(kws)).forEach((k) => {
             if (!kwMap.has(k)) kwMap.set(k, []);
             kwMap.get(k).push(t);
           });
         });
         const entries = Array.from(kwMap.entries()).sort((a, b) => b[1].length - a[1].length);
-        box.innerHTML = entries.map(([kw, arr]) => `<details class="drawer-sub">
-          <summary><span>🕸️ [[${esc(kw)}]]</span><span class="badge sky">${arr.length} 条关联</span></summary>
-          <div class="drawer-body">${arr.map((t) => `<div class="list-item" onclick="openEditTaskModal(${t.id})" style="cursor:pointer"><div class="item-title"><span class="todo-seq">${t._seq}-</span>${esc(t.title)}</div><div class="item-sub">${esc(t.status)} · 截止 ${esc(t.dueAt||"未设")}</div></div>`).join("")}</div>
-        </details>`).join("");
+        if (!entries.length) { box.innerHTML = `<div class="empty">暂无有效核心概念关联。</div>`; return; }
+        box.innerHTML = `<div class="item-sub" style="margin-bottom:8px">已过滤虚词与截断废话，仅保留核心领域与主题概念（跨多条需求的共享概念优先置顶）：</div>` +
+          entries.map(([kw, arr]) => `<details class="drawer-sub">
+            <summary><span>🕸️ [[${esc(kw)}]]</span><span class="badge ${arr.length >= 2 ? "mint" : "sky"}">${arr.length} 条关联</span></summary>
+            <div class="drawer-body">${arr.map((t) => `<div class="list-item" onclick="openEditTaskModal(${t.id})" style="cursor:pointer"><div class="todo-title-text" style="font-size:13px"><span class="todo-seq">${t._seq}-</span>${esc(t.title)}</div><div class="item-sub">${esc(t.category || "个人规划")} · 截止 ${esc(t.dueAt||"未设")}</div></div>`).join("")}</div>
+          </details>`).join("");
       } else {
+        const userMeths = (appState?.items || []).filter((it) => it.category === "methodology" || String(it.tags || "").includes("方法论"));
         const lessons = filtered.filter((t) => t.blocker || t.notes || (t.steps || []).some((s) => s.problem || s.solution));
-        if (!lessons.length) { box.innerHTML = `<div class="empty">暂无经验之谈。给待办填写「破局」或「备注」后会自动沉淀到这里，避免重复踩坑！</div>`; return; }
-        box.innerHTML = lessons.map((t) => `<div class="list-item">
-          <div class="item-top"><span class="item-title">💎 ${t._seq}- ${esc(t.title)}</span><span class="badge violet">${esc(t.category||"经验")}</span></div>
-          ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">踩坑/阻塞：${esc(t.blocker)}</div>` : ""}
-          ${t.notes ? `<div class="item-sub" style="color:var(--mint)">复盘经验：${esc(t.notes)}</div>` : ""}
-        </div>`).join("");
+        const methCards = `
+          <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:7px">
+            <strong style="font-size:13px;color:#bfe0ff">🧭 可复用方法论与实战模型（置顶参考）</strong>
+            <button class="btn xs primary" onclick="openAddMethodologyModal()">＋ 沉淀方法论</button>
+          </div>
+          ${userMeths.map((m) => `<div class="list-item" style="border-color:rgba(46,229,157,0.42)">
+            <div class="item-top"><span class="item-title" style="color:var(--mint)">⭐ ${esc(m.title)}</span><span class="badge mint">个人方法论</span></div>
+            <div class="item-sub" style="white-space:pre-line;color:#d6dce8;margin-top:4px">${esc(m.content)}</div>
+          </div>`).join("")}
+          ${BUILTIN_METHODOLOGIES.map((m) => `<div class="list-item" style="border-color:rgba(88,166,255,0.32)">
+            <div class="item-top"><span class="item-title">${esc(m.name)}</span><span class="badge sky">${esc(m.target)}</span></div>
+            <div class="item-sub" style="color:#cfd6e4;margin-top:4px;line-height:1.55">${esc(m.model)}</div>
+          </div>`).join("")}
+        `;
+        const taskLessonsHtml = lessons.length
+          ? `<div class="item-sub" style="margin:10px 0 6px;font-weight:600;color:var(--ink)">📌 具体需求实战复盘（${lessons.length} 条）</div>` + lessons.map((t) => `<div class="list-item">
+              <div class="item-top"><span class="item-title">💎 ${t._seq}- ${esc(t.title)}</span><span class="badge violet">${esc(t.category||"经验")}</span></div>
+              ${t.blocker ? `<div class="item-sub" style="color:var(--amber)">踩坑/阻塞：${esc(t.blocker)}</div>` : ""}
+              ${t.notes ? `<div class="item-sub" style="color:var(--mint)">复盘经验：${esc(t.notes)}</div>` : ""}
+            </div>`).join("")
+          : `<div class="item-sub" style="margin-top:8px">给待办填写「破局」或「备注」后，具体踩坑复盘会自动汇总在下方。</div>`;
+        box.innerHTML = methCards + taskLessonsHtml;
       }
     }
 

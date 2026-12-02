@@ -412,7 +412,125 @@ class NativeSyncHub(
                 JSONObject().put("ok", true).put("message", "Obsidian 目录有效，发现 ${mdFiles.size} 篇 .md 笔记")
             }
 
+            "github" -> {
+                val token = c.optString("token").trim()
+                val repo = c.optString("repo").trim()
+                if (token.isBlank() || repo.isBlank()) {
+                    return@withContext JSONObject().put("ok", false).put("message", "请先填写 GitHub 仓库（如 owner/repo）与 Personal Access Token")
+                }
+                val req = Request.Builder()
+                    .url("https://api.github.com/repos/$repo")
+                    .header("Authorization", "Bearer $token")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", "CodePlant-Standalone")
+                    .build()
+                runCatching {
+                    http.newCall(req).execute().use { r ->
+                        val j = JSONObject(r.body?.string().orEmpty())
+                        if (!r.isSuccessful) return@use JSONObject().put("ok", false).put("message", "GitHub HTTP ${r.code}: ${j.optString("message")}")
+                        JSONObject().put("ok", true).put("message", "GitHub 仓库已连通：${j.optString("full_name")}（默认分支 ${j.optString("default_branch")}）")
+                    }
+                }.getOrElse { JSONObject().put("ok", false).put("message", "GitHub 异常: ${it.message}") }
+            }
+
             else -> JSONObject().put("ok", true).put("message", "平台配置已记录（可通过控屏或 MCP 协同）")
+        }
+    }
+
+    /**
+     * Fetches readable text content from any webpage or GitHub raw/doc URL so the LLM can read & answer questions (#7).
+     */
+    suspend fun fetchUrlReadableText(rawUrl: String): JSONObject = withContext(Dispatchers.IO) {
+        val url = rawUrl.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+        val ua = "Mozilla/5.0 (Linux; Android 14; Xiaomi 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+        val req = Request.Builder().url(url).header("User-Agent", ua).header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8").build()
+        runCatching {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@use JSONObject().put("ok", false).put("url", url).put("error", "抓取失败 HTTP ${resp.code}")
+                }
+                val raw = resp.body?.string().orEmpty()
+                val title = Regex("<title[^>]*>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE)
+                    .find(raw)?.groupValues?.get(1)?.let { stripHtml(it) }.orEmpty()
+                val bodyText = if (raw.trimStart().startsWith("<")) stripHtml(raw) else raw.trim()
+                JSONObject()
+                    .put("ok", true)
+                    .put("url", url)
+                    .put("title", title.ifBlank { url.take(60) })
+                    .put("content", bodyText.take(6000))
+            }
+        }.getOrElse { e ->
+            JSONObject().put("ok", false).put("url", url).put("error", "抓取异常：${e.message}")
+        }
+    }
+
+    /**
+     * Commits & pushes an AI-organized Markdown document directly into a configured GitHub repository (#7).
+     */
+    suspend fun pushToGithub(
+        path: String,
+        title: String,
+        markdown: String,
+        repoOverride: String = "",
+        branchOverride: String = "",
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val c = cfg.getConnector("github")
+        val token = c.optString("token").trim()
+        val repo = repoOverride.trim().ifBlank { c.optString("repo").trim() }
+        val branch = branchOverride.trim().ifBlank { c.optString("branch", "main").trim().ifBlank { "main" } }
+        if (token.isBlank() || repo.isBlank()) {
+            return@withContext JSONObject().put("ok", false).put("message", "请先在「检索库 → 外部平台连接器 → GitHub」填写仓库(owner/repo)与 Token")
+        }
+        val cleanPath = path.trim().trimStart('/').ifBlank {
+            "notes/${CodePlantDb.todayDateStr()}-${sha256Short(title + System.currentTimeMillis())}.md"
+        }
+        val apiUrl = "https://api.github.com/repos/$repo/contents/$cleanPath"
+
+        // Check if file already exists to obtain sha for update
+        var existingSha = ""
+        runCatching {
+            val getReq = Request.Builder()
+                .url("$apiUrl?ref=$branch")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "CodePlant-Standalone")
+                .build()
+            http.newCall(getReq).execute().use { r ->
+                if (r.isSuccessful) existingSha = JSONObject(r.body?.string().orEmpty()).optString("sha")
+            }
+        }
+
+        val encoded = Base64.encodeToString(markdown.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        val payload = JSONObject()
+            .put("message", "docs(codeplant): ${title.ifBlank { cleanPath }}")
+            .put("content", encoded)
+            .put("branch", branch)
+            .apply { if (existingSha.isNotBlank()) put("sha", existingSha) }
+
+        val putReq = Request.Builder()
+            .url(apiUrl)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "CodePlant-Standalone")
+            .put(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+
+        runCatching {
+            http.newCall(putReq).execute().use { r ->
+                val raw = r.body?.string().orEmpty()
+                val j = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                if (!r.isSuccessful) {
+                    return@use JSONObject().put("ok", false).put("message", "GitHub 推送失败 HTTP ${r.code}: ${j.optString("message")}")
+                }
+                val htmlUrl = j.optJSONObject("content")?.optString("html_url").orEmpty()
+                db.recordSyncState("github_doc", 0, "github", "synced", htmlUrl, sha256Short(markdown), "")
+                JSONObject()
+                    .put("ok", true)
+                    .put("url", htmlUrl)
+                    .put("message", "✅ 已推送至 GitHub（$repo/$cleanPath）：$htmlUrl")
+            }
+        }.getOrElse { e ->
+            JSONObject().put("ok", false).put("message", "GitHub 推送异常：${e.message}")
         }
     }
 }

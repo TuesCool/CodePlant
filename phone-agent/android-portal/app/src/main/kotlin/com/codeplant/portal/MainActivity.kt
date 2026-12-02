@@ -199,6 +199,7 @@ class MainActivity : AppCompatActivity() {
                 taskType = p.optString("taskType", "normal"),
                 category = p.optString("category"),
                 willLevel = p.optString("willLevel", "medium"),
+                linkUrl = p.optString("linkUrl"),
             )
             "task.update" -> runtime.db.updateTask(
                 id = p.optLong("id"),
@@ -213,6 +214,7 @@ class MainActivity : AppCompatActivity() {
                 keywords = if (p.has("keywords")) p.optString("keywords") else null,
                 remindEnabled = if (p.has("remindEnabled")) p.optBoolean("remindEnabled") else null,
                 willLevel = if (p.has("willLevel")) p.optString("willLevel") else null,
+                linkUrl = if (p.has("linkUrl")) p.optString("linkUrl") else null,
             ) ?: JSONObject().put("ok", false)
             "task.exportMd" -> {
                 val idsArr = p.optJSONArray("ids")
@@ -344,6 +346,21 @@ class MainActivity : AppCompatActivity() {
                 runtime.db.togglePlanSlot(p.optString("slotId"), p.optBoolean("done"))
                 JSONObject().put("ok", true)
             }
+            "plan.updateSlot" -> JSONObject().put(
+                "ok",
+                runtime.db.updatePlanSlotTime(
+                    slotId = p.optString("slotId"),
+                    startTime = p.optString("startTime"),
+                    endTime = p.optString("endTime"),
+                ),
+            )
+            "connector.pushGithub" -> runtime.syncHub.pushToGithub(
+                path = p.optString("path"),
+                title = p.optString("title"),
+                markdown = p.optString("markdown"),
+                repoOverride = p.optString("repo"),
+                branchOverride = p.optString("branch"),
+            )
             "review.weekly" -> JSONObject().put("markdown", runtime.db.buildWeeklyReviewMarkdown())
             "notify.test" -> {
                 NativeNotifier.showReminder(this, 2088, "🔔 CodePlant 独立提醒测试", "零服务器本地原生通知通道已连通！")

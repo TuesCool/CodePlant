@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 5) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 6) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -45,6 +45,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
                 keywords TEXT DEFAULT '',
                 remind_enabled INTEGER DEFAULT 0,
                 will_level TEXT DEFAULT 'medium',
+                link_url TEXT DEFAULT '',
                 updated_at TEXT NOT NULL
             )
             """.trimIndent(),
@@ -146,6 +147,26 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
             runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN remind_enabled INTEGER DEFAULT 0") }
             runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN will_level TEXT DEFAULT 'medium'") }
             createV5Tables(db)
+        }
+        if (oldVersion < 6) {
+            runCatching { db.execSQL("ALTER TABLE tasks ADD COLUMN link_url TEXT DEFAULT ''") }
+            // Re-extract clean domain keywords for existing tasks (wipes legacy garbage slices like "而且我希")
+            runCatching {
+                db.rawQuery("SELECT id, title, notes, category FROM tasks", null).use { c ->
+                    while (c.moveToNext()) {
+                        val tid = c.getLong(0)
+                        val title = c.getString(1).orEmpty()
+                        val notes = c.getString(2).orEmpty()
+                        val cat = c.getString(3).orEmpty().ifBlank { inferTaskCategory(title, notes) }
+                        val cleanKw = extractTaskKeywords(title, notes, cat)
+                        val cv = ContentValues().apply {
+                            put("category", cat)
+                            put("keywords", cleanKw)
+                        }
+                        db.update("tasks", cv, "id = ?", arrayOf(tid.toString()))
+                    }
+                }
+            }
         }
     }
 
@@ -441,30 +462,86 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
 
     // ==================== Tasks & Daily Plan ====================
 
+    private val domainKeywordLexicon = listOf(
+        "需求", "架构", "布局", "交互", "排版", "排期", "时间线", "复盘", "破局", "项目",
+        "开发", "代码", "接口", "测试", "调试", "上线", "发布", "版本", "优化", "重构",
+        "微信", "通话", "通知", "权限", "隐私", "安全", "备份", "导出", "同步", "离线",
+        "大模型", "模型", "检索", "知识库", "信息源", "必应", "飞书", "GitHub", "Notion", "Obsidian", "语雀",
+        "学习", "阅读", "读书", "笔记", "英语", "写作", "算法", "论文", "课程", "面试", "简历",
+        "健康", "睡眠", "作息", "运动", "跑步", "健身", "饮食", "餐盘", "压力", "体检", "心理",
+        "沟通", "话术", "谈判", "汇报", "评审", "会议", "客户", "合同", "社交", "家庭", "恋爱",
+        "财务", "理财", "预算", "账单", "购物", "出行", "机票", "旅游", "装修", "整理", "效率", "习惯",
+    )
+
+    private val cnStopWords = setOf(
+        "而且", "而且我", "而且我希", "我希望", "希望", "不然", "不然这个", "这个", "那个", "这些", "那些",
+        "需要", "完成", "一下", "进行", "处理", "关于", "今天", "明天", "后天", "目前", "现在", "当前",
+        "然后", "之后", "之前", "可以", "应该", "能够", "已经", "还是", "或者", "因为", "所以", "如果",
+        "虽然", "但是", "不过", "只是", "就是", "不是", "没有", "不要", "不能", "怎么", "什么", "如何",
+        "一个", "一些", "东西", "地方", "时候", "问题", "事情", "内容", "方面", "这样", "那样", "这里",
+        "那里", "上面", "下面", "里面", "外面", "自己", "我们", "你们", "他们", "别人", "大家", "非常",
+        "比较", "可能", "一定", "必须", "最好", "先按", "具体", "相关", "对应", "所有", "全部", "其他",
+    )
+
+    private val cnFillerBoundary = Regex(
+        "(?:而且|但是|不过|不然|因为|所以|如果|虽然|并且|同时|另外|然后|或者|以及|还有|希望|想要|需要|可以|应该|能够|必须|最好|这个|那个|这些|那些|什么|怎么|如何|一下|一个|一些|目前|现在|当前|就是|不是|没有|不要|不能|把|被|让|给|向|的|了|着|过|是|在|和|与|及|就|都|也|很|太|再|先|再把|再去)+",
+    )
+
     private fun inferTaskCategory(title: String, notes: String): String {
         val text = "$title $notes"
         return when {
-            Regex("需求|开发|代码|接口|测试|上线|项目|评审|方案|文档|汇报|会议|排期|客户|合同").containsMatchIn(text) -> "工作推进"
-            Regex("学习|阅读|复盘|课程|背|英语|笔记|论文|算法|模型|AI").containsMatchIn(text) -> "学习成长"
-            Regex("运动|跑步|健身|睡眠|饮食|体检|医院|买药|早睡|喝水|健康").containsMatchIn(text) -> "健康生活"
-            Regex("买|快递|缴费|账单|打扫|整理|家|旅游|机票|预约|聚餐|朋友").containsMatchIn(text) -> "日常事务"
+            Regex("需求|产品|原型|交互|体验|评审").containsMatchIn(text) -> "产品需求"
+            Regex("开发|代码|接口|测试|上线|架构|Bug|GitHub|APK|脚本|算法").containsMatchIn(text) -> "技术研发"
+            Regex("项目|排期|汇报|会议|客户|合同|推进|交付|方案|文档").containsMatchIn(text) -> "工作推进"
+            Regex("学习|阅读|复盘|课程|英语|笔记|论文|模型|AI|面试|读书").containsMatchIn(text) -> "学习成长"
+            Regex("运动|跑步|健身|睡眠|饮食|体检|医院|早睡|压力|健康").containsMatchIn(text) -> "健康生活"
+            Regex("微信|沟通|话术|谈判|朋友|聚餐|社交|恋爱").containsMatchIn(text) -> "沟通社交"
+            Regex("理财|账单|缴费|投资|报销|预算|财务").containsMatchIn(text) -> "财务理财"
+            Regex("旅游|机票|火车|出差|路线|出行|预约").containsMatchIn(text) -> "出行安排"
+            Regex("买|快递|打扫|整理|装修|家|家庭").containsMatchIn(text) -> "日常事务"
             else -> "个人规划"
         }
     }
 
     private fun extractTaskKeywords(title: String, notes: String, category: String): String {
         val tokens = LinkedHashSet<String>()
-        if (category.isNotBlank()) tokens.add(category)
-        val raw = "$title $notes".replace(Regex("[，,。！？!?：:；;（）()\\[\\]【】「」\"'\\n]+"), " ")
-        raw.split(Regex("\\s+")).forEach { part ->
-            val clean = part.trim()
-            if (clean.length in 2..10 && clean !in setOf("需要", "完成", "一下", "进行", "处理", "关于", "今天", "明天")) {
-                tokens.add(clean)
-            } else if (clean.length > 10) {
-                tokens.add(clean.take(4))
+        val combined = "$title $notes"
+
+        // 1. High-signal curated domain lexicon hits
+        for (term in domainKeywordLexicon) {
+            if (combined.contains(term, ignoreCase = true)) {
+                tokens.add(term)
+                if (tokens.size >= 5) break
             }
         }
-        return tokens.take(6).joinToString(",")
+
+        // 2. Clean English / tech identifiers (e.g. GitHub, API, SQLite, Bing, UI)
+        Regex("\\b[A-Za-z][A-Za-z0-9_+.-]{1,16}\\b").findAll(combined).forEach { m ->
+            val w = m.value.trim()
+            if (w.lowercase() !in setOf("http", "https", "www", "com", "cn", "org", "html", "the", "and", "for", "with")) {
+                tokens.add(w)
+            }
+        }
+
+        // 3. Clean short Chinese phrases split by punctuation & filler words (NEVER blind .take(4)!)
+        val stripped = title
+            .replace(Regex("https?://\\S+"), " ")
+            .replace(Regex("[，,。！？!?：:；;（）()\\[\\]【】「」\"'、/\\\\|\\n\\r]+"), " ")
+        stripped.split(Regex("\\s+")).forEach { seg ->
+            seg.split(cnFillerBoundary).forEach { frag ->
+                val clean = frag.trim()
+                if (clean.length in 2..6 &&
+                    clean !in cnStopWords &&
+                    !clean.all { it.isDigit() } &&
+                    !Regex("^[我你他她它这那某每各不很都也就还再先]+").containsMatchIn(clean)
+                ) {
+                    tokens.add(clean)
+                }
+            }
+        }
+
+        if (tokens.isEmpty() && category.isNotBlank()) tokens.add(category)
+        return tokens.take(5).joinToString(",")
     }
 
     fun addTask(
@@ -476,6 +553,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         taskType: String = "normal",
         category: String = "",
         willLevel: String = "medium",
+        linkUrl: String = "",
     ): JSONObject {
         val now = isoNow()
         val cleanTitle = title.trim()
@@ -497,6 +575,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
             put("keywords", resolvedKw)
             put("remind_enabled", 0)
             put("will_level", willLevel.ifBlank { "medium" })
+            put("link_url", linkUrl.trim())
             put("updated_at", now)
         }
         val id = writableDatabase.insert("tasks", null, cv)
@@ -537,6 +616,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         keywords: String? = null,
         remindEnabled: Boolean? = null,
         willLevel: String? = null,
+        linkUrl: String? = null,
     ): JSONObject? {
         val existing = getTaskById(id) ?: return null
         val now = isoNow()
@@ -572,11 +652,18 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
             put("keywords", finalKw)
             remindEnabled?.let { put("remind_enabled", if (it) 1 else 0) }
             willLevel?.let { put("will_level", it) }
+            linkUrl?.let { put("link_url", it.trim()) }
             put("updated_at", now)
         }
         writableDatabase.update("tasks", cv, "id = ?", arrayOf(id.toString()))
 
         val updated = getTaskById(id) ?: return null
+        if (title != null || priority != null) {
+            val slotCv = ContentValues().apply {
+                put("title", "[${updated.optString("priority")}] ${updated.optString("title")}")
+            }
+            writableDatabase.update("plan_slots", slotCv, "task_id = ?", arrayOf(id.toString()))
+        }
         if (status == "doing") {
             enqueueStartedTaskIntoTodayPlan(updated)
         } else if (status == "done") {
@@ -968,6 +1055,14 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
             }
         }
         return JSONObject().put("date", today).put("slots", slots)
+    }
+
+    fun updatePlanSlotTime(slotId: String, startTime: String, endTime: String): Boolean {
+        val cv = ContentValues().apply {
+            if (startTime.isNotBlank()) put("start_time", startTime.trim())
+            if (endTime.isNotBlank()) put("end_time", endTime.trim())
+        }
+        return writableDatabase.update("plan_slots", cv, "id = ?", arrayOf(slotId)) > 0
     }
 
     fun togglePlanSlot(slotId: String, done: Boolean) {
@@ -2079,6 +2174,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         put("keywords", optCol("keywords", ""))
         put("remindEnabled", optIntCol("remind_enabled", 0) == 1)
         put("willLevel", optCol("will_level", "medium"))
+        put("linkUrl", optCol("link_url", ""))
         put("steps", if (taskType == "project") listTaskSteps(id) else JSONArray())
         put("updatedAt", updatedAt)
     }
