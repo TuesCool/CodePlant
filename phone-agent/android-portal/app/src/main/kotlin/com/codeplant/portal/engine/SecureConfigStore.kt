@@ -89,26 +89,67 @@ class SecureConfigStore(context: Context) {
     var preferencesMd: String
         get() = prefs.getString(
             "preferences_md",
-            "1. 回复简洁直给，优先 15 分钟内可执行的第一步。\n2. 23:00-08:00 夜间静默，不发提醒。\n3. 微信只对白名单联系人自动回复，陌生人仅起草。",
+            "1. 回复简洁直给，优先 15 分钟内可执行的第一步。\n2. 23:00-08:00 夜间静默，不发提醒。\n3. QQ 自动回复仅针对白名单好友/群或 @我，并启用 30 秒冷却防死循环。",
         ) ?: ""
         set(v) = prefs.edit().putString("preferences_md", v).apply()
 
-    var wechatWhitelist: String
-        get() = prefs.getString("wx_whitelist", "文件传输助手") ?: "文件传输助手"
-        set(v) = prefs.edit().putString("wx_whitelist", v).apply()
+    // ==================== QQ Bot, File Capture & Forwarding Config (v1.6.0) ====================
+    var qqBotEnabled: Boolean
+        get() = prefs.getBoolean("qq_bot_enabled", false)
+        set(v) = prefs.edit().putBoolean("qq_bot_enabled", v).apply()
 
-    // Semi-auto is the safe default! Full-auto state machine only runs when explicitly enabled AND health-checked.
-    var wechatAutoSendEnabled: Boolean
-        get() = prefs.getBoolean("wx_auto_send_enabled", false)
-        set(v) = prefs.edit().putBoolean("wx_auto_send_enabled", v).apply()
+    // "semi" (default safe confirmation) | "auto" (direct RemoteInput auto-reply)
+    var qqBotMode: String
+        get() = prefs.getString("qq_bot_mode", "semi") ?: "semi"
+        set(v) = prefs.edit().putString("qq_bot_mode", if (v == "auto") "auto" else "semi").apply()
 
-    var wechatA11yHealthVersion: String
-        get() = prefs.getString("wx_a11y_health_ver", "") ?: ""
-        set(v) = prefs.edit().putString("wx_a11y_health_ver", v).apply()
+    var qqLlmReplyEnabled: Boolean
+        get() = prefs.getBoolean("qq_llm_reply_enabled", true)
+        set(v) = prefs.edit().putBoolean("qq_llm_reply_enabled", v).apply()
 
-    var wechatA11yReadable: Boolean
-        get() = prefs.getBoolean("wx_a11y_readable", true)
-        set(v) = prefs.edit().putBoolean("wx_a11y_readable", v).apply()
+    var qqReplyWhitelist: String
+        get() = prefs.getString("qq_reply_whitelist", "") ?: ""
+        set(v) = prefs.edit().putString("qq_reply_whitelist", v.trim()).apply()
+
+    var qqOnlyMentionInGroup: Boolean
+        get() = prefs.getBoolean("qq_only_mention_group", true)
+        set(v) = prefs.edit().putBoolean("qq_only_mention_group", v).apply()
+
+    var qqCooldownSec: Int
+        get() = prefs.getInt("qq_cooldown_sec", 30)
+        set(v) = prefs.edit().putInt("qq_cooldown_sec", v.coerceIn(5, 600)).apply()
+
+    var qqA11yFallbackEnabled: Boolean
+        get() = prefs.getBoolean("qq_a11y_fallback", false)
+        set(v) = prefs.edit().putBoolean("qq_a11y_fallback", v).apply()
+
+    var qqSelfAliases: String
+        get() = prefs.getString("qq_self_aliases", "") ?: ""
+        set(v) = prefs.edit().putString("qq_self_aliases", v.trim()).apply()
+
+    // PC LAN Direct Upload Receiver (e.g. http://192.168.1.100:18899)
+    var qqPcUploadUrl: String
+        get() = prefs.getString("qq_pc_upload_url", "") ?: ""
+        set(v) = prefs.edit().putString("qq_pc_upload_url", v.trim().trimEnd('/')).apply()
+
+    var qqPcUploadToken: String
+        get() = prefs.getString("qq_pc_upload_token", "") ?: ""
+        set(v) {
+            if (!v.contains("...") && !v.contains("***")) prefs.edit().putString("qq_pc_upload_token", v.trim()).apply()
+        }
+
+    // Comma-separated user's self-created QQ groups for batch forwarding
+    var qqSelfGroups: String
+        get() = prefs.getString("qq_self_groups", "") ?: ""
+        set(v) = prefs.edit().putString("qq_self_groups", v.trim()).apply()
+
+    var qqAutoForwardPc: Boolean
+        get() = prefs.getBoolean("qq_auto_forward_pc", false)
+        set(v) = prefs.edit().putBoolean("qq_auto_forward_pc", v).apply()
+
+    var qqSafTreeUri: String
+        get() = prefs.getString("qq_saf_tree_uri", "") ?: ""
+        set(v) = prefs.edit().putString("qq_saf_tree_uri", v.trim()).apply()
 
     var desktopTidyPlan: String
         get() = prefs.getString("desktop_tidy_plan", "按高频效率 / 沟通社交 / 影音娱乐 / 工具财务四象限分类，首屏仅留 8 个高频入口 + 文件夹") ?: ""

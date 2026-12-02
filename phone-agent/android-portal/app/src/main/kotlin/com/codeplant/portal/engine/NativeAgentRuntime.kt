@@ -16,12 +16,10 @@ import com.codeplant.portal.BuildConfig
 import com.codeplant.portal.accessibility.PortalAccessibilityService
 import com.codeplant.portal.notification.NativeNotifier
 import com.codeplant.portal.notification.PortalNotificationListener
+import com.codeplant.portal.qq.QqEngine
+import com.codeplant.portal.qq.QqParser
 import com.codeplant.portal.shell.ShizukuBridge
 import com.codeplant.portal.ui.OverlayController
-import com.codeplant.portal.wechat.CallChannel
-import com.codeplant.portal.wechat.ParsedWeChatCommand
-import com.codeplant.portal.wechat.WeChatCommand
-import com.codeplant.portal.wechat.WeChatDiagnostics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,15 +53,14 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
     val knowledge = ModelKnowledgeEngine(db)
     val analytics = MiHealthAnalytics(appContext, db)
     val voice = VoiceSynthEngine(appContext, cfg)
-    val wechat = WeChatEngine(
+    val qq = QqEngine(
         appContext = appContext,
         db = db,
         cfg = cfg,
-        policy = policy,
         llm = llm,
-        syncHub = syncHub,
-        launchPackage = { pkg -> launchPackage(pkg) },
-        abortCallback = { abortCurrentTask("悬浮窗急停") },
+        policy = policy,
+        onEmitEvent = { ev, data -> emitEvent(ev, data) },
+        onLog = { lvl, msg -> db.appendRunLog(lvl.uppercase(), msg) },
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -234,46 +231,34 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             }
         }
 
-        // Prefix 5a: 微信消息本地归档 + 知识库/可选飞书
-        Regex("^(?:帮我)?(?:抓取|提取|总结|归类)(?:微信)?(?:群聊|群)?[「\"']?([^「」\"'\\s，,。]{1,28}?)[」\"']?(?:的)?(?:聊天|消息|内容|记录).*$").find(input)?.let { m ->
-            val chat = m.groupValues[1].replace(Regex("(微信|消息|聊天)$"), "").trim()
-            if (chat.isNotEmpty()) {
-                val uploadFeishu = input.contains("飞书")
-                logStep("📥 归档微信消息「$chat」...")
-                val res = wechat.scrapeAndOrganizeChat(chat, uploadFeishu)
-                return res.optString("message").ifBlank { res.optString("error") }
-            }
+        // Prefix 5a: QQ 文件扫描/汇报/转发快捷指令
+        if (Regex("^(?:帮我)?(?:扫描|抓取|汇报|查看|整理)QQ文件.*$", RegexOption.IGNORE_CASE).matches(input)) {
+            logStep("📂 正在扫描并整理 QQ 文件...")
+            val res = qq.scanLocalQqFiles(autoForwardIfEnabled = false)
+            val report = qq.buildFileReportMarkdown()
+            return "${res.optString("message")}\n\n$report"
         }
 
-        // Prefix 5b: 从微信群生成项目推进时间线
-        Regex("^(?:帮我)?(?:生成|整理|捕捉)(?:微信)?(?:群)?[「\"']?([^「」\"'\\s，,。]{1,28}?)[」\"']?(?:的)?(?:项目)?(?:推进)?时间线.*$").find(input)?.let { m ->
-            val chat = m.groupValues[1].trim()
-            if (chat.isNotEmpty()) {
-                logStep("🗓️ 生成「$chat」项目推进时间线...")
-                val res = wechat.extractTimelineFromChat(chat)
-                emitEvent("status_changed", JSONObject().put("source", "wechat_timeline"))
-                return res.optString("message").ifBlank { res.optString("error") }
-            }
+        // Prefix 5b: QQ 文件转发到电脑或自建群
+        if (Regex("^(?:帮我)?(?:把)?QQ文件.*(?:发给电脑|传到电脑|传电脑).*$", RegexOption.IGNORE_CASE).matches(input)) {
+            logStep("🖥️ 正在统一发送 QQ 文件到电脑...")
+            val res = qq.forwardFilesToPc(emptyList(), channel = "both")
+            return res.optString("message").ifBlank { res.optString("error") }
+        }
+        if (Regex("^(?:帮我)?(?:把)?QQ文件.*(?:发到群|转发群|发给自建群).*$", RegexOption.IGNORE_CASE).matches(input)) {
+            logStep("👥 正在转发 QQ 文件到自建群...")
+            val res = qq.forwardFilesToGroups(emptyList(), emptyList(), mode = "share")
+            return res.optString("message").ifBlank { res.optString("error") }
         }
 
-        // Prefix 5c: Strict WeChat & Call Command Router (C01 / C02 / C11; confirmation enforced inside WeChatEngine!)
-        WeChatCommand.parse(input)?.let { parsed ->
-            return when (parsed) {
-                is ParsedWeChatCommand.DisabledFeature -> "🛑 [${parsed.feature}已停用] ${parsed.reason}"
-                is ParsedWeChatCommand.SendText -> {
-                    logStep("💬 微信半自动/直回发送 → ${parsed.target}")
-                    taskState = "WAITING_CONFIRM"
-                    val res = wechat.sendTextMessage(parsed.target, parsed.message, forceSemiAuto = false)
-                    taskState = "RUNNING"
-                    res.optString("message").ifBlank { res.optString("error") }
-                }
-                is ParsedWeChatCommand.Call -> {
-                    logStep("📞 准备通话 → ${parsed.target}")
-                    taskState = "WAITING_CONFIRM"
-                    val res = wechat.startCall(parsed.target, parsed.channel)
-                    taskState = "RUNNING"
-                    res.optString("message").ifBlank { res.optString("error") }
-                }
+        // Prefix 5c: QQ 快捷回复指令（格式：回复QQ 张三：内容 / 给QQ群xxx发：内容）
+        Regex("^(?:帮我)?(?:回复QQ|给QQ(?:群|好友)?|QQ回复)\\s*([^：:\\s]{1,28})\\s*[：:]\\s*(.+)$", RegexOption.IGNORE_CASE).find(input)?.let { m ->
+            val target = m.groupValues[1].trim()
+            val body = m.groupValues[2].trim()
+            if (target.isNotEmpty() && body.isNotEmpty()) {
+                logStep("🐧 QQ 回复 → $target")
+                val res = qq.sendManualReply(target, body, forceShare = false)
+                return res.optString("message").ifBlank { res.optString("error") }
             }
         }
 
@@ -435,36 +420,28 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         }
 
         return when (name) {
-            "wechat_send" -> {
-                taskState = "WAITING_CONFIRM"
-                val res = wechat.sendTextMessage(
-                    rawTarget = args.optString("contact"),
+            "qq_reply" -> {
+                val res = qq.sendManualReply(
+                    chatName = args.optString("target"),
                     message = args.optString("message"),
-                    forceSemiAuto = args.optBoolean("semiAuto", false),
+                    forceShare = args.optBoolean("forceShare", false),
                 )
-                taskState = "RUNNING"
                 res.optString("message").ifBlank { res.optString("error") }
             }
-            "wechat_call" -> {
-                val mode = args.optString("mode", "ask").lowercase()
-                val channel = when (mode) {
-                    "phone", "cellular" -> CallChannel.CELLULAR
-                    "video" -> CallChannel.WECHAT_VIDEO
-                    "voice" -> CallChannel.WECHAT_VOICE
-                    "wechat" -> CallChannel.WECHAT_UNSPECIFIED
-                    else -> CallChannel.ASK_USER
+            "qq_scan_files" -> {
+                val res = qq.scanLocalQqFiles(autoForwardIfEnabled = args.optBoolean("autoForwardPc", false))
+                "${res.optString("message")}\n\n${qq.buildFileReportMarkdown()}"
+            }
+            "qq_forward_files" -> {
+                val dest = args.optString("destination", "pc").lowercase()
+                val ids = mutableListOf<Long>()
+                val arr = args.optJSONArray("fileIds")
+                if (arr != null) for (k in 0 until arr.length()) ids.add(arr.optLong(k))
+                val res = if (dest == "groups") {
+                    qq.forwardFilesToGroups(ids, QqParser.parseListCsv(args.optString("groups")), args.optString("mode", "share"))
+                } else {
+                    qq.forwardFilesToPc(ids, args.optString("channel", "both"))
                 }
-                taskState = "WAITING_CONFIRM"
-                val res = wechat.startCall(args.optString("contact"), channel)
-                taskState = "RUNNING"
-                res.optString("message").ifBlank { res.optString("error") }
-            }
-            "wechat_scrape_chat" -> {
-                val res = wechat.scrapeAndOrganizeChat(args.optString("chatName"), args.optBoolean("uploadFeishu", false))
-                res.optString("message").ifBlank { res.optString("error") }
-            }
-            "wechat_extract_timeline" -> {
-                val res = wechat.extractTimelineFromChat(args.optString("chatName"), args.optString("projectName"))
                 res.optString("message").ifBlank { res.optString("error") }
             }
 
@@ -1131,7 +1108,6 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             true
         }
         val batteryOk = runCatching { pm.isIgnoringBatteryOptimizations(appContext.packageName) }.getOrDefault(false)
-        val callPhoneOk = ContextCompat.checkSelfPermission(appContext, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         put("appVersion", BuildConfig.VERSION_NAME)
         put("versionCode", BuildConfig.VERSION_CODE)
         put("updateState", updater.getLocalUpdateStateJson())
@@ -1140,17 +1116,12 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put("accessibilityOk", PortalAccessibilityService.isConnected())
         put("notificationListenerOk", PortalNotificationListener.isConnected)
         put("postNotificationsOk", postNotifOk)
-        put("callPhoneOk", callPhoneOk)
-        put("wechatAutoSendEnabled", cfg.wechatAutoSendEnabled)
-        put("wechatA11yReadable", cfg.wechatA11yReadable)
-        put("wechatDiagSummary", WeChatDiagnostics.summaryJson(appContext))
         put("batteryOptIgnored", batteryOk)
         put("installPackagesOk", updater.canInstallPackages())
         put("usageStatsOk", analytics.hasUsageStatsPermission())
         put("shizukuReady", shizuku.isReady)
         put("debugPortEnabled", cfg.debugPortEnabled)
         put("confirmMode", cfg.confirmMode)
-        put("wechatWhitelist", cfg.wechatWhitelist)
         put("preferencesMd", cfg.preferencesMd)
         put("desktopTidyPlan", cfg.desktopTidyPlan)
         put(
@@ -1166,11 +1137,11 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put("items", db.listItems("all", "", 60))
         put("practiceDue", db.getDuePracticeItems())
         put("syncStates", db.listSyncStates(20))
-        put("wechatEvents", db.listWeChatEvents(12))
-        put("wechatContacts", db.listWeChatContacts())
-        put("wechatMessages", db.listWeChatMessages("", 25))
-        put("wechatTimelines", db.listWeChatTimelines(30))
-        put("wechatDirectReplyChats", JSONArray(PortalNotificationListener.listActiveDirectReplyChats()))
+        put("qqConfig", qq.getConfigSnapshotJson())
+        put("qqFiles", db.listQqFiles(80))
+        put("qqMessages", db.listQqMessages(30))
+        put("qqContacts", db.listQqContacts())
+        put("qqReplyRules", db.listQqReplyRules())
         put("voiceConfig", JSONObject()
             .put("preset", cfg.voicePreset)
             .put("cloneUrl", cfg.voiceCloneUrl)
@@ -1213,13 +1184,14 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         }
         val primary = cfg.getEndpoint("primary")
         val backup = cfg.getEndpoint("backup")
-        val wxDiag = WeChatDiagnostics.summaryJson(appContext)
+        val qqCfg = qq.getConfigSnapshotJson()
+        val qqFiles = db.listQqFiles(100)
         return buildString {
             appendLine("# CodePlant 内部自检报告 (${BuildConfig.VERSION_NAME} Build ${BuildConfig.VERSION_CODE})")
-            appendLine("- 权限状态：无障碍=${status.optBoolean("accessibilityOk")} | 通知发送=${status.optBoolean("postNotificationsOk")} | 微信监听=${status.optBoolean("notificationListenerOk")} | 电池白名单=${status.optBoolean("batteryOptIgnored")} | 安装更新=${status.optBoolean("installPackagesOk")} | 蜂窝直拨=${status.optBoolean("callPhoneOk")}")
+            appendLine("- 权限状态：无障碍=${status.optBoolean("accessibilityOk")} | 通知发送=${status.optBoolean("postNotificationsOk")} | QQ通知监听=${status.optBoolean("notificationListenerOk")} | 电池白名单=${status.optBoolean("batteryOptIgnored")} | 安装更新=${status.optBoolean("installPackagesOk")} | Shizuku=${status.optBoolean("shizukuReady")}")
             appendLine("- 模型配置：主模型=${primary.providerId}/${primary.model}(已填Key=${primary.apiKey.isNotBlank()}, 已连通=${primary.verifiedOk}) | 辅模型=${backup.providerId}/${backup.model}(已填Key=${backup.apiKey.isNotBlank()}, 已连通=${backup.verifiedOk})")
-            appendLine("- 本地存储：待办=${tasks.length()} 条 | 检索库=${items.length()} 条 | 信息源=${db.listInfoSources().length()} 条 | 健康维度=${db.listHealthDimensions().length()} 项")
-            appendLine("- 微信健康：版本=${wxDiag.optString("wechatVersion")} | 节点健康=${wxDiag.optString("healthStatus")} | 通知探针=${wxDiag.optString("lastNotifProbe")} | 最近结果=${wxDiag.optString("lastOutcome")}")
+            appendLine("- 本地存储：待办=${tasks.length()} 条 | 检索库=${items.length()} 条 | 信息源=${db.listInfoSources().length()} 条 | 健康维度=${db.listHealthDimensions().length()} 项 | QQ文件台账=${qqFiles.length()} 份")
+            appendLine("- QQ 机器人：启用=${qqCfg.optBoolean("botEnabled")} | 模式=${qqCfg.optString("botMode")} | 活跃直回=${qqCfg.optJSONArray("activeReplyChats")?.length() ?: 0} | 电脑直传地址=${qqCfg.optString("pcUploadUrl").ifBlank { "未配置" }} | SAF目录=${qqCfg.optBoolean("safTreeConfigured")}")
             appendLine("- 最近异常/告警（${errs.size} 条）：")
             if (errs.isEmpty()) appendLine("  - 无异常日志，系统运行健康。") else errs.forEach { appendLine("  - $it") }
         }
@@ -1305,43 +1277,33 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
     private fun buildToolSchemas(): JSONArray = JSONArray().apply {
         put(
             toolDef(
-                "wechat_send",
-                "安全分通道微信发送（需经用户确认：活跃来信优先通知直回，其余默认走半自动系统分享由用户选人发送）",
+                "qq_reply",
+                "向指定 QQ 联系人或群聊发送回复（优先通知直回，否则拉起 QQ 分享）",
                 JSONObject()
-                    .put("contact", JSONObject().put("type", "string"))
+                    .put("target", JSONObject().put("type", "string"))
                     .put("message", JSONObject().put("type", "string"))
-                    .put("semiAuto", JSONObject().put("type", "boolean")),
-                listOf("contact", "message"),
+                    .put("forceShare", JSONObject().put("type", "boolean")),
+                listOf("target", "message"),
             ),
         )
         put(
             toolDef(
-                "wechat_call",
-                "发起蜂窝电话或半自动微信通话（mode: phone/voice/video/ask；若用户未明确微信还是电话请传 ask）",
+                "qq_scan_files",
+                "扫描本地 QQ 下载目录/SAF/Shizuku 并结合通知记录生成 QQ 文件名称、格式与来源群/联系人汇报",
                 JSONObject()
-                    .put("contact", JSONObject().put("type", "string"))
-                    .put("mode", JSONObject().put("type", "string").put("enum", JSONArray(listOf("phone", "voice", "video", "ask")))),
-                listOf("contact", "mode"),
+                    .put("autoForwardPc", JSONObject().put("type", "boolean")),
             ),
         )
         put(
             toolDef(
-                "wechat_scrape_chat",
-                "整理本地通知捕获的微信消息并归类存知识库、可选确认后上传飞书",
+                "qq_forward_files",
+                "将抓取到的 QQ 文件统一发送到电脑（lan/qq_pc/both）或转发到自建 QQ 群（share/a11y）",
                 JSONObject()
-                    .put("chatName", JSONObject().put("type", "string"))
-                    .put("uploadFeishu", JSONObject().put("type", "boolean")),
-                listOf("chatName"),
-            ),
-        )
-        put(
-            toolDef(
-                "wechat_extract_timeline",
-                "从微信群聊中提取项目事件和时间节点，生成到点温和@对方提醒时间线",
-                JSONObject()
-                    .put("chatName", JSONObject().put("type", "string"))
-                    .put("projectName", JSONObject().put("type", "string")),
-                listOf("chatName"),
+                    .put("destination", JSONObject().put("type", "string").put("enum", JSONArray(listOf("pc", "groups"))))
+                    .put("channel", JSONObject().put("type", "string").put("enum", JSONArray(listOf("lan", "qq_pc", "both"))))
+                    .put("mode", JSONObject().put("type", "string").put("enum", JSONArray(listOf("share", "a11y"))))
+                    .put("groups", JSONObject().put("type", "string")),
+                listOf("destination"),
             ),
         )
         put(

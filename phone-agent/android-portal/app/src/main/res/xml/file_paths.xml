@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="updates" path="updates/" />
+    <files-path name="qq_vault" path="qq_vault/" />
     <cache-path name="cache_updates" path="updates/" />
+    <external-path name="external_files" path="." />
 </paths>

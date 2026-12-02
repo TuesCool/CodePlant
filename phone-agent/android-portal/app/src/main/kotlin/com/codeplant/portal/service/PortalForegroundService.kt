@@ -134,24 +134,6 @@ class PortalForegroundService : Service() {
                             }
                         }
 
-                        // Check due WeChat Project Timelines (always notify user; never silent background auto-send!)
-                        val nowYmdHm = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-                        val dueTimelines = rt.db.listDueWeChatTimelines(nowYmdHm)
-                        for (tl in dueTimelines) {
-                            val tlId = tl.optLong("id")
-                            val chatName = tl.optString("chatName")
-                            val target = tl.optString("targetPerson")
-                            val title = tl.optString("milestoneTitle")
-                            rt.db.updateWeChatTimeline(tlId, status = "notified")
-                            NativeNotifier.showReminder(
-                                applicationContext,
-                                (4000 + tlId).toInt(),
-                                "💬 项目时间线到点：$chatName",
-                                "节点「$title」已到点，请点开 CodePlant 确认后半自动向 ${target.ifBlank { chatName }} 发送提醒。",
-                            )
-                            rt.emitEvent("status_changed", org.json.JSONObject().put("source", "wechat_timeline"))
-                        }
-
                         // Check tasks with deadline reminders enabled (#21 lock-screen visible!)
                         val remindTasks = rt.db.listDueRemindTasks()
                         for (t in remindTasks) {

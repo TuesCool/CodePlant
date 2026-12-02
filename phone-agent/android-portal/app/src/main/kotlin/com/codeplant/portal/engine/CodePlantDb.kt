@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 7) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 8) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -54,6 +54,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         createV3Tables(db)
         createV4Tables(db)
         createV5Tables(db)
+        createV8Tables(db)
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS plan_slots (
@@ -170,6 +171,103 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         }
         if (oldVersion < 7) {
             runCatching { seedV7CuratedInfoSources(db) }
+        }
+        if (oldVersion < 8) {
+            createV8Tables(db)
+        }
+    }
+
+    private fun createV8Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS qq_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                package_name TEXT DEFAULT 'com.tencent.mobileqq',
+                chat_name TEXT NOT NULL,
+                sender TEXT DEFAULT '',
+                content TEXT NOT NULL,
+                is_group INTEGER DEFAULT 0,
+                has_file INTEGER DEFAULT 0,
+                file_name TEXT DEFAULT '',
+                file_ext TEXT DEFAULT '',
+                reply_status TEXT DEFAULT 'captured',
+                reply_text TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS qq_files (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                file_name TEXT NOT NULL,
+                file_ext TEXT DEFAULT '未知格式',
+                file_category TEXT DEFAULT '其他文件',
+                file_size INTEGER DEFAULT 0,
+                source_chat TEXT NOT NULL,
+                source_sender TEXT DEFAULT '',
+                is_group INTEGER DEFAULT 0,
+                local_path TEXT DEFAULT '',
+                content_uri TEXT DEFAULT '',
+                source_kind TEXT DEFAULT 'notify',
+                jump_key TEXT DEFAULT '',
+                forwarded_pc INTEGER DEFAULT 0,
+                forwarded_groups TEXT DEFAULT '',
+                status TEXT DEFAULT 'captured',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS qq_contacts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_name TEXT NOT NULL UNIQUE,
+                qq_uin TEXT DEFAULT '',
+                is_group INTEGER DEFAULT 0,
+                is_self_group INTEGER DEFAULT 0,
+                whitelist_reply INTEGER DEFAULT 0,
+                auto_forward_target INTEGER DEFAULT 0,
+                notes TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS qq_reply_rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                keyword TEXT NOT NULL,
+                reply_text TEXT NOT NULL,
+                scope TEXT DEFAULT 'all',
+                enabled INTEGER DEFAULT 1,
+                created_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        // Seed 2 practical starter rules only if empty
+        val count = db.rawQuery("SELECT COUNT(*) FROM qq_reply_rules", null).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
+        }
+        if (count == 0) {
+            val now = isoNow()
+            listOf(
+                Triple("在吗", "在的，我现在正专注处理任务，你直接留言说明事情或发文件，我稍后第一时间回复你～", "private"),
+                Triple("发一下文件", "收到！我已记录你的文件需求，稍后整理好发给你。", "all"),
+            ).forEach { (kw, rep, scope) ->
+                db.insert(
+                    "qq_reply_rules",
+                    null,
+                    ContentValues().apply {
+                        put("keyword", kw)
+                        put("reply_text", rep)
+                        put("scope", scope)
+                        put("enabled", 1)
+                        put("created_at", now)
+                    },
+                )
+            }
         }
     }
 
@@ -2240,6 +2338,373 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
     fun clearRunLogs() {
         writableDatabase.delete("run_logs", null, null)
     }
+
+    // ==================== QQ Bot, File Capture & Forwarding Ledger (v1.6.0 / SQLite v8) ====================
+
+    fun recordQqMessage(
+        packageName: String,
+        chatName: String,
+        sender: String,
+        content: String,
+        isGroup: Boolean,
+        hasFile: Boolean = false,
+        fileName: String = "",
+        fileExt: String = "",
+        replyStatus: String = "captured",
+        replyText: String = "",
+    ): Long {
+        val cv = ContentValues().apply {
+            put("package_name", packageName.ifBlank { "com.tencent.mobileqq" })
+            put("chat_name", chatName.trim().take(100))
+            put("sender", sender.trim().take(80))
+            put("content", content.trim().take(1200))
+            put("is_group", if (isGroup) 1 else 0)
+            put("has_file", if (hasFile) 1 else 0)
+            put("file_name", fileName.trim().take(160))
+            put("file_ext", fileExt.trim().take(24))
+            put("reply_status", replyStatus)
+            put("reply_text", replyText.trim().take(600))
+            put("created_at", isoNow())
+        }
+        return writableDatabase.insert("qq_messages", null, cv)
+    }
+
+    fun updateQqMessageReply(id: Long, replyStatus: String, replyText: String) {
+        val cv = ContentValues().apply {
+            put("reply_status", replyStatus)
+            put("reply_text", replyText.trim().take(600))
+        }
+        writableDatabase.update("qq_messages", cv, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun listQqMessages(limit: Int = 30): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery(
+            "SELECT * FROM qq_messages ORDER BY id DESC LIMIT ?",
+            arrayOf(limit.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        put("packageName", c.getString(c.getColumnIndexOrThrow("package_name")))
+                        put("chatName", c.getString(c.getColumnIndexOrThrow("chat_name")))
+                        put("sender", c.getString(c.getColumnIndexOrThrow("sender")))
+                        put("content", c.getString(c.getColumnIndexOrThrow("content")))
+                        put("isGroup", c.getInt(c.getColumnIndexOrThrow("is_group")) == 1)
+                        put("hasFile", c.getInt(c.getColumnIndexOrThrow("has_file")) == 1)
+                        put("fileName", c.getString(c.getColumnIndexOrThrow("file_name")))
+                        put("fileExt", c.getString(c.getColumnIndexOrThrow("file_ext")))
+                        put("replyStatus", c.getString(c.getColumnIndexOrThrow("reply_status")))
+                        put("replyText", c.getString(c.getColumnIndexOrThrow("reply_text")))
+                        put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
+                    },
+                )
+            }
+        }
+        return arr
+    }
+
+    fun recordQqFile(
+        fileName: String,
+        fileExt: String,
+        fileCategory: String,
+        fileSize: Long,
+        sourceChat: String,
+        sourceSender: String,
+        isGroup: Boolean,
+        localPath: String = "",
+        contentUri: String = "",
+        sourceKind: String = "notify",
+        jumpKey: String = "",
+    ): Long {
+        val cleanName = fileName.trim().take(180)
+        val cleanChat = sourceChat.trim().ifBlank { "QQ本地目录" }.take(100)
+        val now = isoNow()
+
+        // Deduplicate: if exact local_path already recorded, update timestamp/size and return existing id
+        if (localPath.isNotBlank()) {
+            readableDatabase.rawQuery(
+                "SELECT id FROM qq_files WHERE local_path = ? LIMIT 1",
+                arrayOf(localPath),
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    val existingId = c.getLong(0)
+                    writableDatabase.update(
+                        "qq_files",
+                        ContentValues().apply {
+                            if (fileSize > 0) put("file_size", fileSize)
+                            put("updated_at", now)
+                        },
+                        "id = ?",
+                        arrayOf(existingId.toString()),
+                    )
+                    return existingId
+                }
+            }
+        }
+
+        // Deduplicate recent notify-only record with same file_name & source_chat within latest 20 entries
+        readableDatabase.rawQuery(
+            "SELECT id, local_path, source_chat FROM qq_files WHERE file_name = ? ORDER BY id DESC LIMIT 3",
+            arrayOf(cleanName),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val curPath = c.getString(1).orEmpty()
+                val curChat = c.getString(2).orEmpty()
+                if (curPath.isBlank() && localPath.isNotBlank()) {
+                    // Upgrade notify record with discovered local file binary!
+                    writableDatabase.update(
+                        "qq_files",
+                        ContentValues().apply {
+                            put("local_path", localPath)
+                            if (contentUri.isNotBlank()) put("content_uri", contentUri)
+                            if (fileSize > 0) put("file_size", fileSize)
+                            put("status", "ready")
+                            put("updated_at", now)
+                        },
+                        "id = ?",
+                        arrayOf(id.toString()),
+                    )
+                    return id
+                }
+                if (curChat.equals(cleanChat, ignoreCase = true) && localPath.isBlank()) {
+                    if (jumpKey.isNotBlank()) {
+                        writableDatabase.update(
+                            "qq_files",
+                            ContentValues().apply {
+                                put("jump_key", jumpKey)
+                                put("updated_at", now)
+                            },
+                            "id = ?",
+                            arrayOf(id.toString()),
+                        )
+                    }
+                    return id
+                }
+            }
+        }
+
+        val cv = ContentValues().apply {
+            put("file_name", cleanName)
+            put("file_ext", fileExt.trim().ifBlank { "未知格式" }.take(24))
+            put("file_category", fileCategory.trim().ifBlank { "其他文件" }.take(40))
+            put("file_size", fileSize.coerceAtLeast(0L))
+            put("source_chat", cleanChat)
+            put("source_sender", sourceSender.trim().take(80))
+            put("is_group", if (isGroup) 1 else 0)
+            put("local_path", localPath)
+            put("content_uri", contentUri)
+            put("source_kind", sourceKind)
+            put("jump_key", jumpKey)
+            put("forwarded_pc", 0)
+            put("forwarded_groups", "")
+            put("status", if (localPath.isNotBlank() || contentUri.isNotBlank()) "ready" else "captured")
+            put("created_at", now)
+            put("updated_at", now)
+        }
+        return writableDatabase.insert("qq_files", null, cv)
+    }
+
+    fun updateQqFileLocal(id: Long, localPath: String, contentUri: String = "", fileSize: Long = 0L) {
+        val cv = ContentValues().apply {
+            if (localPath.isNotBlank()) put("local_path", localPath)
+            if (contentUri.isNotBlank()) put("content_uri", contentUri)
+            if (fileSize > 0L) put("file_size", fileSize)
+            put("status", "ready")
+            put("updated_at", isoNow())
+        }
+        writableDatabase.update("qq_files", cv, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun markQqFileForwarded(id: Long, pcDone: Boolean? = null, groupsAdded: List<String> = emptyList()) {
+        val existing = getQqFile(id) ?: return
+        val curGroups = existing.optString("forwardedGroups")
+            .split(",", "，")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        curGroups.addAll(groupsAdded.map { it.trim() }.filter { it.isNotEmpty() })
+        val cv = ContentValues().apply {
+            if (pcDone != null) put("forwarded_pc", if (pcDone) 1 else 0)
+            if (groupsAdded.isNotEmpty()) put("forwarded_groups", curGroups.joinToString(", "))
+            put("updated_at", isoNow())
+        }
+        writableDatabase.update("qq_files", cv, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun getQqFile(id: Long): JSONObject? {
+        readableDatabase.rawQuery("SELECT * FROM qq_files WHERE id = ? LIMIT 1", arrayOf(id.toString())).use { c ->
+            return if (c.moveToFirst()) cursorToQqFile(c) else null
+        }
+    }
+
+    fun listQqFiles(limit: Int = 80, extFilter: String = "", query: String = ""): JSONArray {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        if (extFilter.isNotBlank() && extFilter != "ALL") {
+            where.add("UPPER(file_ext) = ?")
+            args.add(extFilter.trim().uppercase(Locale.US))
+        }
+        if (query.isNotBlank()) {
+            val like = "%${query.trim()}%"
+            where.add("(file_name LIKE ? OR source_chat LIKE ? OR source_sender LIKE ? OR file_category LIKE ?)")
+            args.addAll(listOf(like, like, like, like))
+        }
+        val sql = buildString {
+            append("SELECT * FROM qq_files")
+            if (where.isNotEmpty()) append(" WHERE ").append(where.joinToString(" AND "))
+            append(" ORDER BY id DESC LIMIT ?")
+        }
+        args.add(limit.toString())
+        val arr = JSONArray()
+        readableDatabase.rawQuery(sql, args.toTypedArray()).use { c ->
+            while (c.moveToNext()) arr.put(cursorToQqFile(c))
+        }
+        return arr
+    }
+
+    fun deleteQqFile(id: Long): Boolean =
+        writableDatabase.delete("qq_files", "id = ?", arrayOf(id.toString())) > 0
+
+    private fun cursorToQqFile(c: android.database.Cursor): JSONObject = JSONObject().apply {
+        val localPath = c.getString(c.getColumnIndexOrThrow("local_path")).orEmpty()
+        val contentUri = c.getString(c.getColumnIndexOrThrow("content_uri")).orEmpty()
+        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+        put("fileName", c.getString(c.getColumnIndexOrThrow("file_name")))
+        put("fileExt", c.getString(c.getColumnIndexOrThrow("file_ext")))
+        put("fileCategory", c.getString(c.getColumnIndexOrThrow("file_category")))
+        put("fileSize", c.getLong(c.getColumnIndexOrThrow("file_size")))
+        put("sourceChat", c.getString(c.getColumnIndexOrThrow("source_chat")))
+        put("sourceSender", c.getString(c.getColumnIndexOrThrow("source_sender")))
+        put("isGroup", c.getInt(c.getColumnIndexOrThrow("is_group")) == 1)
+        put("localPath", localPath)
+        put("contentUri", contentUri)
+        put("hasLocalFile", localPath.isNotBlank() || contentUri.isNotBlank())
+        put("sourceKind", c.getString(c.getColumnIndexOrThrow("source_kind")))
+        put("jumpKey", c.getString(c.getColumnIndexOrThrow("jump_key")))
+        put("forwardedPc", c.getInt(c.getColumnIndexOrThrow("forwarded_pc")) == 1)
+        put("forwardedGroups", c.getString(c.getColumnIndexOrThrow("forwarded_groups")))
+        put("status", c.getString(c.getColumnIndexOrThrow("status")))
+        put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
+        put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at")))
+    }
+
+    fun upsertQqContact(
+        chatName: String,
+        qqUin: String = "",
+        isGroup: Boolean = false,
+        isSelfGroup: Boolean = false,
+        whitelistReply: Boolean = false,
+        autoForwardTarget: Boolean = false,
+        notes: String = "",
+    ): JSONObject {
+        val clean = chatName.trim()
+        if (clean.isEmpty()) return JSONObject().put("ok", false).put("error", "请填写 QQ 好友名或群名")
+        val cv = ContentValues().apply {
+            put("chat_name", clean)
+            put("qq_uin", qqUin.trim().filter { it.isDigit() })
+            put("is_group", if (isGroup) 1 else 0)
+            put("is_self_group", if (isSelfGroup) 1 else 0)
+            put("whitelist_reply", if (whitelistReply) 1 else 0)
+            put("auto_forward_target", if (autoForwardTarget) 1 else 0)
+            put("notes", notes.trim().take(200))
+            put("updated_at", isoNow())
+        }
+        val id = writableDatabase.insertWithOnConflict("qq_contacts", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        return JSONObject().put("ok", id > 0).put("id", id).put("chatName", clean)
+    }
+
+    fun findQqContact(chatName: String): JSONObject? {
+        val clean = chatName.trim()
+        if (clean.isEmpty()) return null
+        readableDatabase.rawQuery(
+            "SELECT * FROM qq_contacts WHERE chat_name = ? COLLATE NOCASE LIMIT 1",
+            arrayOf(clean),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return JSONObject().apply {
+                put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                put("chatName", c.getString(c.getColumnIndexOrThrow("chat_name")))
+                put("qqUin", c.getString(c.getColumnIndexOrThrow("qq_uin")))
+                put("isGroup", c.getInt(c.getColumnIndexOrThrow("is_group")) == 1)
+                put("isSelfGroup", c.getInt(c.getColumnIndexOrThrow("is_self_group")) == 1)
+                put("whitelistReply", c.getInt(c.getColumnIndexOrThrow("whitelist_reply")) == 1)
+                put("autoForwardTarget", c.getInt(c.getColumnIndexOrThrow("auto_forward_target")) == 1)
+                put("notes", c.getString(c.getColumnIndexOrThrow("notes")))
+            }
+        }
+    }
+
+    fun listQqContacts(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM qq_contacts ORDER BY is_self_group DESC, id DESC LIMIT 100", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        put("chatName", c.getString(c.getColumnIndexOrThrow("chat_name")))
+                        put("qqUin", c.getString(c.getColumnIndexOrThrow("qq_uin")))
+                        put("isGroup", c.getInt(c.getColumnIndexOrThrow("is_group")) == 1)
+                        put("isSelfGroup", c.getInt(c.getColumnIndexOrThrow("is_self_group")) == 1)
+                        put("whitelistReply", c.getInt(c.getColumnIndexOrThrow("whitelist_reply")) == 1)
+                        put("autoForwardTarget", c.getInt(c.getColumnIndexOrThrow("auto_forward_target")) == 1)
+                        put("notes", c.getString(c.getColumnIndexOrThrow("notes")))
+                    },
+                )
+            }
+        }
+        return arr
+    }
+
+    fun deleteQqContact(id: Long): Boolean =
+        writableDatabase.delete("qq_contacts", "id = ?", arrayOf(id.toString())) > 0
+
+    fun addQqReplyRule(keyword: String, replyText: String, scope: String = "all"): JSONObject {
+        val kw = keyword.trim()
+        val rep = replyText.trim()
+        if (kw.isEmpty() || rep.isEmpty()) return JSONObject().put("ok", false).put("error", "请填写触发关键词与回复内容")
+        val id = writableDatabase.insert(
+            "qq_reply_rules",
+            null,
+            ContentValues().apply {
+                put("keyword", kw.take(60))
+                put("reply_text", rep.take(500))
+                put("scope", if (scope in setOf("all", "private", "group")) scope else "all")
+                put("enabled", 1)
+                put("created_at", isoNow())
+            },
+        )
+        return JSONObject().put("ok", id > 0).put("id", id)
+    }
+
+    fun listQqReplyRules(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM qq_reply_rules ORDER BY id DESC LIMIT 60", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        put("keyword", c.getString(c.getColumnIndexOrThrow("keyword")))
+                        put("replyText", c.getString(c.getColumnIndexOrThrow("reply_text")))
+                        put("scope", c.getString(c.getColumnIndexOrThrow("scope")))
+                        put("enabled", c.getInt(c.getColumnIndexOrThrow("enabled")) == 1)
+                        put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
+                    },
+                )
+            }
+        }
+        return arr
+    }
+
+    fun toggleQqReplyRule(id: Long, enabled: Boolean): Boolean {
+        val cv = ContentValues().apply { put("enabled", if (enabled) 1 else 0) }
+        return writableDatabase.update("qq_reply_rules", cv, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun deleteQqReplyRule(id: Long): Boolean =
+        writableDatabase.delete("qq_reply_rules", "id = ?", arrayOf(id.toString())) > 0
 
     private fun cursorToTask(c: android.database.Cursor): JSONObject = JSONObject().apply {
         val id = c.getLong(c.getColumnIndexOrThrow("id"))

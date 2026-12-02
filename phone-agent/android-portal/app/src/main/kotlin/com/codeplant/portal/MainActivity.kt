@@ -19,6 +19,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -49,6 +50,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var runtime: NativeAgentRuntime
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val qqSafPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            runtime.cfg.qqSafTreeUri = uri.toString()
+            runtime.db.appendRunLog("INFO", "📂 已授权 QQ 文件扫描目录：$uri")
+            uiScope.launch {
+                runtime.qq.scanLocalQqFiles(autoForwardIfEnabled = false)
+                pushEventToWeb("status_changed", JSONObject().put("source", "qq_saf_granted"))
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -518,82 +536,76 @@ class MainActivity : AppCompatActivity() {
                 JSONObject().put("ok", id > 0).put("id", id)
             }
             "health.syncMiHealth" -> runtime.syncMiHealthFromApp()
-            "wechat.contact.save" -> runtime.db.upsertWeChatContact(
-                remarkName = p.optString("remarkName"),
-                nickname = p.optString("nickname"),
-                wechatId = p.optString("wechatId"),
-                groupRealName = p.optString("groupRealName"),
-                groupMyName = p.optString("groupMyName"),
-                tags = p.optString("tags"),
+
+            // QQ Auto-Reply Bot, File Auto-Capture, One-Tap Jump & Dual-Channel Forwarding (v1.6.0)
+            "qq.config.save" -> {
+                if (p.has("botEnabled")) runtime.cfg.qqBotEnabled = p.optBoolean("botEnabled", false)
+                if (p.has("botMode")) runtime.cfg.qqBotMode = p.optString("botMode", "semi")
+                if (p.has("llmReplyEnabled")) runtime.cfg.qqLlmReplyEnabled = p.optBoolean("llmReplyEnabled", true)
+                if (p.has("whitelist")) runtime.cfg.qqReplyWhitelist = p.optString("whitelist")
+                if (p.has("onlyMentionInGroup")) runtime.cfg.qqOnlyMentionInGroup = p.optBoolean("onlyMentionInGroup", true)
+                if (p.has("cooldownSec")) runtime.cfg.qqCooldownSec = p.optInt("cooldownSec", 30)
+                if (p.has("a11yFallbackEnabled")) runtime.cfg.qqA11yFallbackEnabled = p.optBoolean("a11yFallbackEnabled", false)
+                if (p.has("selfAliases")) runtime.cfg.qqSelfAliases = p.optString("selfAliases")
+                if (p.has("pcUploadUrl")) runtime.cfg.qqPcUploadUrl = p.optString("pcUploadUrl")
+                if (p.has("pcUploadToken")) runtime.cfg.qqPcUploadToken = p.optString("pcUploadToken")
+                if (p.has("selfGroups")) runtime.cfg.qqSelfGroups = p.optString("selfGroups")
+                if (p.has("autoForwardPc")) runtime.cfg.qqAutoForwardPc = p.optBoolean("autoForwardPc", false)
+                JSONObject().put("ok", true).put("qqConfig", runtime.qq.getConfigSnapshotJson())
+            }
+            "qq.reply" -> runtime.qq.sendManualReply(
+                chatName = p.optString("target"),
+                message = p.optString("message"),
+                forceShare = p.optBoolean("forceShare", false),
+            )
+            "qq.rule.add" -> runtime.db.addQqReplyRule(
+                keyword = p.optString("keyword"),
+                replyText = p.optString("replyText"),
+                scope = p.optString("scope", "all"),
+            )
+            "qq.rule.toggle" -> JSONObject().put("ok", runtime.db.toggleQqReplyRule(p.optLong("id"), p.optBoolean("enabled", true)))
+            "qq.rule.delete" -> JSONObject().put("ok", runtime.db.deleteQqReplyRule(p.optLong("id")))
+            "qq.contact.save" -> runtime.db.upsertQqContact(
+                chatName = p.optString("chatName"),
+                qqUin = p.optString("qqUin"),
                 isGroup = p.optBoolean("isGroup", false),
+                isSelfGroup = p.optBoolean("isSelfGroup", false),
+                whitelistReply = p.optBoolean("whitelistReply", false),
+                autoForwardTarget = p.optBoolean("autoForwardTarget", false),
+                notes = p.optString("notes"),
             )
-            "wechat.send" -> runtime.wechat.sendTextMessage(
-                rawTarget = p.optString("target"),
-                message = p.optString("message"),
-                forceSemiAuto = p.optBoolean("forceSemiAuto", false),
-            )
-            "wechat.share" -> runtime.wechat.sendTextMessage(
-                rawTarget = p.optString("target"),
-                message = p.optString("message"),
-                forceSemiAuto = true,
-            )
-            "wechat.voice.preview" -> runtime.wechat.voiceSendDisabledResponse()
-            "wechat.voice.send" -> runtime.wechat.voiceSendDisabledResponse()
-            "wechat.call" -> {
-                val mode = p.optString("mode", "ask").lowercase()
-                val channel = when (mode) {
-                    "phone", "cellular" -> com.codeplant.portal.wechat.CallChannel.CELLULAR
-                    "video" -> com.codeplant.portal.wechat.CallChannel.WECHAT_VIDEO
-                    "voice" -> com.codeplant.portal.wechat.CallChannel.WECHAT_VOICE
-                    "wechat" -> com.codeplant.portal.wechat.CallChannel.WECHAT_UNSPECIFIED
-                    else -> com.codeplant.portal.wechat.CallChannel.ASK_USER
-                }
-                runtime.wechat.startCall(p.optString("target"), channel)
-            }
-            "wechat.broadcast" -> runtime.wechat.broadcastDisabledResponse()
-            "wechat.config.save" -> {
-                if (p.has("autoSendEnabled")) {
-                    runtime.cfg.wechatAutoSendEnabled = p.optBoolean("autoSendEnabled", false)
-                }
-                JSONObject().put("ok", true).put("wechatAutoSendEnabled", runtime.cfg.wechatAutoSendEnabled)
-            }
-            "wechat.health.check" -> runtime.wechat.runWeChatHealthCheck()
-            "wechat.diag.export" -> runtime.wechat.exportDiagnostics()
-            "wechat.scrape" -> runtime.wechat.scrapeAndOrganizeChat(
-                chatName = p.optString("chatName"),
-                uploadFeishu = p.optBoolean("uploadFeishu", false),
-            )
-            "wechat.timeline.extract" -> runtime.wechat.extractTimelineFromChat(
-                chatName = p.optString("chatName"),
-                projectName = p.optString("projectName"),
-            )
-            "wechat.timeline.add" -> {
-                val target = p.optString("targetPerson")
-                val title = p.optString("milestoneTitle")
-                val remindAt = p.optString("remindAt")
-                val draft = p.optString("draftMessage").ifBlank {
-                    runtime.wechat.composePoliteReminderText(target, title, remindAt)
-                }
-                runtime.db.addWeChatTimeline(
-                    projectName = p.optString("projectName"),
-                    chatName = p.optString("chatName"),
-                    targetPerson = target,
-                    milestoneTitle = title,
-                    remindAt = remindAt,
-                    toneStyle = p.optString("toneStyle", "模仿当事人温和风"),
-                    draftMessage = draft,
-                    autoSend = false,
-                )
-            }
-            "wechat.timeline.trigger" -> runtime.wechat.triggerTimelineReminder(p.optLong("id"))
-            "wechat.timeline.toggleAuto" -> JSONObject().put("ok", false).put("error", "为防误发，时间线到点统一先弹本地通知，经你确认后再发送。")
-            "wechat.timeline.delete" -> JSONObject().put("ok", runtime.db.deleteWeChatTimeline(p.optLong("id")))
-            "perm.callPhone" -> {
+            "qq.contact.delete" -> JSONObject().put("ok", runtime.db.deleteQqContact(p.optLong("id")))
+            "qq.files.scan" -> runtime.qq.scanLocalQqFiles(autoForwardIfEnabled = p.optBoolean("autoForwardPc", false))
+            "qq.files.pickSafDir" -> {
                 runOnUiThread {
-                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), 2026)
+                    runCatching { qqSafPicker.launch(null) }
                 }
-                JSONObject().put("ok", true)
+                JSONObject().put("ok", true).put("message", "请在弹出的系统文件选择器中选中 QQ 文件目录并点击「使用此文件夹」")
             }
+            "qq.files.jump" -> runtime.qq.jumpToSourceChat(
+                fileId = p.optLong("id", 0L),
+                chatNameParam = p.optString("chatName"),
+                jumpKeyParam = p.optString("jumpKey"),
+            )
+            "qq.files.open" -> runtime.qq.openLocalFile(p.optLong("id"))
+            "qq.files.delete" -> JSONObject().put("ok", runtime.db.deleteQqFile(p.optLong("id")))
+            "qq.files.forwardPc" -> {
+                val ids = mutableListOf<Long>()
+                val arr = p.optJSONArray("ids")
+                if (arr != null) for (i in 0 until arr.length()) ids.add(arr.optLong(i))
+                if (ids.isEmpty() && p.optLong("id", 0L) > 0L) ids.add(p.optLong("id"))
+                runtime.qq.forwardFilesToPc(ids, channel = p.optString("channel", "both"))
+            }
+            "qq.files.forwardGroups" -> {
+                val ids = mutableListOf<Long>()
+                val arr = p.optJSONArray("ids")
+                if (arr != null) for (i in 0 until arr.length()) ids.add(arr.optLong(i))
+                if (ids.isEmpty() && p.optLong("id", 0L) > 0L) ids.add(p.optLong("id"))
+                val gList = com.codeplant.portal.qq.QqParser.parseListCsv(p.optString("groups"))
+                runtime.qq.forwardFilesToGroups(ids, gList, mode = p.optString("mode", "share"))
+            }
+            "qq.files.report" -> runtime.qq.saveReportToKnowledgeBase()
+
             "voice.config.save" -> {
                 if (p.has("preset")) runtime.cfg.voicePreset = p.optString("preset")
                 if (p.has("cloneUrl")) runtime.cfg.voiceCloneUrl = p.optString("cloneUrl")
@@ -652,7 +664,6 @@ class MainActivity : AppCompatActivity() {
                 if (p.has("confirmMode")) runtime.cfg.confirmMode = p.optString("confirmMode")
                 if (p.has("cacheTier")) runtime.cfg.cacheTier = p.optString("cacheTier")
                 if (p.has("cacheMinPrefixTokens")) runtime.cfg.cacheMinPrefixTokens = p.optInt("cacheMinPrefixTokens")
-                if (p.has("wechatWhitelist")) runtime.cfg.wechatWhitelist = p.optString("wechatWhitelist")
                 if (p.has("preferencesMd")) runtime.cfg.preferencesMd = p.optString("preferencesMd")
                 if (p.has("desktopTidyPlan")) runtime.cfg.desktopTidyPlan = p.optString("desktopTidyPlan")
                 JSONObject().put("ok", true)

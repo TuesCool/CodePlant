@@ -708,7 +708,7 @@
 
     <!-- Scrollable Main Stage -->
     <main class="stage">
-      <!-- Global Confirmation Box (WeChat / Music Download Approval / Sensitive Ops) -->
+      <!-- Global Confirmation Box (QQ Bot / Music Download Approval / Sensitive Ops) -->
       <div id="globalConfirmBox"></div>
 
       <!-- Live AI Assistant Reply Card (visible right away whenever bottom command runs! #7) -->
@@ -1282,7 +1282,7 @@
               <button class="btn sm primary" id="btnPermPostNotif" onclick="callNative('perm.notifications')">去开启 →</button>
             </div>
             <div class="perm-row" id="permRowListener">
-              <div class="perm-info"><div class="perm-title">4. 微信通知监听</div><div class="perm-sub" id="permListenerSub">实时感知微信来信与通知直回入口（可选）</div></div>
+              <div class="perm-info"><div class="perm-title">4. QQ 通知监听</div><div class="perm-sub" id="permListenerSub">捕获 QQ 消息、文件名称/格式与通知直回/一键直达入口</div></div>
               <button class="btn sm" id="btnPermListener" onclick="callNative('perm.notificationListener')">去开启 →</button>
             </div>
             <div class="perm-row" id="permRowBattery">
@@ -1343,7 +1343,7 @@
         <!-- 📦 MISC Master Drawer (#2, #4, #19, #23, #24, #26: 默认折叠，内部逐层展开!) -->
         <details class="drawer-card" id="miscMasterDrawer">
           <summary>
-            <span class="drawer-title-wrap"><span class="t">📦 MISC（复盘 · 安全 · 微信 · 布局 · J人 · 隐私 · 诊断）</span></span>
+            <span class="drawer-title-wrap"><span class="t">📦 MISC（复盘 · 安全 · QQ机器人/文件 · 布局 · J人 · 隐私 · 诊断）</span></span>
             <span class="badge violet">8 项</span>
           </summary>
           <div class="drawer-body">
@@ -1418,99 +1418,131 @@
               </div>
             </details>
 
-            <!-- MISC-4: 微信半自动控制台 + 查看最近一次指令执行回执置底同布局 (#4) -->
-            <details class="drawer-sub" id="miscWechatDrawer">
-              <summary><span>💬 微信与通话控制台（半自动优先）</span><span class="badge sky" id="wcDirectBadge">直回 0</span></summary>
-              <div class="drawer-body" id="vizWechatWrap">
-                <div class="item-sub" id="wcDirectListHint" style="margin-bottom:8px">所有发送与通话前均弹确认卡；主动发消息默认走微信系统分享（你选人并点发送）。</div>
-                <div class="seg" id="wcSubModeSeg" style="margin-bottom:9px">
-                  <button type="button" class="seg-btn active" data-val="chat" onclick="setWcSubMode('chat')">💬 发消息</button>
-                  <button type="button" class="seg-btn" data-val="call" onclick="setWcSubMode('call')">📞 打电话</button>
-                  <button type="button" class="seg-btn" data-val="diag" onclick="setWcSubMode('diag')">🔬 诊断/归档</button>
+            <!-- MISC-4: QQ 自动回复机器人 & QQ 文件自动抓取/直达/统一分发控制台 (v1.6.0) -->
+            <details class="drawer-sub" id="miscQqDrawer">
+              <summary><span>🐧 QQ 机器人与文件抓取控制台</span><span class="badge sky" id="qqStatusBadge">文件 0 · 直回 0</span></summary>
+              <div class="drawer-body" id="qqHubWrap">
+                <div class="item-sub" id="qqTopHint" style="margin-bottom:8px">自动监听 QQ/TIM 来信与文件（名称+格式+来源群/联系人），支持一键直达原会话，并统一发往电脑或自建群。</div>
+                <div class="seg" id="qqSubModeSeg" style="margin-bottom:9px">
+                  <button type="button" class="seg-btn active" data-val="files" onclick="setQqSubMode('files')">📂 文件抓取</button>
+                  <button type="button" class="seg-btn" data-val="bot" onclick="setQqSubMode('bot')">🤖 自动回复</button>
+                  <button type="button" class="seg-btn" data-val="targets" onclick="setQqSubMode('targets')">⚙️ 电脑/群配置</button>
                 </div>
-                <div id="wcPanelChat">
-                  <input id="wcTargetInput" placeholder="精确备注名 / 群名（留空直接拉起微信分享选人）" style="margin-bottom:7px" />
-                  <textarea id="wcMsgInput" rows="2" placeholder="输入消息正文..." style="margin-bottom:8px"></textarea>
-                  <div class="row nowrap" style="margin-bottom:8px">
-                    <button class="btn primary" style="flex:1" onclick="runWcSend(true)">✋ 半自动分享发</button>
-                    <button class="btn sm sky" onclick="runWcSend(false)">⚡ 智能发</button>
+
+                <!-- Sub-tab 1: QQ File Auto-Capture, Report, One-Tap Jump & Unified Distribution -->
+                <div id="qqPanelFiles">
+                  <div class="row nowrap" style="gap:6px;margin-bottom:7px">
+                    <button class="btn sm primary" style="flex:1" onclick="scanQqFilesNow()">🔄 扫描本地QQ文件</button>
+                    <button class="btn sm sky" onclick="pickQqSafFolder()">📁 授权目录</button>
+                    <button class="btn sm mint" onclick="saveQqFileReportKb()">📝 汇报入库</button>
                   </div>
+                  <div class="row nowrap" style="gap:6px;margin-bottom:7px">
+                    <button class="btn xs amber" style="flex:1" onclick="forwardQqFilesToPc([], 'both')">🖥️ 发电脑(局域网+QQ)</button>
+                    <button class="btn xs sky" style="flex:1" onclick="forwardQqFilesToGroups([], 'share')">👥 转自建群(分享)</button>
+                    <button class="btn xs" onclick="forwardQqFilesToGroups([], 'a11y')">🤖 无障碍转群</button>
+                  </div>
+                  <input id="qqFileSearchInput" placeholder="按文件名 / 格式(PDF/DOCX/ZIP) / 来源联系人或群筛选..." oninput="renderQqHub()" style="margin-bottom:7px" />
+                  <div class="row" id="qqFileExtChips" style="gap:5px;margin-bottom:8px">
+                    <button type="button" class="btn xs primary" data-ext="ALL" onclick="setQqFileExtFilter('ALL')">全部</button>
+                    <button type="button" class="btn xs" data-ext="PDF" onclick="setQqFileExtFilter('PDF')">PDF</button>
+                    <button type="button" class="btn xs" data-ext="DOCX" onclick="setQqFileExtFilter('DOCX')">DOCX</button>
+                    <button type="button" class="btn xs" data-ext="XLSX" onclick="setQqFileExtFilter('XLSX')">XLSX</button>
+                    <button type="button" class="btn xs" data-ext="ZIP" onclick="setQqFileExtFilter('ZIP')">ZIP</button>
+                    <button type="button" class="btn xs" data-ext="PPTX" onclick="setQqFileExtFilter('PPTX')">PPTX</button>
+                  </div>
+                  <div class="item-sub" id="qqFileSummaryLine" style="margin-bottom:7px;color:#cfd6e4">共 0 份文件</div>
+                  <div id="qqFileList"></div>
+                </div>
+
+                <!-- Sub-tab 2: QQ Auto-Reply Bot -->
+                <div id="qqPanelBot" style="display:none">
                   <div class="list-item" style="margin-bottom:7px;padding:8px 10px">
-                    <div class="row nowrap" style="justify-content:space-between;align-items:center">
-                      <div><div class="item-title" style="margin:0;font-size:12px">全自动无障碍状态机（可选）</div><div class="item-sub" id="wcAutoModeDesc">当前：默认关闭</div></div>
-                      <button class="btn xs" id="btnToggleWcAuto" onclick="toggleWcAutoSend()">已关闭</button>
+                    <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+                      <div><div class="item-title" style="margin:0;font-size:12px">QQ 自动回复机器人总开关</div><div class="item-sub" id="qqBotStateSub">默认关闭，带白名单与冷却防死循环</div></div>
+                      <button class="btn xs" id="btnToggleQqBot" onclick="toggleQqBotEnabled()">已关闭</button>
+                    </div>
+                    <div class="seg" id="qqBotModeSeg" style="margin-bottom:6px">
+                      <button type="button" class="seg-btn active" data-val="semi" onclick="setQqBotMode('semi')">✋ 半自动确认（稳妥）</button>
+                      <button type="button" class="seg-btn" data-val="auto" onclick="setQqBotMode('auto')">⚡ 全自动直回</button>
+                    </div>
+                    <div class="row" style="gap:6px">
+                      <button type="button" class="btn xs" id="btnQqLlmToggle" onclick="toggleQqBool('llmReplyEnabled')">🧠 大模型拟稿: 开</button>
+                      <button type="button" class="btn xs" id="btnQqMentionToggle" onclick="toggleQqBool('onlyMentionInGroup')">@ 群聊仅@我: 开</button>
+                      <button type="button" class="btn xs" id="btnQqA11yToggle" onclick="toggleQqBool('a11yFallbackEnabled')">🦾 无障碍降级: 关</button>
                     </div>
                   </div>
-                  <div class="item-sub" id="wcLastResultBox" style="color:#cfd6e4"></div>
-                </div>
-                <div id="wcPanelCall" style="display:none">
-                  <input id="wcCallTarget" placeholder="精确微信备注名，或蜂窝手机号" style="margin-bottom:7px" />
-                  <div class="row nowrap" style="margin-bottom:8px">
-                    <button class="btn sm amber" style="flex:1" onclick="runWcCall('phone')">☎️ 蜂窝电话</button>
-                    <button class="btn sm mint" style="flex:1" onclick="runWcCall('voice')">🎙️ 微信语音</button>
-                    <button class="btn sm sky" style="flex:1" onclick="runWcCall('video')">📹 微信视频</button>
+                  <input id="qqWhitelistInput" placeholder="白名单好友/群名（逗号分隔；私聊留空表示仅按规则或全响应）" style="margin-bottom:6px" />
+                  <div class="row nowrap" style="gap:6px;margin-bottom:7px">
+                    <input id="qqCooldownInput" type="number" placeholder="冷却秒数(30)" style="width:110px" />
+                    <input id="qqSelfAliasInput" placeholder="我的QQ昵称（防自回复死循环，逗号分隔）" style="flex:1;min-width:0" />
                   </div>
-                  <div class="list-item" style="margin-bottom:0;padding:8px 10px">
-                    <div class="row nowrap" style="justify-content:space-between;align-items:center">
-                      <div class="item-sub" id="wcCallPermSub" style="margin:0">蜂窝直拨权限：未授权</div>
-                      <button class="btn xs sky" id="btnCallPhonePerm" onclick="requestCallPhonePerm()">授权直拨</button>
-                    </div>
-                  </div>
-                </div>
-                <div id="wcPanelDiag" style="display:none">
-                  <div class="list-item" style="margin-bottom:8px">
-                    <div class="item-title" style="margin-bottom:4px">真机排查探针</div>
-                    <div class="item-sub" id="wcDiagSummaryText" style="white-space:pre-line;color:#cfd6e4">加载中...</div>
-                  </div>
-                  <div class="row nowrap" style="margin-bottom:8px">
-                    <button class="btn sm mint" style="flex:1" onclick="runWcHealthCheck()">🩺 检测节点可读性</button>
-                    <button class="btn sm sky" style="flex:1" onclick="exportWcDiag()">🔬 导出诊断报告</button>
-                  </div>
-                  <input id="wcScrapeChat" placeholder="按会话筛选本地通知消息（留空归档全部）" style="margin-bottom:7px" />
-                  <div class="row nowrap" style="margin-bottom:8px">
-                    <button class="btn sm" style="flex:1" onclick="runWcScrape(false)">📥 归档到知识库</button>
-                    <button class="btn sm sky" onclick="runWcScrape(true)">☁️ 确认后传飞书</button>
-                  </div>
-                  <button class="btn sm mint full" onclick="runWcTimelineExtract()">🗓️ 提取项目时间线</button>
-                </div>
+                  <button class="btn primary full" style="margin-bottom:9px" onclick="saveQqBotConfig()">💾 保存机器人策略</button>
 
-                <!-- 微信时间线 & 最近本地捕获 -->
-                <details class="drawer-sub" style="margin-top:9px">
-                  <summary><span>🗓️ 微信项目时间线</span><span class="mono-meta" id="wcTimelineCount">0 个</span></summary>
-                  <div class="drawer-body">
-                    <details id="wcAddTimelineDetails" class="drawer-sub">
-                      <summary><span>＋ 手动添加时间线节点</span></summary>
-                      <div class="drawer-body">
-                        <input id="tlProject" placeholder="项目名称" style="margin-bottom:6px" />
-                        <div class="row nowrap" style="margin-bottom:6px">
-                          <input id="tlChat" placeholder="精确微信群名/备注" style="flex:1;min-width:0" />
-                          <input id="tlTarget" placeholder="提及对象" style="flex:1;min-width:0" />
-                        </div>
-                        <input id="tlMilestone" placeholder="推进节点事项" style="margin-bottom:6px" />
-                        <button type="button" class="date-pick-bar" style="width:100%;margin-bottom:6px" onclick="openWheelPickerFor('tlRemindAt','tlRemindLabel')">
-                          <span id="tlRemindLabel">选择提醒时间</span><span class="tri">▼</span>
-                        </button>
-                        <input id="tlRemindAt" type="hidden" value="" />
-                        <textarea id="tlDraft" rows="2" placeholder="温和提醒文案（留空自动起草）" style="margin-bottom:7px"></textarea>
-                        <button class="btn primary full" onclick="addWcTimeline()">✨ 保存节点</button>
+                  <details class="drawer-sub" style="margin-bottom:8px">
+                    <summary><span>⚡ 关键词自动回复规则</span><span class="mono-meta" id="qqRuleCount">0 条</span></summary>
+                    <div class="drawer-body">
+                      <input id="qqRuleKw" placeholder="触发关键词（如：在吗、报价、发文件）" style="margin-bottom:6px" />
+                      <textarea id="qqRuleReply" rows="2" placeholder="命中的自动回复内容..." style="margin-bottom:6px"></textarea>
+                      <div class="seg" id="qqRuleScopeSeg" style="margin-bottom:7px">
+                        <button type="button" class="seg-btn active" data-val="all" onclick="setQqRuleScope('all')">全部会话</button>
+                        <button type="button" class="seg-btn" data-val="private" onclick="setQqRuleScope('private')">仅私聊</button>
+                        <button type="button" class="seg-btn" data-val="group" onclick="setQqRuleScope('group')">仅群聊</button>
                       </div>
-                    </details>
-                    <div id="wcTimelineList"></div>
+                      <button class="btn sm primary full" style="margin-bottom:8px" onclick="addQqRule()">＋ 添加回复规则</button>
+                      <div id="qqRuleList"></div>
+                    </div>
+                  </details>
+
+                  <details class="drawer-sub" style="margin-bottom:0">
+                    <summary><span>✉️ 手动快捷回复 QQ</span></summary>
+                    <div class="drawer-body">
+                      <input id="qqManualTarget" placeholder="QQ 好友名或群名" style="margin-bottom:6px" />
+                      <textarea id="qqManualMsg" rows="2" placeholder="输入回复正文..." style="margin-bottom:7px"></textarea>
+                      <div class="row nowrap" style="gap:6px">
+                        <button class="btn sm primary" style="flex:1" onclick="sendQqManualReply(false)">⚡ 通知直回</button>
+                        <button class="btn sm sky" style="flex:1" onclick="sendQqManualReply(true)">✋ QQ分享发</button>
+                      </div>
+                    </div>
+                  </details>
+                </div>
+
+                <!-- Sub-tab 3: PC Direct Push, Self-Created Groups & Permanent Deep-Link Directory -->
+                <div id="qqPanelTargets" style="display:none">
+                  <div class="item-sub" style="margin-bottom:6px"><strong>1. 统一发往电脑（双通道）</strong>：局域网直传请在电脑运行 <code>pc-file-receiver.py</code> 后填入局域网地址；也可一键拉起 QQ「我的电脑」发送。</div>
+                  <input id="qqPcUrlInput" placeholder="电脑接收地址（如 http://192.168.1.100:18899）" style="margin-bottom:6px" />
+                  <input id="qqPcTokenInput" type="password" placeholder="电脑接收端密钥（选填，留空保留已存）" style="margin-bottom:6px" />
+                  <div class="list-item" style="margin-bottom:8px;padding:7px 10px">
+                    <div class="row nowrap" style="justify-content:space-between;align-items:center">
+                      <div class="item-sub" style="margin:0">抓到新 QQ 本地文件后自动直传电脑</div>
+                      <button class="btn xs" id="btnQqAutoPc" onclick="toggleQqBool('autoForwardPc')">已关闭</button>
+                    </div>
                   </div>
+                  <div class="item-sub" style="margin-bottom:6px"><strong>2. 转发到自建 QQ 群（支持分享半自动 + 无障碍自动）</strong>：</div>
+                  <input id="qqSelfGroupsInput" placeholder="我的自建接收群名（逗号分隔，如：文件归档群, 个人中转群）" style="margin-bottom:8px" />
+                  <button class="btn primary full" style="margin-bottom:9px" onclick="saveQqForwardConfig()">💾 保存电脑与自建群配置</button>
+
+                  <details class="drawer-sub" style="margin-bottom:0">
+                    <summary><span>🔗 QQ 联系人/群号永久直达字典</span><span class="mono-meta" id="qqContactCount">0 个</span></summary>
+                    <div class="drawer-body">
+                      <button class="btn sm sky full" style="margin-bottom:8px" onclick="openQqContactModal()">＋ 添加 QQ 好友 / 群号映射</button>
+                      <div id="qqContactList"></div>
+                    </div>
+                  </details>
+                </div>
+
+                <!-- 最近捕获的 QQ 通知消息 -->
+                <details class="drawer-sub" style="margin-top:9px">
+                  <summary><span>📨 最近捕获的 QQ 消息与回复记录</span><span class="mono-meta" id="qqMsgCount">0 条</span></summary>
+                  <div class="drawer-body"><div id="qqRecentMsgList"></div></div>
                 </details>
 
-                <details class="drawer-sub">
-                  <summary><span>📨 最近本地捕获的微信通知消息</span><span class="mono-meta" id="wcMsgCount">0 条</span></summary>
-                  <div class="drawer-body"><div id="wcRecentMsgList"></div></div>
-                </details>
-
-                <!-- #4: 查看最近一次指令执行回执放在微信-最近本地捕获下方，完全相同的布局与形式! -->
+                <!-- 最近一次指令执行回执 -->
                 <details class="drawer-sub" id="cmdResultDetails" style="margin-bottom:0">
-                  <summary><span>📋 最近一次指令执行回执与微信备注</span></summary>
+                  <summary><span>📋 最近一次指令执行回执</span></summary>
                   <div class="drawer-body">
                     <div id="agentLog" class="log-box" style="margin-bottom:7px">等待指令...</div>
                     <div class="row nowrap">
-                      <button class="btn sm sky" style="flex:1" onclick="openWeChatContactModal()">👤 添加微信备注/群名映射</button>
+                      <button class="btn sm sky" style="flex:1" onclick="openQqContactModal()">🔗 录入 QQ 号/群号直达</button>
                       <button class="btn sm danger" onclick="abortRun()">■ 急停</button>
                     </div>
                   </div>
@@ -1587,8 +1619,8 @@
                   • <strong>导出诊断报告时</strong>：节点树与轨迹仅写入本机私有导出目录并复制剪贴板，请勿直接发给无关第三方。
                 </div>
                 <div class="list-item" style="margin-bottom:0">
-                  <div class="item-title" style="margin-bottom:4px">3. 7 项系统权限底层用途</div>
-                  <div class="item-sub">• <strong>无障碍服务</strong>：仅在执行控屏/半自动打开聊天页时按包名硬过滤读取目标窗口；密码框与银行黑名单应用硬拦截不读屏。<br/>• <strong>通知监听</strong>：仅本地记录微信通知摘要与提取官方直回句柄。<br/>• <strong>系统通知 / 忽略电池优化</strong>：保障离线排期与锁屏截止提醒准时到达。<br/>• <strong>应用使用时长（可选）</strong>：仅本机聚合屏幕/听歌时长供健康图表展示。<br/>• <strong>拨打电话 CALL_PHONE（可选）</strong>：仅在你于确认卡点允许后直拨蜂窝电话。<br/>• <strong>安装未知应用</strong>：仅用于本应用固定签名覆盖更新。</div>
+                  <div class="item-title" style="margin-bottom:4px">3. 6 项系统权限底层用途</div>
+                  <div class="item-sub">• <strong>无障碍服务</strong>：仅在执行控屏/音乐操作或你授权 QQ 自动转发自建群时读取目标窗口；密码框与银行黑名单应用硬拦截不读屏。<br/>• <strong>通知监听</strong>：仅本地记录 QQ 通知摘要、解析文件名称/格式并提取官方直回与一键直达句柄。<br/>• <strong>系统通知 / 忽略电池优化</strong>：保障离线排期、QQ 文件捕获汇报与锁屏截止提醒准时到达。<br/>• <strong>应用使用时长（可选）</strong>：仅本机聚合屏幕/听歌时长供健康图表展示。<br/>• <strong>SAF 目录 / Shizuku（可选）</strong>：仅用于扫描抓取 QQ 下载文件并直传电脑或自建群。<br/>• <strong>安装未知应用</strong>：仅用于本应用固定签名覆盖更新。</div>
                 </div>
               </div>
             </details>
@@ -2045,7 +2077,7 @@
       renderKb(appState.items || []);
       renderSyncStates(appState.syncStates || []);
       renderSettings();
-      renderWechatHub();
+      renderQqHub();
       renderLayoutEditor();
       renderJPlan();
       renderUpdateCard();
@@ -3109,25 +3141,40 @@
       refreshStatus();
     }
 
-    function openWeChatContactModal() {
-      openSheet("👤 微信联系人/群聊多维映射", `
-        <div class="item-sub" style="margin-bottom:8px">配置备注、昵称、微信号、群原名、自定义群名与标签后，发微信支持中英文全匹配+模糊互补唯一定位。</div>
-        <input id="wcRemark" placeholder="你给TA的备注名（或群自定义名）" style="margin-bottom:7px" />
-        <input id="wcNick" placeholder="微信昵称（或群聊实际名）" style="margin-bottom:7px" />
-        <input id="wcId" placeholder="微信号（选填）" style="margin-bottom:7px" />
-        <input id="wcTags" placeholder="标签（如 同事, 家人, 项目组）" style="margin-bottom:10px" />
-        <button class="btn primary full" onclick="submitWeChatContact()">保存映射</button>
+    function openQqContactModal() {
+      openSheet("🔗 添加 QQ 好友 / 群聊永久直达", `
+        <div class="item-sub" style="margin-bottom:8px">填写群名/好友名与对应 QQ号/群号后，即使通知已清除也能永久一键直达；勾选「自建接收群」将自动加入转发目标列表。</div>
+        <input id="qqcName" placeholder="QQ 好友名或群名（与通知显示一致）" style="margin-bottom:7px" />
+        <input id="qqcUin" placeholder="QQ 号或群号（纯数字，选填）" style="margin-bottom:7px" />
+        <div class="seg" id="qqcTypeSeg" style="margin-bottom:8px">
+          <button type="button" class="seg-btn active" data-val="group" onclick="setSeg('qqcTypeSeg','group')">👥 QQ群聊</button>
+          <button type="button" class="seg-btn" data-val="private" onclick="setSeg('qqcTypeSeg','private')">👤 QQ好友</button>
+        </div>
+        <div class="row" style="gap:6px;margin-bottom:10px">
+          <label style="font-size:12px;color:#cfd6e4;display:flex;align-items:center;gap:5px"><input type="checkbox" id="qqcSelfGroup" style="width:auto" /> 设为我的自建转发群</label>
+          <label style="font-size:12px;color:#cfd6e4;display:flex;align-items:center;gap:5px"><input type="checkbox" id="qqcWhitelist" style="width:auto" /> 加入自动回复白名单</label>
+        </div>
+        <button class="btn primary full" onclick="submitQqContact()">保存 QQ 映射</button>
       `);
     }
-    async function submitWeChatContact() {
-      const remark = document.getElementById("wcRemark").value.trim();
-      const nick = document.getElementById("wcNick").value.trim();
-      const wid = document.getElementById("wcId").value.trim();
-      const tags = document.getElementById("wcTags").value.trim();
-      if (!remark && !nick && !wid) return showToast("请至少填写一项识别信息", true);
-      await callNative("wechat.contact.save", { remarkName: remark, nickname: nick, wechatId: wid, groupMyName: remark, groupRealName: nick, tags });
+    async function submitQqContact() {
+      const chatName = document.getElementById("qqcName").value.trim();
+      const qqUin = document.getElementById("qqcUin").value.trim();
+      const activeType = document.querySelector("#qqcTypeSeg .seg-btn.active")?.dataset?.val || "group";
+      const isGroup = activeType === "group";
+      const isSelfGroup = Boolean(document.getElementById("qqcSelfGroup")?.checked);
+      const whitelistReply = Boolean(document.getElementById("qqcWhitelist")?.checked);
+      if (!chatName) return showToast("请填写 QQ 好友名或群名", true);
+      await callNative("qq.contact.save", {
+        chatName,
+        qqUin,
+        isGroup,
+        isSelfGroup,
+        whitelistReply,
+        autoForwardTarget: isSelfGroup,
+      });
       closeSheet();
-      showToast("✅ 已保存到微信多维定位字典");
+      showToast("✅ 已保存到 QQ 永久直达字典");
       refreshStatus();
     }
 
@@ -3153,9 +3200,9 @@
       document.getElementById("permSummaryMeta").textContent = `已就绪 ${grantedCount}/6`;
 
       setPermVisual("permRowApp", "btnPermApp", "permAppSub", a11yOk, "✓ 已放行", "去设置 →", "已通过受限设置校验（可随时管理后台弹出）", "详情页右上角允许受限设置，并开启「后台弹出界面」");
-      setPermVisual("permRowA11y", "btnPermA11y", "permA11ySub", a11yOk, "✓ 已开启", "去开启 →", "无障碍控屏服务运行中，支持微信/音乐与悬浮急停", "尚未开启，请先放行受限设置再开启 CodePlant 控制服务");
-      setPermVisual("permRowPostNotif", "btnPermPostNotif", "permPostNotifSub", postNotifOk, "✓ 已开启", "去开启 →", "通知通道正常，支持 08:30 计划与到期本地提醒", "未授权发送通知，开启后方可准时收到日程提醒");
-      setPermVisual("permRowListener", "btnPermListener", "permListenerSub", listenerOk, "✓ 已开启", "去开启 →", "微信来信监听已连接，支持白名单自动草稿感知", "未开启微信通知监听（按需开启，不影响主动发微信）");
+      setPermVisual("permRowA11y", "btnPermA11y", "permA11ySub", a11yOk, "✓ 已开启", "去开启 →", "无障碍控屏服务运行中，支持音乐播控、QQ群自动转发与悬浮急停", "尚未开启，请先放行受限设置再开启 CodePlant 控制服务");
+      setPermVisual("permRowPostNotif", "btnPermPostNotif", "permPostNotifSub", postNotifOk, "✓ 已开启", "去开启 →", "通知通道正常，支持排期、QQ文件捕获汇报与到期提醒", "未授权发送通知，开启后方可准时收到日程与文件汇报");
+      setPermVisual("permRowListener", "btnPermListener", "permListenerSub", listenerOk, "✓ 已开启", "去开启 →", "QQ 通知监听已连接，支持自动回复与文件来源捕获", "未开启 QQ 通知监听（开启后方可捕获 QQ 消息与文件来源）");
       setPermVisual("permRowBattery", "btnPermBattery", "permBatterySub", batteryOk, "✓ 已放行", "去放行 →", "已设为无限制省电策略，后台提醒稳定保活", "建议放行电池优化，防止澎湃 OS 休眠中断后台调度");
       setPermVisual("permRowInstall", "btnPermInstall", "permInstallSub", installOk, "✓ 已授权", "去授权 →", "已授权固定签名覆盖安装，更新重启时保留全部数据", "授权后支持在 App 内直接覆盖安装新版 APK");
 
@@ -3432,24 +3479,27 @@
       badge.className = "badge " + (updateUiState === "up_to_date" ? "mint" : updateUiState === "ready_to_restart" ? "P0" : "sky");
       btnCheck.style.display = "inline-flex"; btnDown.style.display = "none"; btnRestart.style.display = "none"; btnCheck.disabled = false;
 
+      const fastMirror = updateMeta?.fastestMirror || upd.fastestMirror || "";
+      const mirrorSuffix = fastMirror ? ` · 优选线路 ${fastMirror}` : "";
       if (updateUiState === "checking") {
-        sub.textContent = "正在连接发布源检测最新版本..."; btnCheck.textContent = "检测中..."; btnCheck.disabled = true;
+        sub.textContent = "正在多线路并发测速检测最新版本..."; btnCheck.textContent = "测速检测中..."; btnCheck.disabled = true;
       } else if (updateUiState === "up_to_date") {
-        sub.textContent = "✓ 当前已是最新版本，无需更新"; btnCheck.textContent = "重新检查"; notesBox.style.display = "none"; track.classList.remove("show"); pText.style.display = "none";
+        const msTxt = updateMeta?.checkMs ? ` (${(updateMeta.checkMs / 1000).toFixed(1)}s)` : "";
+        sub.textContent = `✓ 当前已是最新版本${mirrorSuffix}${msTxt}`; btnCheck.textContent = "重新检查"; notesBox.style.display = "none"; track.classList.remove("show"); pText.style.display = "none";
       } else if (updateUiState === "update_available") {
         const sizeMb = updateMeta?.apkSize ? ` · ${(updateMeta.apkSize / 1048576).toFixed(1)} MB` : "";
-        sub.textContent = `发现新版 v${updateMeta?.latestVersion || ""}（${updateMeta?.updateType === "web" ? "轻量热更新" : "固定签名覆盖包"}${sizeMb}）`;
+        sub.textContent = `发现新版 v${updateMeta?.latestVersion || ""}（${updateMeta?.updateType === "web" ? "极速热更新" : "R8瘦身签名包"}${sizeMb}${mirrorSuffix}）`;
         notesBox.style.display = "block"; notesBox.textContent = "更新内容：" + (updateMeta?.notes || "体验优化");
         btnCheck.textContent = "稍后再说"; btnDown.style.display = "inline-flex"; track.classList.remove("show"); pText.style.display = "none";
       } else if (updateUiState === "downloading") {
-        sub.textContent = "正在后台静默下载，你可继续正常使用所有功能"; btnCheck.style.display = "none"; track.classList.add("show"); pText.style.display = "block";
+        sub.textContent = "正在后台高速下载（支持低速自动切源与断点续传），可继续正常使用"; btnCheck.style.display = "none"; track.classList.add("show"); pText.style.display = "block";
       } else if (updateUiState === "ready_to_restart") {
         const ver = updateMeta?.version || updateMeta?.latestVersion || upd.pendingVersion || "";
-        sub.textContent = `✨ 新版 v${ver} 已就绪，点击右侧重启按钮即可切换至最新版（数据全保留）`;
+        sub.textContent = `✨ 新版 v${ver} 已就绪${mirrorSuffix}，点击右侧重启按钮即可切换（数据全保留）`;
         if (updateMeta?.notes) { notesBox.style.display = "block"; notesBox.textContent = "更新内容：" + updateMeta.notes; }
         track.classList.remove("show"); pText.style.display = "none"; btnCheck.textContent = "稍后重启"; btnRestart.style.display = "inline-flex";
       } else {
-        sub.textContent = "固定签名覆盖更新 · 保留全部权限、API Key 与待办数据"; btnCheck.textContent = "检查更新";
+        sub.textContent = `多源竞速更新 · 固定签名覆盖保留全部数据${mirrorSuffix}`; btnCheck.textContent = "检查更新";
       }
     }
     function renderUpdateProgress(pct, read, total, stage) {
@@ -4025,17 +4075,32 @@
       showToast("🧹 已清空会话上下文");
     }
 
-    // ==================== Mode D: Semi-Auto-First WeChat & Call Console (C01-C11) ====================
-    let wcSubMode = "chat";
+    // ==================== Mode D: QQ Auto-Reply Bot & File Capture Console (v1.6.0) ====================
+    let qqSubMode = "files";
+    let qqFileExtFilter = "ALL";
+    let qqRuleScope = "all";
     let cfgVoicePreset = "natural";
 
-    function setWcSubMode(m) {
-      wcSubMode = m;
-      setSeg("wcSubModeSeg", m);
-      ["chat", "call", "diag"].forEach((k) => {
-        const el = document.getElementById("wcPanel" + k.charAt(0).toUpperCase() + k.slice(1));
+    function setQqSubMode(m) {
+      qqSubMode = m;
+      setSeg("qqSubModeSeg", m);
+      ["files", "bot", "targets"].forEach((k) => {
+        const el = document.getElementById("qqPanel" + k.charAt(0).toUpperCase() + k.slice(1));
         if (el) el.style.display = k === m ? "block" : "none";
       });
+    }
+
+    function setQqFileExtFilter(ext) {
+      qqFileExtFilter = ext;
+      document.querySelectorAll("#qqFileExtChips button").forEach((b) => {
+        b.className = "btn xs" + (b.dataset.ext === ext ? " primary" : "");
+      });
+      renderQqHub();
+    }
+
+    function setQqRuleScope(scope) {
+      qqRuleScope = scope;
+      setSeg("qqRuleScopeSeg", scope);
     }
 
     function pickCfgVoicePreset(p) {
@@ -4065,7 +4130,7 @@
     }
 
     async function previewCfgVoice() {
-      showToast("当前版本已停用语音/变声发送功能，仅保留文字风格配置", true);
+      showToast("文字说话风格将自动应用于 QQ 机器人大模型回复拟稿");
     }
 
     async function saveVoiceStyleConfig() {
@@ -4083,106 +4148,191 @@
       refreshStatus();
     }
 
-    function renderWechatHub() {
-      const directChats = appState?.wechatDirectReplyChats || [];
-      const badge = document.getElementById("wcDirectBadge");
+    function formatQqBytes(bytes) {
+      const n = Number(bytes || 0);
+      if (n <= 0) return "待扫描实体";
+      if (n < 1024) return n + " B";
+      if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+      return (n / 1048576).toFixed(2) + " MB";
+    }
+
+    function renderQqHub() {
+      const qcfg = appState?.qqConfig || {};
+      const allFiles = appState?.qqFiles || [];
+      const msgs = appState?.qqMessages || [];
+      const rules = appState?.qqReplyRules || [];
+      const contacts = appState?.qqContacts || [];
+      const activeChats = qcfg.activeReplyChats || [];
+      const activeId = document.activeElement?.id || "";
+
+      const badge = document.getElementById("qqStatusBadge");
       if (badge) {
-        badge.textContent = `直回通道 ${directChats.length}`;
-        badge.className = "badge " + (directChats.length > 0 ? "mint" : "sky");
+        badge.textContent = `文件 ${allFiles.length} · 直回 ${activeChats.length}`;
+        badge.className = "badge " + (qcfg.botEnabled ? "mint" : "sky");
       }
-      const hint = document.getElementById("wcDirectListHint");
-      if (hint) {
-        hint.textContent = directChats.length > 0
-          ? "当前可不打开微信直接回复（仅限完全同名唯一会话）：" + directChats.slice(0, 6).join(" · ")
-          : "当前无活跃通知直回入口；发消息将默认拉起微信系统分享（由你选人并点发送，杜绝发错人）。";
-      }
-
-      // Full-auto state machine toggle status
-      const autoOn = Boolean(appState?.wechatAutoSendEnabled);
-      const a11yReadable = appState?.wechatA11yReadable !== false;
-      const autoBtn = document.getElementById("btnToggleWcAuto");
-      const autoDesc = document.getElementById("wcAutoModeDesc");
-      if (autoBtn) {
-        autoBtn.textContent = autoOn ? "已开启" : "已关闭";
-        autoBtn.className = "btn xs " + (autoOn ? "amber" : "");
-      }
-      if (autoDesc) {
-        autoDesc.textContent = autoOn
-          ? (a11yReadable ? "已开启：智能发将在直回未命中时走带逐步核对的状态机" : "已开启但本机节点检测不可读，将自动降级为半自动分享")
-          : "当前：默认关闭（半自动更稳，且不主动点击发送按钮）";
+      const topHint = document.getElementById("qqTopHint");
+      if (topHint) {
+        const ch = [];
+        if (qcfg.safTreeConfigured) ch.push("SAF目录✓");
+        if (qcfg.shizukuReady) ch.push("Shizuku直读✓");
+        if (qcfg.pcUploadUrl) ch.push("电脑直传✓");
+        topHint.textContent = (activeChats.length > 0
+          ? `当前可直回 QQ 会话：${activeChats.slice(0, 5).join(" · ")}`
+          : "开启「QQ 通知监听」后将实时捕获好友/群消息与文件名称格式") + (ch.length ? ` ｜ ${ch.join(" · ")}` : "");
       }
 
-      // Call phone permission status
-      const callOk = Boolean(appState?.callPhoneOk);
-      const callSub = document.getElementById("wcCallPermSub");
-      const callBtn = document.getElementById("btnCallPhonePerm");
-      if (callSub) callSub.textContent = callOk ? "蜂窝直拨权限：✓ 已授权（确认后可直接拨出）" : "蜂窝直拨权限：未授权（确认后打开系统拨号盘）";
-      if (callBtn) {
-        callBtn.textContent = callOk ? "✓ 已授权" : "授权直拨";
-        callBtn.className = "btn xs " + (callOk ? "mint" : "sky");
+      // Bot config controls
+      const btnBot = document.getElementById("btnToggleQqBot");
+      if (btnBot) {
+        btnBot.textContent = qcfg.botEnabled ? "已开启" : "已关闭";
+        btnBot.className = "btn xs " + (qcfg.botEnabled ? "mint" : "");
+      }
+      const botSub = document.getElementById("qqBotStateSub");
+      if (botSub) {
+        botSub.textContent = qcfg.botEnabled
+          ? `运行中：${qcfg.botMode === "auto" ? "全自动通知直回" : "半自动弹卡确认"} · 冷却 ${qcfg.cooldownSec || 30}s`
+          : "默认关闭，开启后按白名单与冷却防死循环回复";
+      }
+      setSeg("qqBotModeSeg", qcfg.botMode || "semi");
+      const btnLlm = document.getElementById("btnQqLlmToggle");
+      if (btnLlm) {
+        btnLlm.textContent = `🧠 大模型拟稿: ${qcfg.llmReplyEnabled !== false ? "开" : "关"}`;
+        btnLlm.className = "btn xs " + (qcfg.llmReplyEnabled !== false ? "sky" : "");
+      }
+      const btnMention = document.getElementById("btnQqMentionToggle");
+      if (btnMention) {
+        btnMention.textContent = `@ 群聊仅@我: ${qcfg.onlyMentionInGroup !== false ? "开" : "关"}`;
+        btnMention.className = "btn xs " + (qcfg.onlyMentionInGroup !== false ? "sky" : "");
+      }
+      const btnA11y = document.getElementById("btnQqA11yToggle");
+      if (btnA11y) {
+        btnA11y.textContent = `🦾 无障碍降级: ${qcfg.a11yFallbackEnabled ? "开" : "关"}`;
+        btnA11y.className = "btn xs " + (qcfg.a11yFallbackEnabled ? "amber" : "");
+      }
+      const btnAutoPc = document.getElementById("btnQqAutoPc");
+      if (btnAutoPc) {
+        btnAutoPc.textContent = qcfg.autoForwardPc ? "已开启" : "已关闭";
+        btnAutoPc.className = "btn xs " + (qcfg.autoForwardPc ? "mint" : "");
       }
 
-      // Diagnostics summary
-      const diag = appState?.wechatDiagSummary || {};
-      const diagBox = document.getElementById("wcDiagSummaryText");
-      if (diagBox) {
-        const traceTxt = (diag.lastTrace || []).join(" → ") || "无";
-        diagBox.textContent =
-          `微信版本：${diag.wechatVersion || "未知"}\n` +
-          `节点健康：${diag.healthStatus || "未检测"}\n` +
-          `最近页/节点：${diag.lastPage || "NONE"}（共 ${diag.lastNodeCount || 0} / 有文字 ${diag.lastLabeledCount || 0}）\n` +
-          `通知探针：${diag.lastNotifProbe || "暂无微信通知样本"}\n` +
-          `最近结果：${diag.lastOutcome || "尚未执行"}\n` +
-          `最近轨迹：${traceTxt}`;
-      }
+      const wlEl = document.getElementById("qqWhitelistInput");
+      if (wlEl && activeId !== "qqWhitelistInput") wlEl.value = qcfg.whitelist || "";
+      const cdEl = document.getElementById("qqCooldownInput");
+      if (cdEl && activeId !== "qqCooldownInput") cdEl.value = qcfg.cooldownSec || 30;
+      const alEl = document.getElementById("qqSelfAliasInput");
+      if (alEl && activeId !== "qqSelfAliasInput") alEl.value = qcfg.selfAliases || "";
+      const pcUrlEl = document.getElementById("qqPcUrlInput");
+      if (pcUrlEl && activeId !== "qqPcUrlInput") pcUrlEl.value = qcfg.pcUploadUrl || "";
+      const pcTokEl = document.getElementById("qqPcTokenInput");
+      if (pcTokEl && activeId !== "qqPcTokenInput" && qcfg.pcTokenSet) pcTokEl.placeholder = "已保存密钥（留空保留）";
+      const sgEl = document.getElementById("qqSelfGroupsInput");
+      if (sgEl && activeId !== "qqSelfGroupsInput") sgEl.value = qcfg.selfGroups || "";
 
-      // Project Timeline List
-      const timelines = appState?.wechatTimelines || [];
-      const tlCount = document.getElementById("wcTimelineCount");
-      if (tlCount) tlCount.textContent = `${timelines.length} 个节点`;
-      const tlBox = document.getElementById("wcTimelineList");
-      if (tlBox) {
-        if (!timelines.length) {
-          tlBox.innerHTML = `<div class="empty">暂无项目推进时间线。到点仅弹本地通知，经你确认后再半自动发送。</div>`;
+      // Render QQ Captured Files List
+      const qSearch = (document.getElementById("qqFileSearchInput")?.value || "").trim().toLowerCase();
+      const filteredFiles = allFiles.filter((f) => {
+        if (qqFileExtFilter !== "ALL" && (f.fileExt || "").toUpperCase() !== qqFileExtFilter) return false;
+        if (!qSearch) return true;
+        const hay = `${f.fileName || ""} ${f.fileExt || ""} ${f.fileCategory || ""} ${f.sourceChat || ""} ${f.sourceSender || ""}`.toLowerCase();
+        return hay.includes(qSearch);
+      });
+      const sumLine = document.getElementById("qqFileSummaryLine");
+      if (sumLine) {
+        const localCnt = filteredFiles.filter((f) => f.hasLocalFile).length;
+        sumLine.textContent = `已记录 ${filteredFiles.length} 份文件（本地可直传 ${localCnt} 份）`;
+      }
+      const fileBox = document.getElementById("qqFileList");
+      if (fileBox) {
+        if (!filteredFiles.length) {
+          fileBox.innerHTML = `<div class="empty">暂无匹配 QQ 文件记录。收到 QQ 文件通知会自动登记名称、格式与来源群/联系人，也可点上方「扫描本地QQ文件」立即抓取。</div>`;
         } else {
-          tlBox.innerHTML = timelines.map((tl) => {
-            const st = tl.status || "pending";
-            const stCls = st === "sent" ? "mint" : st === "notified" ? "amber" : "sky";
-            const stTxt = st === "sent" ? "已发送" : st === "notified" ? "已提醒" : "待到期";
-            const targetBadge = tl.targetPerson ? `<span class="badge amber">@${esc(tl.targetPerson)}</span>` : "";
+          fileBox.innerHTML = filteredFiles.slice(0, 30).map((f) => {
+            const srcLabel = f.isGroup
+              ? `👥 群「${esc(f.sourceChat)}」${f.sourceSender ? " · " + esc(f.sourceSender) : ""}`
+              : `👤 ${esc(f.sourceChat || "QQ本地目录")}`;
+            const statusBadges = [
+              `<span class="badge sky">${esc(f.fileExt || "未知")}</span>`,
+              `<span class="badge">${esc(f.fileCategory || "文件")}</span>`,
+              f.hasLocalFile ? `<span class="badge mint">实体就绪 · ${formatQqBytes(f.fileSize)}</span>` : `<span class="badge amber">仅通知记录</span>`,
+              f.forwardedPc ? `<span class="badge mint">✓已传电脑</span>` : "",
+              f.forwardedGroups ? `<span class="badge violet">✓已转:${esc(f.forwardedGroups)}</span>` : "",
+            ].filter(Boolean).join("");
             return `
               <div class="list-item">
-                <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:4px">
-                  <div class="item-title" style="margin:0">${esc(tl.projectName || tl.chatName)} · ${esc(tl.milestoneTitle)}</div>
-                  <span class="badge ${stCls}">${stTxt}</span>
-                </div>
-                <div class="row" style="gap:5px;margin-bottom:5px">
-                  <span class="badge sky">⏰ ${esc(tl.remindAt || "未设时间")}</span>
-                  <span class="badge">💬 ${esc(tl.chatName)}</span>
-                  ${targetBadge}
-                  <span class="badge">到点先通知</span>
-                </div>
-                <div class="item-sub" style="margin-bottom:7px;color:#cfd6e4">「${esc(tl.draftMessage || "到点按你的温和风格起草文案")}」</div>
-                <div class="row nowrap">
-                  <button class="btn xs primary" onclick="triggerWcTimeline(${tl.id})">✋ 确认后半自动发</button>
-                  <button class="btn xs danger" onclick="deleteWcTimeline(${tl.id})">删除</button>
+                <div class="item-title" style="margin:0 0 4px 0;word-break:break-all">📄 ${esc(f.fileName)}</div>
+                <div class="item-sub" style="margin-bottom:5px;color:#cfd6e4">来源：${srcLabel} · ${esc((f.createdAt || "").slice(5, 16).replace("T", " "))}</div>
+                <div class="row" style="gap:4px;margin-bottom:7px">${statusBadges}</div>
+                <div class="row" style="gap:5px">
+                  <button class="btn xs primary" onclick="jumpQqFileChat(${f.id})">🚀 一键直达</button>
+                  ${f.hasLocalFile ? `<button class="btn xs mint" onclick="openQqLocalFile(${f.id})">👁️ 打开</button>` : ""}
+                  <button class="btn xs amber" onclick="forwardQqFilesToPc([${f.id}], 'both')">🖥️ 传电脑</button>
+                  <button class="btn xs sky" onclick="forwardQqFilesToGroups([${f.id}], 'share')">👥 转群</button>
+                  <button class="btn xs danger" onclick="deleteQqFileItem(${f.id})">✕</button>
                 </div>
               </div>`;
           }).join("");
         }
       }
 
-      // Passively Captured Recent WeChat Messages
-      const msgs = appState?.wechatMessages || [];
-      const msgCount = document.getElementById("wcMsgCount");
-      if (msgCount) msgCount.textContent = `${msgs.length} 条`;
-      const msgBox = document.getElementById("wcRecentMsgList");
-      if (msgBox) {
-        if (!msgs.length) {
-          msgBox.innerHTML = `<div class="empty">暂未捕获微信通知消息。开启「通知监听权限」并允许微信通知显示详情后，新消息将记录在本地。</div>`;
+      // Render Keyword Reply Rules
+      const rcEl = document.getElementById("qqRuleCount");
+      if (rcEl) rcEl.textContent = `${rules.length} 条`;
+      const rBox = document.getElementById("qqRuleList");
+      if (rBox) {
+        if (!rules.length) {
+          rBox.innerHTML = `<div class="empty">暂无关键词规则，可直接添加或在上方开启大模型拟稿。</div>`;
         } else {
-          msgBox.innerHTML = msgs.slice(0, 15).map((m) => {
-            const urls = (m.extractedUrls || "").trim();
+          rBox.innerHTML = rules.map((r) => `
+            <div class="list-item">
+              <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+                <div class="item-title" style="margin:0">触发词：${esc(r.keyword)} <span class="badge">${esc(r.scope === "group" ? "仅群聊" : r.scope === "private" ? "仅私聊" : "全部")}</span></div>
+                <div class="row nowrap" style="gap:4px">
+                  <button class="btn xs ${r.enabled ? "mint" : ""}" onclick="toggleQqRule(${r.id}, ${!r.enabled})">${r.enabled ? "启用" : "停用"}</button>
+                  <button class="btn xs danger" onclick="deleteQqRule(${r.id})">删</button>
+                </div>
+              </div>
+              <div class="item-sub" style="color:#cfd6e4">回复：${esc(r.replyText)}</div>
+            </div>`).join("");
+        }
+      }
+
+      // Render QQ Contacts / Self-Groups Deep-Link Directory
+      const ccEl = document.getElementById("qqContactCount");
+      if (ccEl) ccEl.textContent = `${contacts.length} 个`;
+      const cBox = document.getElementById("qqContactList");
+      if (cBox) {
+        if (!contacts.length) {
+          cBox.innerHTML = `<div class="empty">尚未录入 QQ 号/群号映射。录入后可永久一键直达指定好友或群聊。</div>`;
+        } else {
+          cBox.innerHTML = contacts.map((c) => {
+            const safeChat = esc(c.chatName || "").replace(/'/g, "\\'");
+            return `
+              <div class="list-item">
+                <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+                  <div class="item-title" style="margin:0">${c.isGroup ? "👥 " : "👤 "}${esc(c.chatName)} ${c.qqUin ? `<span class="mono-meta">(${esc(c.qqUin)})</span>` : ""}</div>
+                  <div class="row nowrap" style="gap:4px">
+                    <button class="btn xs primary" onclick="jumpQqChatByName('${safeChat}')">🚀 直达</button>
+                    <button class="btn xs danger" onclick="deleteQqContact(${c.id})">删</button>
+                  </div>
+                </div>
+                <div class="row" style="gap:4px">
+                  ${c.isSelfGroup ? `<span class="badge violet">自建转发群</span>` : ""}
+                  ${c.whitelistReply ? `<span class="badge mint">回复白名单</span>` : ""}
+                </div>
+              </div>`;
+          }).join("");
+        }
+      }
+
+      // Render Recent Captured QQ Messages
+      const mcEl = document.getElementById("qqMsgCount");
+      if (mcEl) mcEl.textContent = `${msgs.length} 条`;
+      const mBox = document.getElementById("qqRecentMsgList");
+      if (mBox) {
+        if (!msgs.length) {
+          mBox.innerHTML = `<div class="empty">暂未捕获 QQ 通知消息。请在上方权限区开启「QQ 通知监听」并允许 QQ 通知显示消息详情。</div>`;
+        } else {
+          mBox.innerHTML = msgs.slice(0, 15).map((m) => {
             const safeChat = esc(m.chatName || "").replace(/'/g, "\\'");
             return `
               <div class="list-item">
@@ -4190,10 +4340,12 @@
                   <div class="item-title" style="margin:0">${m.isGroup ? "👥 " : "👤 "}${esc(m.chatName)}${m.sender && m.sender !== m.chatName ? " · " + esc(m.sender) : ""}</div>
                   <span class="mono-meta">${esc((m.createdAt || "").slice(5, 16).replace("T", " "))}</span>
                 </div>
-                <div class="item-sub" style="color:#d6dce8;margin-bottom:5px">${esc(m.content)}</div>
-                ${urls ? `<div class="item-sub" style="color:#7fc4ff;margin-bottom:5px">🔗 ${esc(urls)}</div>` : ""}
-                <div class="row nowrap">
-                  <button class="btn xs sky" onclick="prefillWcReply('${safeChat}')">↩ 填入回复</button>
+                <div class="item-sub" style="color:#d6dce8;margin-bottom:4px">${esc(m.content)}</div>
+                ${m.hasFile ? `<div class="item-sub" style="color:#7fc4ff;margin-bottom:4px">📄 文件：${esc(m.fileName)} [${esc(m.fileExt)}]</div>` : ""}
+                ${m.replyText ? `<div class="item-sub" style="color:#6ee7b7;margin-bottom:5px">🤖 ${esc(m.replyStatus)}：${esc(m.replyText)}</div>` : ""}
+                <div class="row nowrap" style="gap:5px">
+                  <button class="btn xs primary" onclick="jumpQqChatByName('${safeChat}')">🚀 直达</button>
+                  <button class="btn xs sky" onclick="prefillQqReply('${safeChat}')">↩ 回复</button>
                   <button class="btn xs" onclick="copyTextQuick(${JSON.stringify(m.content || "")})">📋 复制</button>
                 </div>
               </div>`;
@@ -4202,11 +4354,12 @@
       }
     }
 
-    function prefillWcReply(chatName) {
-      setWcSubMode("chat");
-      document.getElementById("wcTargetInput").value = chatName || "";
-      document.getElementById("wcMsgInput").focus();
-      showToast(`已填入对象「${chatName}」`);
+    function prefillQqReply(chatName) {
+      setQqSubMode("bot");
+      const el = document.getElementById("qqManualTarget");
+      if (el) el.value = chatName || "";
+      document.getElementById("qqManualMsg")?.focus();
+      showToast(`已填入 QQ 对象「${chatName}」`);
     }
 
     async function copyTextQuick(text) {
@@ -4214,97 +4367,134 @@
       showToast("📋 已复制到剪贴板");
     }
 
-    async function toggleWcAutoSend() {
-      const next = !Boolean(appState?.wechatAutoSendEnabled);
-      await callNative("wechat.config.save", { autoSendEnabled: next });
-      showToast(next ? "⚠️ 已开启全自动状态机（建议先用文件传输助手验证）" : "✅ 已切换为默认半自动模式");
+    async function toggleQqBotEnabled() {
+      const next = !Boolean(appState?.qqConfig?.botEnabled);
+      await callNative("qq.config.save", { botEnabled: next });
+      showToast(next ? "✅ QQ 自动回复机器人已开启" : "已关闭 QQ 自动回复机器人");
       refreshStatus();
     }
 
-    async function requestCallPhonePerm() {
-      await callNative("perm.callPhone");
-      setTimeout(refreshStatus, 1200);
-    }
-
-    async function runWcSend(forceSemiAuto) {
-      const target = document.getElementById("wcTargetInput").value.trim();
-      const msg = document.getElementById("wcMsgInput").value.trim();
-      if (!msg) return showToast("请先填写消息正文", true);
-      showToast("请在上方确认卡片中核对对象与内容...");
-      const res = await callNative("wechat.send", { target, message: msg, forceSemiAuto: Boolean(forceSemiAuto) });
-      const box = document.getElementById("wcLastResultBox");
-      if (box) box.textContent = res.message || res.error || "";
-      showToast(res.message || res.error || "操作已结束", res.outcome === "FAILED");
-      if (res.outcome === "VERIFIED" || res.outcome === "UNVERIFIED") {
-        document.getElementById("wcMsgInput").value = "";
-      }
+    async function setQqBotMode(mode) {
+      await callNative("qq.config.save", { botMode: mode });
+      showToast(mode === "auto" ? "⚡ 已切换为全自动通知直回模式" : "✋ 已切换为半自动确认模式");
       refreshStatus();
     }
 
-    async function runWcCall(mode) {
-      const target = document.getElementById("wcCallTarget").value.trim();
-      if (!target) return showToast("请填写精确联系人备注或手机号", true);
-      showToast("请在上方确认卡片中核对通话对象...");
-      const res = await callNative("wechat.call", { target, mode });
-      showToast(res.message || res.error || "通话流程已结束", res.outcome === "FAILED");
+    async function toggleQqBool(field) {
+      const cur = Boolean(appState?.qqConfig?.[field]);
+      const payload = {};
+      payload[field] = !cur;
+      await callNative("qq.config.save", payload);
       refreshStatus();
     }
 
-    async function runWcHealthCheck() {
-      showToast("🩺 正在检测微信节点可读性...");
-      const res = await callNative("wechat.health.check");
-      showToast(res.message || "检测完成", !res.ok);
+    async function saveQqBotConfig() {
+      const whitelist = document.getElementById("qqWhitelistInput").value.trim();
+      const cooldownSec = Number(document.getElementById("qqCooldownInput").value || 30);
+      const selfAliases = document.getElementById("qqSelfAliasInput").value.trim();
+      await callNative("qq.config.save", { whitelist, cooldownSec, selfAliases });
+      showToast("✅ QQ 机器人策略已保存");
       refreshStatus();
     }
 
-    async function exportWcDiag() {
-      const res = await callNative("wechat.diag.export");
-      showToast(res.message || "已导出诊断报告", !res.ok);
+    async function saveQqForwardConfig() {
+      const pcUploadUrl = document.getElementById("qqPcUrlInput").value.trim();
+      const pcUploadToken = document.getElementById("qqPcTokenInput").value.trim();
+      const selfGroups = document.getElementById("qqSelfGroupsInput").value.trim();
+      const payload = { pcUploadUrl, selfGroups };
+      if (pcUploadToken) payload.pcUploadToken = pcUploadToken;
+      await callNative("qq.config.save", payload);
+      document.getElementById("qqPcTokenInput").value = "";
+      showToast("✅ 电脑接收端与自建群配置已保存");
       refreshStatus();
     }
 
-    async function runWcScrape(uploadFeishu) {
-      const chatName = document.getElementById("wcScrapeChat").value.trim();
-      showToast("📥 正在归档本地捕获消息...");
-      const res = await callNative("wechat.scrape", { chatName, uploadFeishu });
-      showToast(res.message || res.error || "归档完成", !res.ok);
+    async function addQqRule() {
+      const keyword = document.getElementById("qqRuleKw").value.trim();
+      const replyText = document.getElementById("qqRuleReply").value.trim();
+      if (!keyword || !replyText) return showToast("请填写触发关键词与回复内容", true);
+      await callNative("qq.rule.add", { keyword, replyText, scope: qqRuleScope });
+      document.getElementById("qqRuleKw").value = "";
+      document.getElementById("qqRuleReply").value = "";
+      showToast("✅ 已添加 QQ 自动回复规则");
       refreshStatus();
     }
 
-    async function runWcTimelineExtract() {
-      const chatName = document.getElementById("wcScrapeChat").value.trim();
-      showToast("🗓️ 正在从本地消息提炼项目时间线...");
-      const res = await callNative("wechat.timeline.extract", { chatName, projectName: chatName || "微信项目推进" });
-      showToast(res.message || res.error || "提取结束", !res.ok);
+    async function toggleQqRule(id, enabled) {
+      await callNative("qq.rule.toggle", { id, enabled });
       refreshStatus();
     }
 
-    async function addWcTimeline() {
-      const projectName = document.getElementById("tlProject").value.trim();
-      const chatName = document.getElementById("tlChat").value.trim();
-      const targetPerson = document.getElementById("tlTarget").value.trim();
-      const milestoneTitle = document.getElementById("tlMilestone").value.trim();
-      const remindAt = document.getElementById("tlRemindAt").value.trim();
-      const draftMessage = document.getElementById("tlDraft").value.trim();
-      if (!chatName || !milestoneTitle || !remindAt) return showToast("请填写精确微信群名/备注、事项与提醒时间", true);
-      await callNative("wechat.timeline.add", { projectName, chatName, targetPerson, milestoneTitle, remindAt, draftMessage, autoSend: false });
-      ["tlProject", "tlChat", "tlTarget", "tlMilestone", "tlRemindAt", "tlDraft"].forEach((id) => { document.getElementById(id).value = ""; });
-      const d = document.getElementById("wcAddTimelineDetails");
-      if (d) d.open = false;
-      showToast("✅ 项目推进时间线节点已保存（到点将发本地通知）");
+    async function deleteQqRule(id) {
+      await callNative("qq.rule.delete", { id });
       refreshStatus();
     }
 
-    async function triggerWcTimeline(id) {
-      showToast("请在确认卡片核对后半自动发送...");
-      const res = await callNative("wechat.timeline.trigger", { id });
-      showToast(res.message || res.error || "已处理", res.outcome === "FAILED");
+    async function deleteQqContact(id) {
+      await callNative("qq.contact.delete", { id });
       refreshStatus();
     }
 
-    async function deleteWcTimeline(id) {
-      await callNative("wechat.timeline.delete", { id });
-      showToast("已删除时间线节点");
+    async function sendQqManualReply(forceShare) {
+      const target = document.getElementById("qqManualTarget").value.trim();
+      const message = document.getElementById("qqManualMsg").value.trim();
+      if (!message) return showToast("请填写回复内容", true);
+      const res = await callNative("qq.reply", { target, message, forceShare: Boolean(forceShare) });
+      showToast(res.message || res.error || "已处理", !res.ok);
+      if (res.ok) document.getElementById("qqManualMsg").value = "";
+      refreshStatus();
+    }
+
+    async function scanQqFilesNow() {
+      showToast("🔄 正在扫描 QQ 接收目录与公共下载目录...");
+      const res = await callNative("qq.files.scan", { autoForwardPc: false });
+      showToast(res.message || res.error || "扫描完成", !res.ok);
+      refreshStatus();
+    }
+
+    async function pickQqSafFolder() {
+      const res = await callNative("qq.files.pickSafDir");
+      showToast(res.message || "请选择 QQ 文件下载目录");
+    }
+
+    async function jumpQqFileChat(id) {
+      const res = await callNative("qq.files.jump", { id });
+      showToast(res.message || res.error || "已跳转", !res.ok);
+    }
+
+    async function jumpQqChatByName(chatName) {
+      const res = await callNative("qq.files.jump", { chatName });
+      showToast(res.message || res.error || "已跳转", !res.ok);
+    }
+
+    async function openQqLocalFile(id) {
+      const res = await callNative("qq.files.open", { id });
+      showToast(res.message || res.error || "已打开", !res.ok);
+    }
+
+    async function deleteQqFileItem(id) {
+      await callNative("qq.files.delete", { id });
+      showToast("已删除该文件记录");
+      refreshStatus();
+    }
+
+    async function forwardQqFilesToPc(ids, channel) {
+      showToast("🖥️ 正在统一发送 QQ 文件到电脑...");
+      const res = await callNative("qq.files.forwardPc", { ids: ids || [], channel: channel || "both" });
+      showToast(res.message || res.error || "处理结束", !res.ok);
+      refreshStatus();
+    }
+
+    async function forwardQqFilesToGroups(ids, mode) {
+      showToast(mode === "a11y" ? "🤖 正在请求无障碍自动转发自建群..." : "👥 正在拉起 QQ 分享到自建群...");
+      const res = await callNative("qq.files.forwardGroups", { ids: ids || [], mode: mode || "share" });
+      showToast(res.message || res.error || "处理结束", !res.ok);
+      refreshStatus();
+    }
+
+    async function saveQqFileReportKb() {
+      const res = await callNative("qq.files.report");
+      showToast(res.message || res.error || "已归档汇报", !res.ok);
       refreshStatus();
     }
 

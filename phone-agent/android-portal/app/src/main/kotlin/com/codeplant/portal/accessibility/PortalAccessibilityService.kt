@@ -20,8 +20,6 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.codeplant.portal.ui.OverlayController
-import com.codeplant.portal.wechat.UiNode
-import com.codeplant.portal.wechat.WxPageClassifier
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -178,7 +176,7 @@ class PortalAccessibilityService : AccessibilityService() {
                 val pkg = runCatching { w.root?.packageName?.toString() }.getOrNull().orEmpty()
                 if (!preferPackage.isNullOrBlank() && pkg == preferPackage) score += 20
                 if (pkg.isNotEmpty() && pkg == lastForegroundPackage) score += 6
-                if (pkg == "com.tencent.mm") score += 4
+                if (pkg == "com.tencent.mobileqq" || pkg == "com.tencent.tim") score += 4
                 score
             }
 
@@ -531,154 +529,6 @@ class PortalAccessibilityService : AccessibilityService() {
         }
         val elapsed = System.currentTimeMillis() - started
         return MacroResult(false, "滚动 $maxScrolls 次到底仍未找到「$query」", listOf("not_found"), elapsed)
-    }
-
-    // ==================== Strict WeChat-Only Node Reader & Editor (C07 / C08) ====================
-
-    /**
-     * Hard package-filtered node reader: ONLY inspects windows belonging to `com.tencent.mm`.
-     * Never leaks split-screen, floating-window, or other-app nodes into WeChat state classification.
-     */
-    fun captureStrictWeChatNodes(): Pair<String, List<UiNode>> {
-        val (w, h) = screenDims()
-        val wechatPkg = WxPageClassifier.WECHAT_PKG
-        val wxRoots = mutableListOf<AccessibilityNodeInfo>()
-        val seen = HashSet<Int>()
-
-        val winList = runCatching { windows }.getOrNull().orEmpty()
-        for (win in winList) {
-            if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-            val root = runCatching { win.root }.getOrNull() ?: continue
-            val pkg = runCatching { root.packageName?.toString() }.getOrNull().orEmpty()
-            if (pkg == wechatPkg && seen.add(System.identityHashCode(root))) {
-                wxRoots.add(root)
-            } else {
-                @Suppress("DEPRECATION")
-                runCatching { root.recycle() }
-            }
-        }
-        if (wxRoots.isEmpty()) {
-            val activeRoot = runCatching { rootInActiveWindow }.getOrNull()
-            val activePkg = runCatching { activeRoot?.packageName?.toString() }.getOrNull().orEmpty()
-            if (activeRoot != null && activePkg == wechatPkg) {
-                wxRoots.add(activeRoot)
-            } else {
-                @Suppress("DEPRECATION")
-                runCatching { activeRoot?.recycle() }
-                return currentPackageName() to emptyList()
-            }
-        }
-
-        val out = mutableListOf<UiNode>()
-        val deadline = System.currentTimeMillis() + 1_200L
-        val visited = IntArray(1) { 0 }
-
-        fun dfs(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 28 || visited[0]++ > 2_000 || System.currentTimeMillis() > deadline) return
-            val pkg = runCatching { node.packageName?.toString() }.getOrNull().orEmpty()
-            if (pkg.isNotEmpty() && pkg != wechatPkg) return
-
-            val rect = Rect()
-            runCatching { node.getBoundsInScreen(rect) }
-            if (depth >= 2 && rect.width() > 0 && rect.height() > 0 &&
-                (rect.right <= 0 || rect.left >= w || rect.bottom <= 0 || rect.top >= h)
-            ) return
-
-            val cls = node.className?.toString().orEmpty()
-            val isEdit = node.isEditable || cls.endsWith("EditText")
-            val text = node.text?.toString()?.trim().orEmpty()
-            val desc = node.contentDescription?.toString()?.trim().orEmpty()
-            val label = text.ifBlank { desc }
-            if (isOnScreen(rect, w, h) && (label.isNotEmpty() || isEdit)) {
-                out.add(
-                    UiNode(
-                        label = label,
-                        cx = rect.centerX().toFloat() / w.toFloat(),
-                        cy = rect.centerY().toFloat() / h.toFloat(),
-                        editable = isEdit,
-                        clickable = node.isClickable,
-                        selected = node.isSelected,
-                        viewId = node.viewIdResourceName.orEmpty(),
-                        className = cls.substringAfterLast("."),
-                        text = text,
-                        desc = desc,
-                    ),
-                )
-            }
-
-            for (i in 0 until node.childCount.coerceAtMost(60)) {
-                val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
-                dfs(child, depth + 1)
-            }
-        }
-
-        try {
-            for (r in wxRoots) dfs(r, 0)
-        } finally {
-            recycleAll(wxRoots)
-        }
-        return wechatPkg to out
-    }
-
-    /**
-     * Writes text strictly into a WeChat EditText (either top search box cy < 0.18 or bottom chat box cy > 0.45).
-     */
-    suspend fun writeStrictWeChatEditText(topSearchBox: Boolean, text: String): Boolean {
-        val (w, h) = screenDims()
-        val wechatPkg = WxPageClassifier.WECHAT_PKG
-        val minY = if (topSearchBox) 0 else (h * 0.45f).toInt()
-        val maxY = if (topSearchBox) (h * 0.18f).toInt() else h
-
-        val winList = runCatching { windows }.getOrNull().orEmpty()
-        val wxRoots = mutableListOf<AccessibilityNodeInfo>()
-        for (win in winList) {
-            if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-            val r = runCatching { win.root }.getOrNull() ?: continue
-            if (runCatching { r.packageName?.toString() }.getOrNull() == wechatPkg) {
-                wxRoots.add(r)
-            } else {
-                @Suppress("DEPRECATION")
-                runCatching { r.recycle() }
-            }
-        }
-        if (wxRoots.isEmpty()) {
-            val active = runCatching { rootInActiveWindow }.getOrNull()
-            if (active != null && runCatching { active.packageName?.toString() }.getOrNull() == wechatPkg) {
-                wxRoots.add(active)
-            } else {
-                @Suppress("DEPRECATION")
-                runCatching { active?.recycle() }
-                return false
-            }
-        }
-
-        var targetNode: AccessibilityNodeInfo? = null
-        var targetRect = Rect()
-        val visited = IntArray(1) { 0 }
-
-        fun dfs(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || targetNode != null || depth > 24 || visited[0]++ > 1_200) return
-            val cls = node.className?.toString().orEmpty()
-            val rect = Rect()
-            runCatching { node.getBoundsInScreen(rect) }
-            if ((node.isEditable || cls.endsWith("EditText")) && isOnScreen(rect, w, h) && rect.centerY() in minY..maxY) {
-                targetNode = node
-                targetRect = rect
-                return
-            }
-            for (i in 0 until node.childCount.coerceAtMost(50)) {
-                val c = runCatching { node.getChild(i) }.getOrNull() ?: continue
-                dfs(c, depth + 1)
-            }
-        }
-
-        try {
-            for (r in wxRoots) dfs(r, 0)
-            val edit = targetNode ?: return false
-            return writeToEditNode(edit, targetRect, text)
-        } finally {
-            recycleAll(wxRoots)
-        }
     }
 
     /**

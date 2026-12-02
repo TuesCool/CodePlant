@@ -85,8 +85,8 @@ class NativePolicyEngine(
         if (isBlacklistedPackage(foregroundPkg)) {
             return PolicyDecision.Block("黑名单应用 ($foregroundPkg) 禁止自动化操作")
         }
-        // WeChat send & call enforce their own resolved-target confirmation gate inside WeChatEngine (avoid double prompts).
-        if (toolName in setOf("wechat_send", "wechat_call")) {
+        // QQ reply & forwarding enforce their own safety/confirmation checks inside QqEngine.
+        if (toolName in setOf("qq_reply", "qq_forward_files", "qq_scan_files")) {
             return PolicyDecision.Allow
         }
         if (Regex("视频通话|打视频|video\\s*call|转账|付款|确认支付|删除全部|卸载", RegexOption.IGNORE_CASE).containsMatchIn(summary)) {
@@ -119,10 +119,5 @@ class NativePolicyEngine(
 
     fun listPendingJson(): JSONArray = JSONArray().apply {
         pending.values.forEach { put(it.toJson()) }
-    }
-
-    fun isWeChatWhitelisted(contact: String): Boolean {
-        val list = cfg.wechatWhitelist.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
-        return list.any { contact.contains(it) }
     }
 }

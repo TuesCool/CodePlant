@@ -9,11 +9,7 @@ import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.codeplant.portal.engine.NativeAgentRuntime
-import com.codeplant.portal.wechat.Contact
-import com.codeplant.portal.wechat.Outcome
-import com.codeplant.portal.wechat.WeChatDiagnostics
-import com.codeplant.portal.wechat.WeChatResolver
-import com.codeplant.portal.wechat.WxPageClassifier
+import com.codeplant.portal.qq.QqParser
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -32,8 +28,9 @@ data class CapturedNotification(
     }
 }
 
-data class WeChatDirectReplyHandle(
+data class QqDirectReplyHandle(
     val sbnKey: String,
+    val packageName: String,
     val chatName: String,
     val pendingIntent: PendingIntent,
     val remoteInputs: Array<RemoteInput>,
@@ -42,13 +39,16 @@ data class WeChatDirectReplyHandle(
     val updatedAtMs: Long,
 )
 
+data class QqJumpHandle(
+    val sbnKey: String,
+    val packageName: String,
+    val chatName: String,
+    val contentIntent: PendingIntent,
+    val updatedAtMs: Long,
+)
+
 /**
- * WeChat Notification Direct-Reply & Passive Message Listener (C04 / C09).
- *
- * - Inspects reply entry in order: standard Notification.actions -> WearableExtender -> CarExtender.
- * - Caches strictly per `sbn.key` (never collapses distinct chats with the same title).
- * - Matches ONLY exact, unique, unexpired handles via [WeChatResolver.isSameChat] + `.singleOrNull()`.
- * - Direct-reply sends return [Outcome.UNVERIFIED] (system handoff only; never auto-retried).
+ * QQ / TIM Notification Listener, RemoteInput Direct-Reply & One-Tap Chat Jump Cache (v1.6.0).
  */
 class PortalNotificationListener : NotificationListenerService() {
 
@@ -58,8 +58,8 @@ class PortalNotificationListener : NotificationListenerService() {
         isConnected = true
         runCatching {
             activeNotifications?.forEach { sbn ->
-                if (sbn.packageName == WxPageClassifier.WECHAT_PKG) {
-                    indexWeChatNotification(sbn, recordMessage = false)
+                if (QqParser.isQqPackage(sbn.packageName)) {
+                    indexQqNotification(sbn, triggerBot = false)
                 }
             }
         }
@@ -72,8 +72,9 @@ class PortalNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (sbn != null && sbn.packageName == WxPageClassifier.WECHAT_PKG) {
-            directReplyCache.remove(sbn.key)
+        if (sbn != null && QqParser.isQqPackage(sbn.packageName)) {
+            qqReplyCache.remove(sbn.key)
+            qqJumpByKey.remove(sbn.key)
         }
         super.onNotificationRemoved(sbn)
     }
@@ -90,8 +91,8 @@ class PortalNotificationListener : NotificationListenerService() {
 
         val item = CapturedNotification(
             packageName = sbn.packageName.orEmpty(),
-            title = title.take(100),
-            text = text.take(400),
+            title = title.take(120),
+            text = text.take(500),
             postTimeMs = sbn.postTime,
         )
         recentBuffer.add(0, item)
@@ -99,12 +100,12 @@ class PortalNotificationListener : NotificationListenerService() {
             recentBuffer.removeAt(recentBuffer.size - 1)
         }
 
-        if (item.packageName == WxPageClassifier.WECHAT_PKG) {
-            indexWeChatNotification(sbn, recordMessage = true)
+        if (QqParser.isQqPackage(item.packageName)) {
+            indexQqNotification(sbn, triggerBot = true)
         }
     }
 
-    private fun indexWeChatNotification(sbn: StatusBarNotification, recordMessage: Boolean) {
+    private fun indexQqNotification(sbn: StatusBarNotification, triggerBot: Boolean) {
         val notif = sbn.notification ?: return
         val extras = notif.extras ?: return
         val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
@@ -112,75 +113,60 @@ class PortalNotificationListener : NotificationListenerService() {
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)
             )?.toString()?.trim().orEmpty()
-        if (rawTitle.isBlank()) return
 
-        // Strip WeChat unread prefix like "[3条]"
-        val cleanChatName = rawTitle.replace(Regex("^\\[\\d+条]\\s*"), "").trim()
-        val strippedText = rawText.replace(Regex("^\\[\\d+条]\\s*"), "").trim()
-        val colonIdx = strippedText.indexOfFirst { it == ':' || it == '：' }
-        val isGroup = colonIdx in 1..20 && !cleanChatName.equals(strippedText.substring(0, colonIdx).trim(), true)
-        val sender = if (isGroup) strippedText.substring(0, colonIdx).trim() else cleanChatName
-        val body = if (isGroup) strippedText.substring(colonIdx + 1).trim() else strippedText
+        val rt = runCatching { NativeAgentRuntime.get(applicationContext) }.getOrNull()
+        val selfAliases = QqParser.parseListCsv(rt?.cfg?.qqSelfAliases.orEmpty()).toSet()
+        val parsed = QqParser.parseNotification(sbn.packageName.orEmpty(), rawTitle, rawText, selfAliases) ?: return
 
-        val stdActions = notif.actions?.size ?: 0
-        val wearActions = runCatching { Notification.WearableExtender(notif).actions.size }.getOrDefault(0)
-        val hasCar = extras.containsKey("android.car.EXTENSIONS")
+        val now = System.currentTimeMillis()
+        val contentIntent = notif.contentIntent
+        if (contentIntent != null) {
+            val jump = QqJumpHandle(
+                sbnKey = sbn.key,
+                packageName = parsed.packageName,
+                chatName = parsed.chatName,
+                contentIntent = contentIntent,
+                updatedAtMs = now,
+            )
+            qqJumpByKey[sbn.key] = jump
+            qqJumpByChat[parsed.chatName.lowercase()] = jump
+            trimCache(qqJumpByKey, 50) { it.updatedAtMs }
+            trimCache(qqJumpByChat, 50) { it.updatedAtMs }
+        }
 
         val reply = findReply(notif)
-        val replySource = reply?.third ?: "none"
-
-        WeChatDiagnostics.recordNotificationProbe(
-            chatName = cleanChatName,
-            actionsCount = stdActions,
-            wearActionsCount = wearActions,
-            hasCarExtender = hasCar,
-            replySource = replySource,
-        )
-
         if (reply != null) {
             val (intent, inputs, source) = reply
-            val handle = WeChatDirectReplyHandle(
+            qqReplyCache[sbn.key] = QqDirectReplyHandle(
                 sbnKey = sbn.key,
-                chatName = cleanChatName,
+                packageName = parsed.packageName,
+                chatName = parsed.chatName,
                 pendingIntent = intent,
                 remoteInputs = inputs,
                 replySource = source,
-                isGroup = isGroup,
-                updatedAtMs = System.currentTimeMillis(),
+                isGroup = parsed.isGroup,
+                updatedAtMs = now,
             )
-            directReplyCache[sbn.key] = handle
-            if (directReplyCache.size > 40) {
-                val oldest = directReplyCache.entries.minByOrNull { it.value.updatedAtMs }?.key
-                if (oldest != null) directReplyCache.remove(oldest)
-            }
+            trimCache(qqReplyCache, 40) { it.updatedAtMs }
         }
 
-        if (recordMessage && body.isNotBlank()) {
-            runCatching {
-                val rt = NativeAgentRuntime.get(applicationContext)
-                rt.db.recordWeChatEvent(
-                    cleanChatName,
-                    strippedText,
-                    if (reply != null) "通知直回入口就绪($replySource)" else "已记录来信通知",
-                )
-                rt.db.recordWeChatMessage(
-                    chatName = cleanChatName,
-                    sender = sender,
-                    content = body,
-                    isGroup = isGroup,
-                    source = "notify",
-                )
-                rt.emitEvent("status_changed", JSONObject().put("source", "wechat_notify"))
-            }
+        if (triggerBot && rt != null) {
+            rt.qq.onNotificationCaptured(
+                sbnKey = sbn.key,
+                parsed = parsed,
+                hasDirectReply = reply != null,
+                replySource = reply?.third ?: "none",
+                hasJumpIntent = contentIntent != null,
+            )
         }
     }
 
-    /**
-     * Searches notification reply entry in strict order:
-     * 1. Standard Notification.actions
-     * 2. Notification.WearableExtender
-     * 3. Notification.CarExtender (Android Auto unreadConversation)
-     */
+    private fun <T> trimCache(map: ConcurrentHashMap<String, T>, maxSize: Int, tsOf: (T) -> Long) {
+        if (map.size <= maxSize) return
+        val oldest = map.entries.minByOrNull { tsOf(it.value) }?.key
+        if (oldest != null) map.remove(oldest)
+    }
+
     @Suppress("DEPRECATION")
     private fun findReply(n: Notification): Triple<PendingIntent, Array<RemoteInput>, String>? {
         for (a in n.actions?.toList().orEmpty()) {
@@ -205,7 +191,7 @@ class PortalNotificationListener : NotificationListenerService() {
     }
 
     companion object {
-        const val DEFAULT_HANDLE_TTL_MS = 2 * 60 * 60 * 1000L // 2 hours
+        const val DEFAULT_HANDLE_TTL_MS = 2 * 60 * 60 * 1000L
 
         @Volatile
         var instance: PortalNotificationListener? = null
@@ -216,41 +202,55 @@ class PortalNotificationListener : NotificationListenerService() {
             private set
 
         private val recentBuffer = CopyOnWriteArrayList<CapturedNotification>()
-        private val directReplyCache = ConcurrentHashMap<String, WeChatDirectReplyHandle>()
+        private val qqReplyCache = ConcurrentHashMap<String, QqDirectReplyHandle>()
+        private val qqJumpByKey = ConcurrentHashMap<String, QqJumpHandle>()
+        private val qqJumpByChat = ConcurrentHashMap<String, QqJumpHandle>()
 
-        fun listActiveDirectReplyChats(ttlMs: Long = DEFAULT_HANDLE_TTL_MS): List<String> {
+        fun listActiveQqReplyChats(ttlMs: Long = DEFAULT_HANDLE_TTL_MS): List<String> {
             val now = System.currentTimeMillis()
-            return directReplyCache.values
+            return qqReplyCache.values
                 .filter { now - it.updatedAtMs < ttlMs }
                 .sortedByDescending { it.updatedAtMs }
                 .map { it.chatName }
+                .distinct()
         }
 
-        /**
-         * Strict, exact, unexpired, unique handle lookup (C04).
-         * Returns null if 0 handles match OR if 2+ distinct notifications share the same title.
-         */
-        fun findHandle(target: Contact, ttlMs: Long = DEFAULT_HANDLE_TTL_MS): WeChatDirectReplyHandle? {
+        fun hasJumpIntent(jumpKey: String, chatName: String, ttlMs: Long = DEFAULT_HANDLE_TTL_MS): Boolean {
             val now = System.currentTimeMillis()
-            return directReplyCache.values
-                .filter { now - it.updatedAtMs < ttlMs }
-                .filter { WeChatResolver.isSameChat(target, it.chatName) }
-                .singleOrNull()
+            val byKey = if (jumpKey.isNotBlank()) qqJumpByKey[jumpKey] else null
+            if (byKey != null && now - byKey.updatedAtMs < ttlMs) return true
+            val byChat = qqJumpByChat[chatName.trim().lowercase()]
+            return byChat != null && now - byChat.updatedAtMs < ttlMs
         }
 
-        /**
-         * Sends a reply via Android RemoteInput without opening WeChat UI.
-         * Because Android only confirms handoff to WeChat, success is honestly reported as [Outcome.UNVERIFIED]
-         * and must NEVER be automatically retried via another channel.
-         */
-        fun sendDirectReply(
+        fun launchJumpIntent(jumpKey: String, chatName: String): Boolean {
+            val handle = (if (jumpKey.isNotBlank()) qqJumpByKey[jumpKey] else null)
+                ?: qqJumpByChat[chatName.trim().lowercase()]
+                ?: return false
+            return runCatching {
+                handle.contentIntent.send()
+                true
+            }.getOrElse {
+                qqJumpByKey.remove(handle.sbnKey)
+                qqJumpByChat.remove(handle.chatName.lowercase())
+                false
+            }
+        }
+
+        fun sendQqDirectReply(
             context: Context,
-            target: Contact,
+            chatName: String,
             message: String,
+            sbnKey: String = "",
             ttlMs: Long = DEFAULT_HANDLE_TTL_MS,
-        ): Pair<Outcome, String> {
-            val handle = findHandle(target, ttlMs)
-                ?: return Outcome.FAILED to "通知栏未找到唯一、未过期的「${target.chatTitle}」直回入口"
+        ): Pair<Boolean, String> {
+            val now = System.currentTimeMillis()
+            val handle = (if (sbnKey.isNotBlank()) qqReplyCache[sbnKey] else null)
+                ?: qqReplyCache.values
+                    .filter { now - it.updatedAtMs < ttlMs && it.chatName.equals(chatName.trim(), ignoreCase = true) }
+                    .maxByOrNull { it.updatedAtMs }
+                ?: return false to "当前通知栏没有「$chatName」的直回入口（需 QQ 通知开启快捷回复且未清除）"
+
             return runCatching {
                 val fillIn = Intent()
                 val bundle = Bundle()
@@ -259,10 +259,10 @@ class PortalNotificationListener : NotificationListenerService() {
                 }
                 RemoteInput.addResultsToIntent(handle.remoteInputs, fillIn, bundle)
                 handle.pendingIntent.send(context, 0, fillIn)
-                Outcome.UNVERIFIED to "已通过通知直回（${handle.replySource}）向「${handle.chatName}」发起回复（已发起未确认，请按需在微信核对，不会自动重发）"
+                true to "已通过 QQ 通知直回（${handle.replySource}）向「${handle.chatName}」发出回复"
             }.getOrElse { e ->
-                directReplyCache.remove(handle.sbnKey)
-                Outcome.FAILED to "通知直回句柄已失效（${e.message}）"
+                qqReplyCache.remove(handle.sbnKey)
+                false to "QQ 通知直回句柄已失效：${e.message}"
             }
         }
 
