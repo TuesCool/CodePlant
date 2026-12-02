@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 6) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 7) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -168,6 +168,9 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
                 }
             }
         }
+        if (oldVersion < 7) {
+            runCatching { seedV7CuratedInfoSources(db) }
+        }
     }
 
     private fun createV5Tables(db: SQLiteDatabase) {
@@ -220,27 +223,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
 
     private fun seedV5Defaults(db: SQLiteDatabase) {
         val now = isoNow()
-        var srcCount = 0
-        db.rawQuery("SELECT COUNT(*) FROM info_sources", null).use { c -> if (c.moveToFirst()) srcCount = c.getInt(0) }
-        if (srcCount == 0) {
-            listOf(
-                Triple("必应首页", "🔎", "https://cn.bing.com") to ("搜索引擎" to "内置必应浏览器默认入口"),
-                Triple("GitHub", "🐙", "https://github.com") to ("技术与代码" to "开源项目与发布仓库"),
-                Triple("知乎热榜", "💡", "https://www.zhihu.com") to ("深度信息" to "专业问答与行业观察"),
-                Triple("少数派", "✨", "https://sspai.com") to ("效率工具" to "数字生活与工作流灵感"),
-            ).forEachIndexed { idx, (left, right) ->
-                val cv = ContentValues().apply {
-                    put("title", left.first)
-                    put("icon", left.second)
-                    put("url", left.third)
-                    put("category", right.first)
-                    put("note", right.second)
-                    put("sort_order", idx)
-                    put("created_at", now)
-                }
-                db.insert("info_sources", null, cv)
-            }
-        }
+        seedV7CuratedInfoSources(db)
         var hCount = 0
         db.rawQuery("SELECT COUNT(*) FROM health_dimensions", null).use { c -> if (c.moveToFirst()) hCount = c.getInt(0) }
         if (hCount == 0) {
@@ -286,6 +269,118 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
                     put("updated_at", now)
                 }
                 db.insert("j_plan_progress", null, cv)
+            }
+        }
+    }
+
+    private fun seedV7CuratedInfoSources(db: SQLiteDatabase) {
+        val now = isoNow()
+        // Gracefully tidy legacy v5 default categories into the new unified structure (never touching user custom links)
+        runCatching {
+            db.execSQL("UPDATE info_sources SET category = '编程开发与代码社区' WHERE category = '技术与代码' AND url LIKE '%github.com%'")
+            db.execSQL("UPDATE info_sources SET category = 'AI' WHERE category = '深度信息' AND url LIKE '%zhihu.com%'")
+            db.execSQL("UPDATE info_sources SET category = '百科、气象与资源工具' WHERE category IN ('搜索引擎','效率工具') AND (url LIKE '%bing.com%' OR url LIKE '%sspai.com%')")
+        }
+
+        val existingUrls = HashSet<String>()
+        db.rawQuery("SELECT url FROM info_sources", null).use { c ->
+            while (c.moveToNext()) {
+                val u = c.getString(0).orEmpty().trim().lowercase().trimEnd('/')
+                if (u.isNotBlank()) existingUrls.add(u)
+            }
+        }
+
+        // Format: arrayOf(title, icon, url, category, note)
+        val curated = listOf(
+            // 1. AI（AI前沿 + 全网热榜统一收纳）
+            arrayOf("WayToAGI", "🧠", "https://www.waytoagi.com/", "AI", "通往 AGI 之路知识库与 AI 导航"),
+            arrayOf("AIHot", "🔥", "https://aihot.virxact.com/", "AI", "每日 AI 热点资讯聚合"),
+            arrayOf("今日热榜 TopHub", "📊", "https://tophub.today/", "AI", "全网各大平台热榜聚合"),
+            arrayOf("NewsNow", "⚡", "https://newsnow.busiyi.world/", "AI", "实时热点新闻阅读器"),
+            arrayOf("MuchRank", "📈", "https://www.muchrank.com/", "AI", "多维度榜单聚合"),
+            arrayOf("知乎热榜", "💡", "https://www.zhihu.com/", "AI", "专业问答与行业观察"),
+
+            // 2. 编程开发与代码社区（托管 / Git / 教程 / 社区 / Build Your Own X）
+            arrayOf("GitHub", "🐙", "https://github.com/", "编程开发与代码社区", "全球最大开源代码托管与协作平台"),
+            arrayOf("Gitee 码云", "🦊", "https://gitee.com/", "编程开发与代码社区", "国内高速 Git 代码托管与开源社区"),
+            arrayOf("Build Your Own X", "🚀", "https://github.com/codecrafters-io/build-your-own-x", "编程开发与代码社区", "从零手写数据库/OS/Git 等硬核实战合集"),
+            arrayOf("Learn Git Branching", "🌿", "https://learngitbranching.js.org/?locale=zh_CN", "编程开发与代码社区", "交互式 Git 分支可视化练习神器"),
+            arrayOf("Pro Git 中文手册", "📘", "https://git-scm.com/book/zh/v2", "编程开发与代码社区", "Git 官方权威教程与命令速查"),
+            arrayOf("菜鸟教程 Runoob", "🐣", "https://www.runoob.com/", "编程开发与代码社区", "全栈编程语言与基础语法速查教程"),
+            arrayOf("MDN Web Docs", "🌐", "https://developer.mozilla.org/zh-CN/", "编程开发与代码社区", "前端 HTML/CSS/JS 权威中文文档"),
+            arrayOf("QuickRef 速查表", "⚡", "https://quickref.me/", "编程开发与代码社区", "编程/Linux/Git/Docker 一页速查清单"),
+            arrayOf("Roadmap.sh", "🗺️", "https://roadmap.sh/", "编程开发与代码社区", "开发者全栈与 AI 系统学习路线图"),
+            arrayOf("Stack Overflow", "💬", "https://stackoverflow.com/", "编程开发与代码社区", "全球程序员技术问答社区"),
+            arrayOf("稀土掘金", "🧱", "https://juejin.cn/", "编程开发与代码社区", "中文开发者技术文章与实战社区"),
+            arrayOf("SegmentFault 思否", "🧩", "https://segmentfault.com/", "编程开发与代码社区", "中文专业技术问答与专栏社区"),
+            arrayOf("V2EX", "🍊", "https://www.v2ex.com/", "编程开发与代码社区", "程序员与创意工作者交流社区"),
+            arrayOf("HelloGitHub", "⭐", "https://hellogithub.com/", "编程开发与代码社区", "有趣、入门级开源项目月刊精选"),
+
+            // 3. 健身与人体解剖
+            arrayOf("MuscleWiki", "💪", "https://musclewiki.com/zh-cn", "健身与人体解剖", "点选人体肌群查看对应训练动作"),
+            arrayOf("3DBody 肌肉系统", "🧬", "https://www.d-d-d.cn/3DBody/System/Muscle/index.html", "健身与人体解剖", "交互式 3D 肌肉系统图谱"),
+            arrayOf("3Dbody 解剖资源", "🦴", "https://www.3dbody.com/anatomy/resource-detail/1/10710/6625", "健身与人体解剖", "人体解剖结构资源详情"),
+            arrayOf("医维度 3D 解剖", "🩺", "https://www.evdo.vip/web/", "健身与人体解剖", "3D 医学人体解剖仿真系统"),
+            arrayOf("Visible Body 骨骼", "🩻", "https://www.visiblebody.com/zh/learn/skeleton", "健身与人体解剖", "人体骨骼系统学习指南"),
+            arrayOf("ZygoteBody 3D", "🧍", "https://www.coolexplore.com/zh/item/zygotebody", "健身与人体解剖", "浏览器端 3D 人体分层透视"),
+            arrayOf("Complete Anatomy", "🔬", "https://completeanatomy.cn/", "健身与人体解剖", "专业 3D 人体解剖平台"),
+
+            // 4. 食物挑选与营养
+            arrayOf("选食物网", "🥬", "https://www.xuanshiwu.com/foods/1/", "食物挑选与营养", "按分类与营养特征挑选食材"),
+            arrayOf("唤醒食物", "🥑", "https://www.foodwake.cn/", "食物挑选与营养", "食物营养成分与升糖指数（GI）查询"),
+            arrayOf("食物热量查询", "🔥", "https://www.shenqiku.cn/tools/health/food-calories", "食物挑选与营养", "常见食材与餐品卡路里速查"),
+            arrayOf("中国居民膳食指南", "📘", "http://dg.cnsoc.org/gzdtnewslist_0403_2_1.htm", "食物挑选与营养", "中国营养学会官方膳食指导"),
+            arrayOf("疾控·食物成分查询", "🧪", "https://nlc.chinanutri.cn/fq/", "食物挑选与营养", "中国疾控营养所官方食物成分库"),
+            arrayOf("浙大膳食营养表", "🎓", "https://nutrition.zju.edu.cn/#/layout/foodcompositiontable/foodClassify", "食物挑选与营养", "浙江大学食物成分分类数据库"),
+            arrayOf("哈佛健康饮食餐盘", "🍽️", "https://nutritionsource.hsph.harvard.edu/healthy-eating-plate/translations/chinese-simplified/", "食物挑选与营养", "哈佛公卫学院科学餐盘搭配指南"),
+            arrayOf("怎么吃", "🥣", "https://howtoeat.cn/diet", "食物挑选与营养", "日常健康饮食方案参考"),
+
+            // 5. 饮食与菜谱
+            arrayOf("AI 食谱生成器", "✨", "https://aigconly.com/recipe-generator", "饮食与菜谱", "免费在线 AI 生成食谱与营养信息"),
+            arrayOf("食用手册", "🧊", "https://cook.yunyoujun.cn/", "饮食与菜谱", "勾选冰箱现有食材，自动匹配能做的菜"),
+            arrayOf("下厨房", "🥘", "https://www.xiachufang.com/", "饮食与菜谱", "热门家常与烘焙菜谱社区"),
+            arrayOf("美食天下", "🍜", "https://www.meishichina.com/", "饮食与菜谱", "综合菜谱与食材做法大全"),
+            arrayOf("唤醒食物·菜谱检索", "🥗", "https://www.foodwake.cn/cookbook/cookbook-search", "饮食与菜谱", "结合营养数据的菜谱搜索"),
+            arrayOf("运动减脂食谱", "🏃", "https://keeprun.cn/fuzu/shipu", "饮食与菜谱", "运动/跑步人群营养食谱"),
+            arrayOf("Cookidoo 美善品", "🍲", "https://cookidoo.com.cn/foundation/zh-Hans-CN", "饮食与菜谱", "官方标准化步骤食谱库"),
+            arrayOf("小厨说", "👨‍🍳", "https://www.xiaochushuo.com/", "饮食与菜谱", "烹饪教学与家常食谱"),
+            arrayOf("香哈菜谱", "🥢", "https://www.xiangha.com/", "饮食与菜谱", "图文家常菜谱与饮食百科"),
+            arrayOf("大众美食网", "🍱", "https://www.dzmeishi.com/", "饮食与菜谱", "大众家常菜与地方美食做法"),
+            arrayOf("做饭吃", "🍳", "https://www.zuofanchi.cn/", "饮食与菜谱", "快手菜与家常做法合集"),
+            arrayOf("聚餐网菜谱", "🍛", "https://www.jucanw.com/", "饮食与菜谱", "聚餐宴客与家常菜谱大全"),
+            arrayOf("在线菜谱大全", "📖", "https://www.toolapi.cc/cookbook/", "饮食与菜谱", "轻量快速菜谱检索工具"),
+            arrayOf("家常菜谱库", "🍺", "http://caipu.chinabeer.com/caipu/index.htm", "饮食与菜谱", "传统分类家常菜谱索引"),
+
+            // 6. 购物策略
+            arrayOf("买购网选购攻略", "🏷️", "https://www.maigoo.com/goomai/222104.html", "购物策略", "商品挑选指南与品牌选购知识"),
+            arrayOf("一亩田市场行情", "🥕", "https://www.ymt.com/hangqing/shichang", "购物策略", "全国蔬菜/水果/肉蛋批发市场实时菜价"),
+            arrayOf("线报优惠监控", "💸", "https://xb.teem9.cn/", "购物策略", "实时优惠与省钱线报信息流"),
+
+            // 7. 百科、气象与资源工具
+            arrayOf("wikiHow 中文", "📗", "https://zh.wikihow.com/%E9%A6%96%E9%A1%B5", "百科、气象与资源工具", "各类生活与动手技能分步教程"),
+            arrayOf("全历史", "⏳", "https://www.allhistory.com/", "百科、气象与资源工具", "交互式历史时间轴与人物关系图谱"),
+            arrayOf("全球实时闪电地图", "⛈️", "https://www.lightningmaps.org/", "百科、气象与资源工具", "全球雷电落点与雷暴实时监测"),
+            arrayOf("晚霞火烧云预报", "🌇", "https://sunsetbot.top/detailed/", "百科、气象与资源工具", "日出日落朝霞/晚霞质量指数预报"),
+            arrayOf("33台词", "🎬", "https://33tc.net/", "百科、气象与资源工具", "按影视台词搜索对应电影画面与片段"),
+            arrayOf("合众盘", "☁️", "https://hezhongpan.com/", "百科、气象与资源工具", "综合网盘资源聚合搜索"),
+            arrayOf("必应首页", "🔎", "https://cn.bing.com/", "百科、气象与资源工具", "内置必应浏览器默认入口"),
+            arrayOf("少数派", "✨", "https://sspai.com/", "百科、气象与资源工具", "数字生活与效率工作流灵感"),
+        )
+
+        curated.forEachIndexed { idx, row ->
+            val normUrl = row[2].trim().lowercase().trimEnd('/')
+            if (normUrl !in existingUrls) {
+                val cv = ContentValues().apply {
+                    put("title", row[0])
+                    put("icon", row[1])
+                    put("url", row[2])
+                    put("category", row[3])
+                    put("note", row[4])
+                    put("sort_order", idx)
+                    put("created_at", now)
+                }
+                db.insert("info_sources", null, cv)
+                existingUrls.add(normUrl)
             }
         }
     }

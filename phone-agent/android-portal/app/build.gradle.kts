@@ -11,8 +11,8 @@ android {
         applicationId = "com.codeplant.portal"
         minSdk = 29
         targetSdk = 35
-        versionCode = (System.getenv("VERSION_CODE") ?: "18").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "1.5.2"
+        versionCode = (System.getenv("VERSION_CODE") ?: "19").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "1.5.3"
         buildConfigField("String", "GITHUB_REPO", "\"TuesCool/CodePlant\"")
     }
 

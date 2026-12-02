@@ -597,6 +597,72 @@
     .progress-bar-bg { width: 100%; height: 9px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
     .progress-bar-fg { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--mint)); transition: width 360ms var(--spring); }
     .pri-combo-btn.active { background: var(--accent-soft) !important; border-color: var(--accent) !important; color: #ffb494 !important; }
+    .src-toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .src-toolbar input { flex: 1; min-width: 0; font-size: 12px; padding: 7px 10px; }
+    .src-cat-drawer {
+      border: 1px solid rgba(255,255,255,0.09); border-radius: 13px; margin-bottom: 8px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.015));
+      overflow: hidden; transition: border-color 180ms ease;
+    }
+    .src-cat-drawer[open] { border-color: rgba(88,166,255,0.28); }
+    .src-cat-drawer > summary {
+      list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 10px 12px; font-size: 13px; font-weight: 600; color: var(--text);
+      user-select: none; -webkit-user-select: none;
+    }
+    .src-cat-drawer > summary::-webkit-details-marker { display: none; }
+    .src-cat-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .src-cat-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+    .src-cat-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+    .src-cat-chev { font-size: 11px; color: var(--muted); transition: transform 180ms ease; }
+    .src-cat-drawer[open] .src-cat-chev { transform: rotate(90deg); color: var(--sky); }
+    .src-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+      padding: 2px 10px 11px;
+    }
+    .src-card {
+      position: relative; display: flex; flex-direction: column; justify-content: space-between;
+      padding: 9px 10px; border-radius: 11px; cursor: pointer;
+      background: rgba(16, 20, 30, 0.86); border: 1px solid rgba(255,255,255,0.08);
+      transition: transform 140ms var(--spring), border-color 160ms ease, background 160ms ease;
+      min-height: 82px;
+    }
+    .src-card:active { transform: scale(0.97); border-color: rgba(88,166,255,0.45); background: rgba(24, 31, 46, 0.95); }
+    .src-card-head { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
+    .src-ico-badge {
+      width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 14px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08);
+    }
+    .src-title {
+      flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .src-del {
+      width: 20px; height: 20px; border-radius: 6px; border: none; flex-shrink: 0;
+      background: transparent; color: rgba(255,255,255,0.34); font-size: 13px; line-height: 1;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .src-del:active { background: rgba(255,95,86,0.22); color: #ff8e88; }
+    .src-note {
+      font-size: 11px; line-height: 1.42; color: var(--muted); margin-bottom: 7px;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .src-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.05);
+    }
+    .src-host {
+      font-family: var(--mono); font-size: 10px; color: rgba(255,255,255,0.42);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .src-go { font-size: 10.5px; font-weight: 600; color: var(--sky); flex-shrink: 0; }
+    .src-cat-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
+    .src-cat-chip {
+      padding: 4px 8px; border-radius: 999px; font-size: 11px; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); color: var(--text-dim);
+    }
+    .src-cat-chip:active { border-color: var(--sky); color: #d6e8ff; background: rgba(88,166,255,0.16); }
   </style>
 </head>
 <body>
@@ -856,10 +922,16 @@
               <div class="card-title">🌐 信息源直达（内置必应浏览器）</div>
               <button class="btn sm primary" onclick="openBingBrowser('https://cn.bing.com')">🔎 打开必应</button>
             </div>
-            <div class="row nowrap" style="margin-bottom:9px">
+            <div class="row nowrap" style="margin-bottom:8px">
               <input id="bingQuickInput" placeholder="输入必应搜索词或直达网址..." style="flex:1;min-width:0" />
               <button class="btn sm sky" onclick="quickOpenBingInput()">直达</button>
             </div>
+            <div class="src-toolbar">
+              <input id="infoSrcSearchInput" placeholder="🔍 筛选网站名 / 分组 / 用途..." oninput="onInfoSrcFilterInput()" />
+              <button class="btn xs" onclick="setAllInfoSourceGroups(false)">全部折叠</button>
+              <button class="btn xs" onclick="setAllInfoSourceGroups(true)">全部展开</button>
+            </div>
+            <div class="mono-meta" id="infoSourcesMeta" style="margin-bottom:8px">已按场景分类 · 默认折叠（点击分组展开）</div>
             <div id="infoSourcesGroups"></div>
             <details class="drawer-sub" id="addInfoSourceDrawer" style="margin-top:8px;margin-bottom:0">
               <summary><span>＋ 添加自定义信息源（无限拓展 · 自选图标与分类）</span></summary>
@@ -869,8 +941,17 @@
                   <input id="srcTitleInput" placeholder="按钮名称（如：AI论文站 / 内部文档）" style="flex:1;min-width:0" />
                 </div>
                 <input id="srcUrlInput" placeholder="目标链接 https://..." style="margin-bottom:6px" />
+                <div class="src-cat-chips">
+                  <span class="src-cat-chip" onclick="pickInfoSrcCat('AI')">🤖 AI</span>
+                  <span class="src-cat-chip" onclick="pickInfoSrcCat('编程开发与代码社区')">💻 编程开发</span>
+                  <span class="src-cat-chip" onclick="pickInfoSrcCat('健身与人体解剖')">🏋️ 健身解剖</span>
+                  <span class="src-cat-chip" onclick="pickInfoSrcCat('食物挑选与营养')">🥗 食物挑选</span>
+                  <span class="src-cat-chip" onclick="pickInfoSrcCat('饮食与菜谱')">🍳 饮食菜谱</span>
+                  <span class="src-cat-chip" onclick="pickInfoSrcCat('购物策略')">🛒 购物策略</span>
+                  <span class="src-cat-chip" onclick="pickInfoSrcCat('百科、气象与资源工具')">🧭 百科工具</span>
+                </div>
                 <div class="row nowrap" style="margin-bottom:7px">
-                  <input id="srcCatInput" placeholder="归类分组（如：搜索引擎 / 行业资讯）" style="flex:1;min-width:0" />
+                  <input id="srcCatInput" placeholder="归类分组（点上方标签或自定义）" style="flex:1;min-width:0" />
                   <input id="srcNoteInput" placeholder="简短备注（选填）" style="flex:1;min-width:0" />
                 </div>
                 <button class="btn primary full" onclick="saveInfoSource()">✨ 保存并归类到信息源</button>
@@ -4722,31 +4803,131 @@
       }
     }
 
-    // #6 Info Sources + Built-in Bing Browser
-    function renderInfoSources() {
-      const list = appState?.infoSources || [];
+    // #6 Info Sources + Built-in Bing Browser (default collapsed, persistent open state, zero poll-induced auto-expand!)
+    const INFO_SRC_OPEN_KEY = "cp_info_src_open_v1";
+    const INFO_SRC_CAT_META = {
+      "AI": { icon: "🤖", color: "#ff8c5a", order: 1, hint: "AI 前沿 · 全网热榜" },
+      "编程开发与代码社区": { icon: "💻", color: "#58a6ff", order: 2, hint: "托管 · Git · 教程 · 社区" },
+      "健身与人体解剖": { icon: "🏋️", color: "#4ee0a6", order: 3, hint: "动作库 · 3D 解剖" },
+      "食物挑选与营养": { icon: "🥗", color: "#7ee787", order: 4, hint: "成分表 · 热量 · 膳食指南" },
+      "饮食与菜谱": { icon: "🍳", color: "#f5b841", order: 5, hint: "AI食谱 · 选菜 · 菜谱大全" },
+      "购物策略": { icon: "🛒", color: "#f778ba", order: 6, hint: "选购攻略 · 菜价行情 · 线报" },
+      "百科、气象与资源工具": { icon: "🧭", color: "#a371f7", order: 7, hint: "百科 · 历史 · 气象 · 检索" }
+    };
+    let openInfoSourceGroups = new Set();
+    try {
+      const savedOpen = JSON.parse(localStorage.getItem(INFO_SRC_OPEN_KEY) || "[]");
+      if (Array.isArray(savedOpen)) openInfoSourceGroups = new Set(savedOpen.map(String));
+    } catch (e) {}
+    let lastInfoSourcesSig = "";
+
+    function persistOpenInfoSourceGroups() {
+      try { localStorage.setItem(INFO_SRC_OPEN_KEY, JSON.stringify([...openInfoSourceGroups])); } catch (e) {}
+    }
+    function extractInfoSrcHost(rawUrl) {
+      try { return new URL(rawUrl).hostname.replace(/^www\./i, ""); } catch (e) { return String(rawUrl || "").replace(/^https?:\/\//i, "").split("/")[0] || ""; }
+    }
+    function onToggleInfoSourceGroup(el) {
+      const cat = el?.dataset?.cat;
+      if (!cat) return;
+      const filterQ = (document.getElementById("infoSrcSearchInput")?.value || "").trim();
+      if (filterQ) return; // Don't overwrite saved collapse state while search filter is active
+      if (el.open) openInfoSourceGroups.add(cat);
+      else openInfoSourceGroups.delete(cat);
+      persistOpenInfoSourceGroups();
+    }
+    function setAllInfoSourceGroups(expand) {
       const box = document.getElementById("infoSourcesGroups");
       if (!box) return;
-      if (!list.length) { box.innerHTML = `<div class="empty">暂无信息源，点击下方「＋ 添加自定义信息源」无限拓展。</div>`; return; }
+      if (!expand) openInfoSourceGroups.clear();
+      box.querySelectorAll("details.src-cat-drawer").forEach((d) => {
+        d.open = !!expand;
+        if (expand && d.dataset.cat) openInfoSourceGroups.add(d.dataset.cat);
+      });
+      persistOpenInfoSourceGroups();
+      showToast(expand ? "已展开全部分组" : "已全部折叠");
+    }
+    function onInfoSrcFilterInput() {
+      lastInfoSourcesSig = "";
+      renderInfoSources(true);
+    }
+    function pickInfoSrcCat(cat) {
+      const el = document.getElementById("srcCatInput");
+      if (el) el.value = cat;
+    }
+    function renderInfoSources(force) {
+      const list = appState?.infoSources || [];
+      const box = document.getElementById("infoSourcesGroups");
+      const metaEl = document.getElementById("infoSourcesMeta");
+      if (!box) return;
+      const filterQ = (document.getElementById("infoSrcSearchInput")?.value || "").trim().toLowerCase();
+      const sig = `${filterQ}||${list.map((s) => `${s.id}:${s.title}:${s.category}:${s.url}:${s.icon}:${s.note}`).join("|")}`;
+      if (!force && sig === lastInfoSourcesSig) return; // Prevent 6s poll from touching DOM or resetting collapse state!
+      lastInfoSourcesSig = sig;
+
+      const filtered = filterQ
+        ? list.filter((s) => `${s.title || ""} ${s.category || ""} ${s.note || ""} ${s.url || ""}`.toLowerCase().includes(filterQ))
+        : list;
+
+      if (!filtered.length) {
+        if (metaEl) metaEl.textContent = filterQ ? `未找到匹配「${filterQ}」的信息源` : "暂无信息源";
+        box.innerHTML = `<div class="empty">${filterQ ? "换个关键词试试，或清空筛选框查看全部。" : "暂无信息源，点击下方「＋ 添加自定义信息源」无限拓展。"}</div>`;
+        return;
+      }
+
       const groups = new Map();
-      list.forEach((s) => {
-        const c = s.category || "默认分组";
+      filtered.forEach((s) => {
+        const c = s.category || "自定义分组";
         if (!groups.has(c)) groups.set(c, []);
         groups.get(c).push(s);
       });
+
+      const sortedCats = [...groups.keys()].sort((a, b) => {
+        const oa = INFO_SRC_CAT_META[a]?.order ?? 99;
+        const ob = INFO_SRC_CAT_META[b]?.order ?? 99;
+        return oa !== ob ? oa - ob : a.localeCompare(b, "zh-CN");
+      });
+
+      if (metaEl) {
+        metaEl.textContent = filterQ
+          ? `匹配 ${filtered.length} 个站点 · 分布在 ${sortedCats.length} 个分组`
+          : `共 ${sortedCats.length} 大分组 · ${list.length} 个精选站点 · 折叠状态自动记忆`;
+      }
+
       let out = "";
-      groups.forEach((arr, cat) => {
-        out += `<details class="drawer-sub" open>
-          <summary><span>📁 ${esc(cat)}</span><span class="badge sky">${arr.length} 个</span></summary>
-          <div class="drawer-body"><div class="row" style="gap:7px">${arr.map((s) => `
-            <div class="list-item" style="flex:1 1 46%;min-width:130px;margin-bottom:0;padding:9px 10px">
-              <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:4px">
-                <strong style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.icon||"🌐")} ${esc(s.title)}</strong>
-                <button class="btn xs danger" style="padding:2px 6px" onclick="deleteInfoSource(${s.id})">×</button>
+      sortedCats.forEach((cat) => {
+        const arr = groups.get(cat) || [];
+        const cm = INFO_SRC_CAT_META[cat] || { icon: "📁", color: "#58a6ff", hint: "" };
+        const isOpen = filterQ ? true : openInfoSourceGroups.has(cat);
+        out += `<details class="src-cat-drawer" data-cat="${esc(cat)}"${isOpen ? " open" : ""} ontoggle="onToggleInfoSourceGroup(this)">
+          <summary>
+            <span class="src-cat-left">
+              <span class="src-cat-dot" style="background:${cm.color}"></span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cm.icon} ${esc(cat)}</span>
+            </span>
+            <span class="src-cat-right">
+              <span class="badge sky" style="font-size:10.5px">${arr.length}</span>
+              <span class="src-cat-chev">▶</span>
+            </span>
+          </summary>
+          <div class="src-grid">${arr.map((s) => {
+            const safeUrl = esc(s.url || "").replace(/'/g, "\\'");
+            const host = extractInfoSrcHost(s.url || "");
+            return `<div class="src-card" onclick="openBingBrowser('${safeUrl}')">
+              <div>
+                <div class="src-card-head">
+                  <span class="src-ico-badge">${esc(s.icon || "🌐")}</span>
+                  <span class="src-title">${esc(s.title)}</span>
+                  <button type="button" class="src-del" title="移除" onclick="removeInfoSourceClick(event, ${s.id})">×</button>
+                </div>
+                ${s.note ? `<div class="src-note">${esc(s.note)}</div>` : ""}
               </div>
-              ${s.note ? `<div class="item-sub" style="font-size:11px;margin-bottom:6px">${esc(s.note)}</div>` : ""}
-              <button class="btn xs sky full" onclick="openBingBrowser('${esc(s.url).replace(/'/g, "\'")}')">🚀 必应直达</button>
-            </div>`).join("")}</div></div>
+              <div class="src-foot">
+                <span class="src-host">${esc(host)}</span>
+                <span class="src-go">直达 ↗</span>
+              </div>
+            </div>`;
+          }).join("")}</div>
         </details>`;
       });
       box.innerHTML = out;
@@ -4760,20 +4941,33 @@
     async function saveInfoSource() {
       const title = document.getElementById("srcTitleInput").value.trim();
       const url = document.getElementById("srcUrlInput").value.trim();
+      const cat = document.getElementById("srcCatInput").value.trim() || "自定义";
       if (!url) return showToast("请输入目标链接地址", true);
       await callNative("infoSource.save", {
         icon: document.getElementById("srcIconInput").value.trim() || "🌐",
         title: title || url,
         url,
-        category: document.getElementById("srcCatInput").value.trim() || "自定义",
+        category: cat,
         note: document.getElementById("srcNoteInput").value.trim()
       });
       ["srcTitleInput", "srcUrlInput", "srcCatInput", "srcNoteInput"].forEach((id) => { document.getElementById(id).value = ""; });
       document.getElementById("addInfoSourceDrawer").open = false;
+      openInfoSourceGroups.add(cat);
+      persistOpenInfoSourceGroups();
+      lastInfoSourcesSig = "";
       showToast("✅ 已添加到信息源");
       refreshStatus();
     }
-    async function deleteInfoSource(id) { await callNative("infoSource.delete", { id }); showToast("已移除该信息源"); refreshStatus(); }
+    function removeInfoSourceClick(ev, id) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      deleteInfoSource(id);
+    }
+    async function deleteInfoSource(id) {
+      await callNative("infoSource.delete", { id });
+      lastInfoSourcesSig = "";
+      showToast("已移除该信息源");
+      refreshStatus();
+    }
 
     // #25 Editable Health Dimensions Modal
     function openEditHealthDimModal(id) {
