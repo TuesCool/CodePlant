@@ -147,6 +147,9 @@ class PortalForegroundService : Service() {
                             rt.db.updateTask(tid, remindEnabled = false)
                             rt.emitEvent("status_changed", org.json.JSONObject().put("source", "task_remind"))
                         }
+
+                        // Check rental room inventory dual-node expiry reminders (halfway & 1 day before expiry, v1.6.1)
+                        rt.checkRoomExpiryRemindersNow(forceResendPreview = false)
                     }
                 }
                 delay(45_000L)

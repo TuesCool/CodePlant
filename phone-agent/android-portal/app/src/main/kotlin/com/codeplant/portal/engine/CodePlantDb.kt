@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 8) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 9) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -55,6 +55,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         createV4Tables(db)
         createV5Tables(db)
         createV8Tables(db)
+        createV9Tables(db)
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS plan_slots (
@@ -175,6 +176,35 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         if (oldVersion < 8) {
             createV8Tables(db)
         }
+        if (oldVersion < 9) {
+            createV9Tables(db)
+        }
+    }
+
+    private fun createV9Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS room_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                sub_category TEXT DEFAULT '',
+                style_tags TEXT DEFAULT '',
+                status TEXT DEFAULT 'in_use',
+                quantity INTEGER DEFAULT 1,
+                location TEXT DEFAULT '',
+                purchased_at TEXT DEFAULT '',
+                shelf_life_days INTEGER DEFAULT 0,
+                expires_at TEXT DEFAULT '',
+                remind_enabled INTEGER DEFAULT 1,
+                half_reminded INTEGER DEFAULT 0,
+                prev_day_reminded INTEGER DEFAULT 0,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
     }
 
     private fun createV8Tables(db: SQLiteDatabase) {
@@ -2705,6 +2735,252 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
 
     fun deleteQqReplyRule(id: Long): Boolean =
         writableDatabase.delete("qq_reply_rules", "id = ?", arrayOf(id.toString())) > 0
+
+    // ==================== Rental Room Inventory & Dual-Node Expiry Reminders (v1.6.1 / SQLite v9) ====================
+
+    fun saveRoomItem(
+        id: Long = 0L,
+        name: String,
+        category: String,
+        subCategory: String = "",
+        styleTags: String = "",
+        status: String = "in_use",
+        quantity: Int = 1,
+        location: String = "",
+        purchasedAt: String = "",
+        shelfLifeDays: Int = 0,
+        expiresAt: String = "",
+        remindEnabled: Boolean = true,
+        notes: String = "",
+    ): JSONObject {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return JSONObject().put("ok", false).put("error", "请输入物品名称")
+        val validStatus = if (status in setOf("in_use", "stored", "low_stock", "need_care", "consumed")) status else "in_use"
+        val cleanCat = category.trim().ifBlank { "杂项" }
+        val cleanShelf = shelfLifeDays.coerceAtLeast(0)
+        val cleanBuy = purchasedAt.trim().take(10)
+        val cleanExp = expiresAt.trim().take(10)
+        val effectiveBuy = if (cleanBuy.isBlank() && (cleanShelf > 0 || cleanExp.isNotBlank())) todayDateStr() else cleanBuy
+        val now = isoNow()
+
+        val cv = ContentValues().apply {
+            put("name", cleanName.take(80))
+            put("category", cleanCat.take(40))
+            put("sub_category", subCategory.trim().take(40))
+            put("style_tags", styleTags.trim().take(120))
+            put("status", validStatus)
+            put("quantity", quantity.coerceAtLeast(0))
+            put("location", location.trim().take(60))
+            put("purchased_at", effectiveBuy)
+            put("shelf_life_days", cleanShelf)
+            put("expires_at", cleanExp)
+            put("remind_enabled", if (remindEnabled) 1 else 0)
+            put("notes", notes.trim().take(300))
+            put("updated_at", now)
+        }
+
+        val finalId = if (id > 0L) {
+            var resetRemind = false
+            readableDatabase.rawQuery(
+                "SELECT purchased_at, shelf_life_days, expires_at FROM room_items WHERE id = ?",
+                arrayOf(id.toString()),
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    val oldBuy = c.getString(0).orEmpty()
+                    val oldShelf = c.getInt(1)
+                    val oldExp = c.getString(2).orEmpty()
+                    if (oldBuy != effectiveBuy || oldShelf != cleanShelf || oldExp != cleanExp) {
+                        resetRemind = true
+                    }
+                }
+            }
+            if (resetRemind) {
+                cv.put("half_reminded", 0)
+                cv.put("prev_day_reminded", 0)
+            }
+            writableDatabase.update("room_items", cv, "id = ?", arrayOf(id.toString()))
+            id
+        } else {
+            cv.put("half_reminded", 0)
+            cv.put("prev_day_reminded", 0)
+            cv.put("created_at", now)
+            writableDatabase.insert("room_items", null, cv)
+        }
+
+        return JSONObject()
+            .put("ok", finalId > 0L)
+            .put("id", finalId)
+            .put("item", getRoomItem(finalId))
+    }
+
+    fun updateRoomItemStatus(id: Long, status: String): Boolean {
+        val validStatus = if (status in setOf("in_use", "stored", "low_stock", "need_care", "consumed")) status else return false
+        val cv = ContentValues().apply {
+            put("status", validStatus)
+            put("updated_at", isoNow())
+        }
+        return writableDatabase.update("room_items", cv, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun updateRoomItemQuantity(id: Long, delta: Int): Boolean {
+        var cur = 1
+        readableDatabase.rawQuery("SELECT quantity FROM room_items WHERE id = ?", arrayOf(id.toString())).use { c ->
+            if (!c.moveToFirst()) return false
+            cur = c.getInt(0)
+        }
+        val next = (cur + delta).coerceAtLeast(0)
+        val cv = ContentValues().apply {
+            put("quantity", next)
+            put("updated_at", isoNow())
+        }
+        return writableDatabase.update("room_items", cv, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun deleteRoomItem(id: Long): Boolean =
+        writableDatabase.delete("room_items", "id = ?", arrayOf(id.toString())) > 0
+
+    fun getRoomItem(id: Long): JSONObject? {
+        readableDatabase.rawQuery("SELECT * FROM room_items WHERE id = ?", arrayOf(id.toString())).use { c ->
+            if (c.moveToFirst()) return cursorToRoomItem(c)
+        }
+        return null
+    }
+
+    fun listRoomItems(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM room_items ORDER BY updated_at DESC, id DESC LIMIT 400", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(cursorToRoomItem(c))
+            }
+        }
+        return arr
+    }
+
+    fun listDueRoomItemReminders(): List<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        readableDatabase.rawQuery(
+            "SELECT * FROM room_items WHERE remind_enabled = 1 AND status != 'consumed' AND (expires_at != '' OR shelf_life_days > 0)",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val obj = cursorToRoomItem(c)
+                if (obj.optString("dueTrigger") in setOf("half", "prev_day")) {
+                    out.add(obj)
+                }
+            }
+        }
+        return out
+    }
+
+    fun markRoomItemReminded(id: Long, triggerKind: String) {
+        val cv = ContentValues().apply {
+            if (triggerKind == "prev_day") {
+                put("prev_day_reminded", 1)
+                put("half_reminded", 1)
+            } else if (triggerKind == "half") {
+                put("half_reminded", 1)
+            }
+            put("updated_at", isoNow())
+        }
+        writableDatabase.update("room_items", cv, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun seedRoomItemSamples(): Int {
+        val existingCount = readableDatabase.rawQuery("SELECT COUNT(*) FROM room_items", null).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
+        }
+        if (existingCount > 0) return 0
+        val dMinus4 = addDaysIso(-4)
+        val dMinus2 = addDaysIso(-2)
+        val dMinus20 = addDaysIso(-20)
+        var added = 0
+        fun add(
+            name: String,
+            cat: String,
+            sub: String,
+            tags: String,
+            status: String,
+            qty: Int,
+            loc: String,
+            buy: String = "",
+            shelf: Int = 0,
+            notes: String = "",
+        ) {
+            if (saveRoomItem(
+                    name = name,
+                    category = cat,
+                    subCategory = sub,
+                    styleTags = tags,
+                    status = status,
+                    quantity = qty,
+                    location = loc,
+                    purchasedAt = buy,
+                    shelfLifeDays = shelf,
+                    remindEnabled = shelf > 0,
+                    notes = notes,
+                ).optBoolean("ok")
+            ) {
+                added++
+            }
+        }
+        add("白色长袖衬衫", "衣物穿搭", "上衣-长袖", "正装,春秋装", "in_use", 2, "衣柜-挂区", notes = "面试/正式场合穿搭")
+        add("纯棉短袖T恤", "衣物穿搭", "上衣-短袖", "休闲,夏装", "stored", 3, "衣柜-叠放/抽屉", notes = "日常休闲换洗")
+        add("防风薄外套", "衣物穿搭", "薄外套", "休闲,春秋装", "in_use", 1, "衣柜-挂区", notes = "早晚通勤")
+        add("加厚羽绒服", "衣物穿搭", "厚外套", "休闲,冬装", "stored", 1, "床底/换季收纳箱", notes = "换季收纳")
+        add("巴氏鲜牛奶", "食品与饮品", "短保生鲜/食品", "需效期管理", "in_use", 1, "冰箱-冷藏", dMinus4, 7, "示例：购入4天/保质期7天，触发过半提醒")
+        add("全麦吐司面包", "食品与饮品", "短保生鲜/食品", "需效期管理", "in_use", 1, "厨房台面/橱柜", dMinus2, 3, "示例：购入2天/保质期3天，触发明日到期提醒")
+        add("氨基酸洗面奶", "护肤与个护", "护肤个护", "需效期管理", "in_use", 1, "卫生间/洗漱台", dMinus20, 180, "开封后180天效期")
+        add("电动牙刷刷头", "洗漱用品", "洗漱清洁", "高频补货", "low_stock", 1, "卫生间/洗漱台", notes = "仅剩1支待补货")
+        add("精密螺丝刀套装", "硬件工具", "硬件工具/耗材", "四季通用", "in_use", 1, "工具箱/储物柜", notes = "常用拆修工具")
+        add("可调哑铃/弹力带", "健身与运动", "健身器材/补剂", "运动", "in_use", 1, "阳台/健身角", notes = "居家力量训练")
+        return added
+    }
+
+    private fun cursorToRoomItem(c: android.database.Cursor): JSONObject {
+        val status = c.getString(c.getColumnIndexOrThrow("status")).orEmpty().ifBlank { "in_use" }
+        val purchasedAt = c.getString(c.getColumnIndexOrThrow("purchased_at")).orEmpty()
+        val shelfLifeDays = c.getInt(c.getColumnIndexOrThrow("shelf_life_days"))
+        val expiresAt = c.getString(c.getColumnIndexOrThrow("expires_at")).orEmpty()
+        val remindEnabled = c.getInt(c.getColumnIndexOrThrow("remind_enabled")) == 1
+        val halfReminded = c.getInt(c.getColumnIndexOrThrow("half_reminded")) == 1
+        val prevDayReminded = c.getInt(c.getColumnIndexOrThrow("prev_day_reminded")) == 1
+        val eval = RoomExpiryEngine.evaluate(
+            status = status,
+            purchasedAt = purchasedAt,
+            shelfLifeDays = shelfLifeDays,
+            expiresAt = expiresAt,
+            remindEnabled = remindEnabled,
+            halfReminded = halfReminded,
+            prevDayReminded = prevDayReminded,
+        )
+        return JSONObject().apply {
+            put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+            put("name", c.getString(c.getColumnIndexOrThrow("name")))
+            put("category", c.getString(c.getColumnIndexOrThrow("category")))
+            put("subCategory", c.getString(c.getColumnIndexOrThrow("sub_category")))
+            put("styleTags", c.getString(c.getColumnIndexOrThrow("style_tags")))
+            put("status", status)
+            put("quantity", c.getInt(c.getColumnIndexOrThrow("quantity")))
+            put("location", c.getString(c.getColumnIndexOrThrow("location")))
+            put("purchasedAt", purchasedAt)
+            put("shelfLifeDays", shelfLifeDays)
+            put("expiresAt", expiresAt)
+            put("effectiveExpiresAt", eval.effectiveExpiresAt)
+            put("halfRemindDate", eval.halfRemindDate)
+            put("prevDayRemindDate", eval.prevDayRemindDate)
+            put("totalDays", eval.totalDays)
+            put("remainingDays", eval.remainingDays ?: JSONObject.NULL)
+            put("expiryStage", eval.stage.code)
+            put("expiryLabel", eval.label)
+            put("dueTrigger", eval.dueTrigger.code)
+            put("remindEnabled", remindEnabled)
+            put("halfReminded", halfReminded)
+            put("prevDayReminded", prevDayReminded)
+            put("notes", c.getString(c.getColumnIndexOrThrow("notes")))
+            put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
+            put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at")))
+        }
+    }
 
     private fun cursorToTask(c: android.database.Cursor): JSONObject = JSONObject().apply {
         val id = c.getLong(c.getColumnIndexOrThrow("id"))

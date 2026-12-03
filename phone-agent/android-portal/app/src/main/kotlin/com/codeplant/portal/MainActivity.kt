@@ -305,6 +305,44 @@ class MainActivity : AppCompatActivity() {
                 note = p.optString("note"),
             )
             "infoSource.delete" -> JSONObject().put("ok", runtime.db.deleteInfoSource(p.optLong("id")))
+
+            // Rental Room Inventory & Dual-Node Expiry Reminders (v1.6.1)
+            "roomItem.save" -> {
+                val res = runtime.db.saveRoomItem(
+                    id = p.optLong("id", 0L),
+                    name = p.optString("name"),
+                    category = p.optString("category", "杂项"),
+                    subCategory = p.optString("subCategory"),
+                    styleTags = p.optString("styleTags"),
+                    status = p.optString("status", "in_use"),
+                    quantity = p.optInt("quantity", 1),
+                    location = p.optString("location"),
+                    purchasedAt = p.optString("purchasedAt"),
+                    shelfLifeDays = p.optInt("shelfLifeDays", 0),
+                    expiresAt = p.optString("expiresAt"),
+                    remindEnabled = p.optBoolean("remindEnabled", true),
+                    notes = p.optString("notes"),
+                )
+                if (res.optBoolean("ok")) {
+                    // Trigger immediately if newly entered item is already at halfway/prev-day threshold
+                    runCatching { runtime.checkRoomExpiryRemindersNow(forceResendPreview = false) }
+                }
+                res
+            }
+            "roomItem.status" -> JSONObject().put("ok", runtime.db.updateRoomItemStatus(p.optLong("id"), p.optString("status", "in_use")))
+            "roomItem.qty" -> JSONObject().put("ok", runtime.db.updateRoomItemQuantity(p.optLong("id"), p.optInt("delta", 0)))
+            "roomItem.delete" -> JSONObject().put("ok", runtime.db.deleteRoomItem(p.optLong("id")))
+            "roomItem.checkReminders" -> runtime.checkRoomExpiryRemindersNow(forceResendPreview = true)
+            "roomItem.seedSamples" -> {
+                val added = runtime.db.seedRoomItemSamples()
+                if (added > 0) {
+                    runCatching { runtime.checkRoomExpiryRemindersNow(forceResendPreview = false) }
+                }
+                JSONObject()
+                    .put("ok", true)
+                    .put("added", added)
+                    .put("message", if (added > 0) "✅ 已填入 $added 件常用出租房示例物品（含过半与前1天提醒演示）" else "台账已有物品，未重复填充示例")
+            }
             "browser.open" -> {
                 val targetUrl = p.optString("url").ifBlank { "https://cn.bing.com" }
                 runOnUiThread { openInAppBingBrowser(targetUrl) }

@@ -663,6 +663,49 @@
       border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); color: var(--text-dim);
     }
     .src-cat-chip:active { border-color: var(--sky); color: #d6e8ff; background: rgba(88,166,255,0.16); }
+    .src-cat-chip.active { border-color: var(--sky); color: #e2f0ff; background: rgba(88,166,255,0.22); font-weight: 600; }
+    .inv-alert-box {
+      border-radius: 11px; padding: 9px 10px; margin-bottom: 8px;
+      background: rgba(245,158,11,0.10); border: 1px solid rgba(245,158,11,0.32);
+    }
+    .inv-alert-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.06); font-size: 11.5px;
+    }
+    .inv-alert-row:first-of-type { border-top: none; padding-top: 2px; }
+    .inv-cat-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 6px; padding: 0 10px 8px;
+    }
+    .inv-card {
+      position: relative; display: flex; flex-direction: column; justify-content: space-between;
+      padding: 9px 10px; border-radius: 11px; cursor: pointer;
+      background: rgba(16, 20, 30, 0.88); border: 1px solid rgba(255,255,255,0.08);
+      transition: transform 140ms var(--spring), border-color 160ms ease, background 160ms ease;
+      min-height: 92px;
+    }
+    .inv-card:active { transform: scale(0.97); border-color: rgba(88,166,255,0.45); background: rgba(24, 31, 46, 0.96); }
+    .inv-card.warn-half { border-color: rgba(245,158,11,0.42); }
+    .inv-card.warn-urgent { border-color: rgba(255,95,86,0.52); background: rgba(34, 18, 22, 0.88); }
+    .inv-card.is-consumed { opacity: 0.56; }
+    .inv-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+    .inv-pill {
+      display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 999px;
+      font-size: 10px; line-height: 1.25; border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(255,255,255,0.05); color: var(--text-dim);
+    }
+    .inv-pill.mint { background: rgba(52,211,153,0.14); border-color: rgba(52,211,153,0.34); color: #8ff0c9; }
+    .inv-pill.sky { background: rgba(88,166,255,0.14); border-color: rgba(88,166,255,0.34); color: #b7d9ff; }
+    .inv-pill.amber { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.42); color: #ffd480; }
+    .inv-pill.danger { background: rgba(255,95,86,0.18); border-color: rgba(255,95,86,0.48); color: #ffaaa5; }
+    .inv-pill.violet { background: rgba(167,139,250,0.16); border-color: rgba(167,139,250,0.36); color: #d8c6ff; }
+    .inv-exp-line { font-size: 10.5px; margin-bottom: 5px; font-weight: 600; }
+    .inv-empty-slot {
+      padding: 4px 10px 11px; font-size: 11.5px; color: var(--muted);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .inv-field-lbl { font-size: 11px; color: var(--muted); margin: 7px 0 4px; font-weight: 600; }
+    input[type="date"] { color-scheme: dark; }
   </style>
 </head>
 <body>
@@ -1340,11 +1383,11 @@
           </div>
         </details>
 
-        <!-- 📦 MISC Master Drawer (#2, #4, #19, #23, #24, #26: 默认折叠，内部逐层展开!) -->
+        <!-- 📦 MISC Master Drawer (#2, #4, #19, #23, #24, #26 + v1.6.1 出租房物品台账: 默认折叠，内部逐层展开!) -->
         <details class="drawer-card" id="miscMasterDrawer">
           <summary>
-            <span class="drawer-title-wrap"><span class="t">📦 MISC（复盘 · 安全 · QQ机器人/文件 · 布局 · J人 · 隐私 · 诊断）</span></span>
-            <span class="badge violet">8 项</span>
+            <span class="drawer-title-wrap"><span class="t">📦 MISC（复盘 · 安全 · QQ机器人 · 出租房物品 · 布局 · J人 · 隐私 · 诊断）</span></span>
+            <span class="badge violet" id="miscMasterBadge">9 项</span>
           </summary>
           <div class="drawer-body">
             <!-- MISC-1: 周复盘与个人偏好（含编辑个人偏好 & 手机桌面整理，采用拓展选项同款折叠层 #2） -->
@@ -1550,6 +1593,37 @@
               </div>
             </details>
 
+            <!-- MISC-4.5: 出租房全物品分类台账与效期双节点提醒 (v1.6.1, 仿信息源折叠卡片风格) -->
+            <details class="drawer-sub" id="miscRoomInvDrawer">
+              <summary><span>🏠 出租房物品台账（分类 · 状态 · 效期提醒）</span><span class="badge sky" id="roomInvBadge">0 件</span></summary>
+              <div class="drawer-body">
+                <div class="item-sub" style="margin-bottom:8px">按出租房常用 13 大分类折叠收纳（衣物支持上衣长短袖/下衣/内衣/薄厚外套/内衬与正装休闲区分）；食物/护肤/药品填入保质期后，在<strong>效期过半</strong>与<strong>到期前1天</strong>自动系统通知提醒。</div>
+                <div class="row nowrap" style="gap:6px;margin-bottom:8px">
+                  <button class="btn sm primary" style="flex:1" onclick="openRoomItemModal(0, '')">＋ 录入物品</button>
+                  <button class="btn sm sky" onclick="checkRoomExpiryRemindersNow()">🔔 巡检效期</button>
+                  <button class="btn sm" id="btnSeedRoomSamples" onclick="seedRoomItemSamples()">✨ 示例</button>
+                </div>
+                <div id="roomInvAlertBox"></div>
+                <div class="src-cat-chips" id="roomInvStatusFilterRow" style="margin-bottom:8px">
+                  <span class="src-cat-chip active" data-st="all" onclick="setRoomInvStatusFilter('all')">全部</span>
+                  <span class="src-cat-chip" data-st="in_use" onclick="setRoomInvStatusFilter('in_use')">🟢 在用</span>
+                  <span class="src-cat-chip" data-st="stored" onclick="setRoomInvStatusFilter('stored')">📦 收纳</span>
+                  <span class="src-cat-chip" data-st="low_stock" onclick="setRoomInvStatusFilter('low_stock')">⚠️ 需补货</span>
+                  <span class="src-cat-chip" data-st="need_care" onclick="setRoomInvStatusFilter('need_care')">🧺 待洗修</span>
+                  <span class="src-cat-chip" data-st="expiring" onclick="setRoomInvStatusFilter('expiring')">⏰ 效期预警</span>
+                  <span class="src-cat-chip" data-st="consumed" onclick="setRoomInvStatusFilter('consumed')">🗑️ 已消耗</span>
+                </div>
+                <div class="src-toolbar">
+                  <input id="roomInvSearchInput" placeholder="🔍 搜物品名 / 分类 / 位置 / 正装 / 休闲..." oninput="onRoomInvFilterInput()" />
+                  <button class="btn xs" onclick="setAllRoomInvGroups(false)">全部折叠</button>
+                  <button class="btn xs" onclick="setAllRoomInvGroups(true)">全部展开</button>
+                </div>
+                <div class="mono-meta" id="roomInvMeta" style="margin-bottom:8px">已预设 13 大常用分类 · 默认折叠（点击分组展开）</div>
+                <div id="roomInvGroups"></div>
+                <div class="item-sub" style="margin-top:8px;font-size:11px;color:var(--muted)">💡 提醒策略：后台常驻服务每分钟离线巡检（23:00–08:00 静默），每件带保质期物品分别在「到期还剩一半时间」与「到期前1天」各推一次系统通知；点击任意物品卡片可随时修改状态/数量/效期。</div>
+              </div>
+            </details>
+
             <!-- MISC-5: 离线修改布局 & 心仪布局同步 (#19 / #26) -->
             <details class="drawer-sub" id="miscLayoutDrawer">
               <summary><span>🧩 修改布局（离线按页 / 跨页 / 拓展）</span><span class="badge sky" id="layoutPresetBadge">默认均衡流</span></summary>
@@ -1609,7 +1683,7 @@
               <div class="drawer-body" style="font-size:12px;line-height:1.6;color:#cfd6e4">
                 <div class="banner mint" style="margin-bottom:8px">
                   <strong>1. 100% 本地沙盒持久化（绝不自动上传）：</strong><br/>
-                  待办、需求史、健康维度、信息源、J人养成记、API Key 保险箱与布局配置全部存储在应用私有 SQLite（<code>codeplant_v1.db</code>）与 <code>SharedPreferences</code>，无中心服务器、零开放端口。
+                  待办、需求史、健康维度、信息源、出租房物品台账、J人养成记、API Key 保险箱与布局配置全部存储在应用私有 SQLite（<code>codeplant_v1.db</code>）与 <code>SharedPreferences</code>，无中心服务器、零开放端口。
                 </div>
                 <div class="banner amber" style="margin-bottom:8px">
                   <strong>2. 什么时候可能发生数据出站（潜在隐私边界）：</strong><br/>
@@ -2078,6 +2152,7 @@
       renderSyncStates(appState.syncStates || []);
       renderSettings();
       renderQqHub();
+      renderRoomInventory();
       renderLayoutEditor();
       renderJPlan();
       renderUpdateCard();
@@ -5156,6 +5231,570 @@
       await callNative("infoSource.delete", { id });
       lastInfoSourcesSig = "";
       showToast("已移除该信息源");
+      refreshStatus();
+    }
+
+    // ==================== MISC-4.5: Rental Room Inventory & Dual-Node Expiry Reminders (v1.6.1) ====================
+    const ROOM_INV_OPEN_KEY = "cp_room_inv_open_v1";
+    const ROOM_INV_CATEGORIES = [
+      {
+        key: "衣物穿搭", icon: "👕", color: "#58a6ff", expiryDefault: false,
+        hint: "覆盖上衣长短袖、下衣、内衣、薄厚外套、内衬及正装/休闲区分",
+        subs: ["上衣-长袖", "上衣-短袖", "下衣", "内衣", "内衬/打底", "薄外套", "厚外套", "鞋帽配饰"],
+        tags: ["正装", "休闲", "运动", "居家", "夏装", "春秋装", "冬装", "四季"]
+      },
+      {
+        key: "食品与饮品", icon: "🍎", color: "#ff6b6b", expiryDefault: true,
+        hint: "生鲜、牛奶面包、零食饮料、米面粮油（自动过半 & 前1天提醒）",
+        subs: ["短保生鲜/食品", "乳品饮品", "零食面包", "米面粮油", "调味品", "咖啡茶饮"],
+        tags: ["需效期管理", "高频补货", "冷藏", "冷冻", "常温"]
+      },
+      {
+        key: "洗漱用品", icon: "🪥", color: "#34d399", expiryDefault: false,
+        hint: "牙刷牙膏、洗发沐浴、毛巾浴巾、剃须理容",
+        subs: ["口腔清洁", "洗发沐浴", "毛巾浴巾", "剃须理容"],
+        tags: ["高频补货", "在用主力", "备用未拆"]
+      },
+      {
+        key: "护肤与个护", icon: "🧴", color: "#f472b6", expiryDefault: true,
+        hint: "洁面、水乳精华、防晒面霜、护手唇膏、面膜（支持开封效期）",
+        subs: ["洁面", "水乳精华", "防晒面霜", "护手唇膏", "面膜棉片"],
+        tags: ["需效期管理", "高频补货", "开封计期"]
+      },
+      {
+        key: "厨具与餐厨", icon: "🍳", color: "#fb923c", expiryDefault: false,
+        hint: "锅具、刀具砧板、餐具水杯、厨房小家电、保鲜耗材",
+        subs: ["锅具", "刀具砧板", "餐具水杯", "厨房小家电", "保鲜清洁耗材"],
+        tags: ["常用", "高频补货", "易损"]
+      },
+      {
+        key: "电子产品", icon: "💻", color: "#a78bfa", expiryDefault: false,
+        hint: "电脑平板手机、充电头线材插排、耳机外设、存储设备、灯具",
+        subs: ["主力设备", "充电头/线材", "插排/充电宝", "耳机/外设", "存储/灯具"],
+        tags: ["贵重", "在保修期", "常用"]
+      },
+      {
+        key: "硬件工具", icon: "🔧", color: "#94a3b8", expiryDefault: false,
+        hint: "螺丝刀钳子、万用表电烙铁、热缩管扎带胶带、电池与电子备件",
+        subs: ["手动工具", "测量/焊接仪器", "电子耗材/备件", "胶带/扎带/紧固", "电池"],
+        tags: ["常用", "精密仪器", "易耗备件"]
+      },
+      {
+        key: "健身与运动", icon: "🏋️", color: "#facc15", expiryDefault: false,
+        hint: "哑铃弹力带、瑜伽垫护具、筋膜枪、运动水壶、蛋白粉补剂",
+        subs: ["训练器械", "瑜伽垫/护具", "筋膜枪/放松", "运动水壶", "蛋白粉/补剂"],
+        tags: ["运动", "需效期管理", "常用"]
+      },
+      {
+        key: "常备药品", icon: "💊", color: "#f87171", expiryDefault: true,
+        hint: "感冒退烧、肠胃药、外伤消毒、维生素保健品（强烈建议填效期）",
+        subs: ["感冒退烧", "肠胃药", "外伤消毒", "维生素/保健品"],
+        tags: ["需效期管理", "应急常备"]
+      },
+      {
+        key: "床上与家纺", icon: "🛏️", color: "#d97706", expiryDefault: false,
+        hint: "四件套、被子枕头、晾衣架、拖鞋、换季压缩收纳袋",
+        subs: ["四件套", "被子枕头", "晾衣架/洗衣袋", "拖鞋/收纳袋"],
+        tags: ["夏用", "冬用", "四季"]
+      },
+      {
+        key: "清洁耗材", icon: "🧹", color: "#2dd4bf", expiryDefault: false,
+        hint: "抽纸湿巾、洗衣液、垃圾袋、除湿剂、扫把拖把",
+        subs: ["抽纸/湿巾", "洗衣洗涤", "垃圾袋", "除湿/清洁工具"],
+        tags: ["高频补货", "日耗"]
+      },
+      {
+        key: "其他可收纳", icon: "📦", color: "#60a5fa", expiryDefault: false,
+        hint: "收纳箱袋、租房合同证件、书本文具、行李箱包、雨具",
+        subs: ["收纳箱/袋", "证件/合同", "书本文具", "箱包/雨具"],
+        tags: ["重要证件", "出行", "收纳"]
+      },
+      {
+        key: "杂项", icon: "🧩", color: "#9ca3af", expiryDefault: false,
+        hint: "临时物品、待归类物件、待断舍离/闲置出二手",
+        subs: ["临时物品", "待归类", "待断舍离"],
+        tags: ["待处理", "闲置"]
+      }
+    ];
+    const ROOM_INV_STATUS_META = {
+      in_use: { label: "🟢 在用", short: "在用", cls: "mint" },
+      stored: { label: "📦 收纳闲置", short: "收纳", cls: "sky" },
+      low_stock: { label: "⚠️ 即将用完", short: "需补货", cls: "amber" },
+      need_care: { label: "🧺 待洗/待修", short: "待洗修", cls: "violet" },
+      consumed: { label: "🗑️ 已消耗", short: "已消耗", cls: "" }
+    };
+    const ROOM_INV_LOCATIONS = [
+      "衣柜-挂区", "衣柜-叠放/抽屉", "床底/换季收纳箱", "卫生间/洗漱台",
+      "书桌/电脑区", "工具箱/储物柜", "厨房台面/橱柜", "冰箱-冷藏",
+      "冰箱-冷冻", "玄关/鞋柜", "阳台/健身角", "其他位置"
+    ];
+
+    let openRoomInvGroups = new Set();
+    try {
+      const savedRoomOpen = JSON.parse(localStorage.getItem(ROOM_INV_OPEN_KEY) || "[]");
+      if (Array.isArray(savedRoomOpen)) openRoomInvGroups = new Set(savedRoomOpen.map(String));
+    } catch (e) {}
+    let roomInvStatusFilter = "all";
+    let roomInvClothingStyleFilter = "全部";
+    let lastRoomInvSig = "";
+    let roomModalDraft = null;
+
+    function persistOpenRoomInvGroups() {
+      try { localStorage.setItem(ROOM_INV_OPEN_KEY, JSON.stringify([...openRoomInvGroups])); } catch (e) {}
+    }
+    function onToggleRoomInvGroup(el) {
+      const cat = el?.dataset?.cat;
+      if (!cat) return;
+      const filterQ = (document.getElementById("roomInvSearchInput")?.value || "").trim();
+      if (filterQ || roomInvStatusFilter !== "all") return;
+      if (el.open) openRoomInvGroups.add(cat);
+      else openRoomInvGroups.delete(cat);
+      persistOpenRoomInvGroups();
+    }
+    function setAllRoomInvGroups(expand) {
+      const box = document.getElementById("roomInvGroups");
+      if (!box) return;
+      if (!expand) openRoomInvGroups.clear();
+      box.querySelectorAll("details.src-cat-drawer").forEach((d) => {
+        d.open = !!expand;
+        if (expand && d.dataset.cat) openRoomInvGroups.add(d.dataset.cat);
+      });
+      persistOpenRoomInvGroups();
+      showToast(expand ? "已展开全部物品分类" : "已折叠全部物品分类");
+    }
+    function setRoomInvStatusFilter(st) {
+      roomInvStatusFilter = st || "all";
+      document.querySelectorAll("#roomInvStatusFilterRow .src-cat-chip").forEach((el) => {
+        el.classList.toggle("active", el.dataset.st === roomInvStatusFilter);
+      });
+      lastRoomInvSig = "";
+      renderRoomInventory(true);
+    }
+    function setRoomClothingStyleFilter(ev, style) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      roomInvClothingStyleFilter = style || "全部";
+      lastRoomInvSig = "";
+      renderRoomInventory(true);
+    }
+    function onRoomInvFilterInput() {
+      lastRoomInvSig = "";
+      renderRoomInventory(true);
+    }
+    function isRoomItemExpiryWarning(it) {
+      return ["half", "prev_day", "due_today", "expired"].includes(it.expiryStage || "");
+    }
+    function getRoomExpiryColor(stage) {
+      if (stage === "expired" || stage === "due_today" || stage === "prev_day") return "danger";
+      if (stage === "half") return "amber";
+      if (stage === "safe") return "mint";
+      return "";
+    }
+    function renderRoomInventory(force) {
+      const list = appState?.roomItems || [];
+      const box = document.getElementById("roomInvGroups");
+      const metaEl = document.getElementById("roomInvMeta");
+      const badgeEl = document.getElementById("roomInvBadge");
+      const masterBadgeEl = document.getElementById("miscMasterBadge");
+      const alertBox = document.getElementById("roomInvAlertBox");
+      const seedBtn = document.getElementById("btnSeedRoomSamples");
+      if (!box) return;
+
+      const filterQ = (document.getElementById("roomInvSearchInput")?.value || "").trim().toLowerCase();
+      const sig = `${filterQ}||${roomInvStatusFilter}||${roomInvClothingStyleFilter}||${list.map((x) => `${x.id}:${x.name}:${x.category}:${x.subCategory}:${x.styleTags}:${x.status}:${x.quantity}:${x.location}:${x.effectiveExpiresAt}:${x.expiryStage}:${x.expiryLabel}:${x.updatedAt}`).join("|")}`;
+      if (!force && sig === lastRoomInvSig) return;
+      lastRoomInvSig = sig;
+
+      const activeItems = list.filter((x) => x.status !== "consumed");
+      const expiryWarnItems = activeItems.filter(isRoomItemExpiryWarning);
+      const lowStockItems = activeItems.filter((x) => x.status === "low_stock");
+      const urgentCount = expiryWarnItems.length + lowStockItems.length;
+
+      if (badgeEl) {
+        badgeEl.textContent = urgentCount > 0 ? `${activeItems.length} 件 · 预警 ${urgentCount}` : `${activeItems.length} 件`;
+        badgeEl.className = urgentCount > 0 ? "badge amber" : "badge sky";
+      }
+      if (masterBadgeEl) {
+        masterBadgeEl.textContent = expiryWarnItems.length > 0 ? `9 项 · ⏰${expiryWarnItems.length}` : "9 项";
+      }
+      if (seedBtn) {
+        seedBtn.style.display = list.length === 0 ? "" : "none";
+      }
+
+      if (alertBox) {
+        const alertMerged = [...expiryWarnItems, ...lowStockItems.filter((x) => !isRoomItemExpiryWarning(x))];
+        if (!alertMerged.length) {
+          alertBox.innerHTML = "";
+        } else {
+          alertBox.innerHTML = `<div class="inv-alert-box">
+            <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+              <strong style="font-size:12px;color:#ffd480">⏰ 效期与补货预警（${alertMerged.length} 件）</strong>
+              <span class="mono-meta" style="font-size:10.5px">点卡片可编辑</span>
+            </div>
+            ${alertMerged.slice(0, 6).map((x) => {
+              const tagTxt = isRoomItemExpiryWarning(x) ? x.expiryLabel : "⚠️ 即将用完";
+              return `<div class="inv-alert-row">
+                <div style="min-width:0;flex:1;cursor:pointer" onclick="openRoomItemModal(${x.id}, '')">
+                  <div style="font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.name)} <span style="font-weight:400;color:var(--muted)">· ${esc(x.location || x.category)}</span></div>
+                  <div style="font-size:10.5px;color:#ffd480">${esc(tagTxt)}${x.effectiveExpiresAt ? ` · 到期 ${esc(x.effectiveExpiresAt)}` : ""}</div>
+                </div>
+                <button type="button" class="btn xs mint" onclick="quickMarkRoomConsumed(event, ${x.id})">✓已消耗</button>
+              </div>`;
+            }).join("")}
+          </div>`;
+        }
+      }
+
+      const filtered = list.filter((it) => {
+        if (roomInvStatusFilter === "expiring") {
+          if (!isRoomItemExpiryWarning(it)) return false;
+        } else if (roomInvStatusFilter !== "all") {
+          if (it.status !== roomInvStatusFilter) return false;
+        } else {
+          if (it.status === "consumed" && !filterQ) return false;
+        }
+        if (filterQ) {
+          const hay = `${it.name} ${it.category} ${it.subCategory} ${it.styleTags} ${it.location} ${it.notes} ${it.expiryLabel}`.toLowerCase();
+          if (!hay.includes(filterQ)) return false;
+        }
+        return true;
+      });
+
+      const byCat = new Map();
+      ROOM_INV_CATEGORIES.forEach((c) => byCat.set(c.key, []));
+      filtered.forEach((it) => {
+        const key = byCat.has(it.category) ? it.category : "杂项";
+        byCat.get(key).push(it);
+      });
+
+      if (metaEl) {
+        metaEl.textContent = filterQ || roomInvStatusFilter !== "all"
+          ? `筛选命中 ${filtered.length} 件物品 · 点击任意卡片编辑状态与效期`
+          : `共 ${ROOM_INV_CATEGORIES.length} 大分类 · 在册 ${activeItems.length} 件（已消耗 ${list.length - activeItems.length} 件）· 折叠状态自动记忆`;
+      }
+
+      let out = "";
+      ROOM_INV_CATEGORIES.forEach((cat) => {
+        let arr = byCat.get(cat.key) || [];
+        const hasFilter = Boolean(filterQ) || roomInvStatusFilter !== "all";
+        if (hasFilter && arr.length === 0) return;
+
+        let displayArr = arr;
+        if (cat.key === "衣物穿搭" && roomInvClothingStyleFilter !== "全部") {
+          displayArr = arr.filter((x) => (x.styleTags || "").includes(roomInvClothingStyleFilter));
+        }
+
+        const catWarns = arr.filter((x) => isRoomItemExpiryWarning(x) || x.status === "low_stock").length;
+        const isOpen = hasFilter ? true : openRoomInvGroups.has(cat.key);
+        const safeCat = esc(cat.key).replace(/'/g, "\\'");
+
+        let bodyHtml = `<div class="inv-cat-bar">
+          <span style="font-size:10.5px;color:var(--muted);flex:1;min-width:120px">${esc(cat.hint)}</span>
+          <button type="button" class="btn xs primary" onclick="openRoomItemModal(0, '${safeCat}')">＋ 录入本类</button>
+        </div>`;
+
+        if (cat.key === "衣物穿搭") {
+          const styles = ["全部", "正装", "休闲", "运动", "居家"];
+          bodyHtml += `<div class="src-cat-chips" style="padding:0 10px 7px;margin-bottom:0">${styles.map((st) =>
+            `<span class="src-cat-chip ${roomInvClothingStyleFilter === st ? "active" : ""}" onclick="setRoomClothingStyleFilter(event, '${st}')">${st}</span>`
+          ).join("")}</div>`;
+        }
+
+        if (!displayArr.length) {
+          bodyHtml += `<div class="inv-empty-slot">
+            <span>${arr.length > 0 ? `当前「${esc(roomInvClothingStyleFilter)}」下暂无衣物` : "暂无录入物品，点右上角「＋ 录入本类」开始记录"}</span>
+          </div>`;
+        } else {
+          bodyHtml += `<div class="src-grid">${displayArr.map((it) => {
+            const stMeta = ROOM_INV_STATUS_META[it.status] || ROOM_INV_STATUS_META.in_use;
+            const expCls = getRoomExpiryColor(it.expiryStage);
+            const cardWarnCls = ["expired", "due_today", "prev_day"].includes(it.expiryStage)
+              ? " warn-urgent"
+              : (it.expiryStage === "half" || it.status === "low_stock" ? " warn-half" : "");
+            const consumedCls = it.status === "consumed" ? " is-consumed" : "";
+            const tagsArr = (it.styleTags || "").split(/[,，]/).map((s) => s.trim()).filter(Boolean).slice(0, 3);
+            return `<div class="inv-card${cardWarnCls}${consumedCls}" onclick="openRoomItemModal(${it.id}, '')">
+              <div>
+                <div class="src-card-head">
+                  <span class="src-ico-badge">${cat.icon}</span>
+                  <span class="src-title">${esc(it.name)}</span>
+                  <span class="mono-meta" style="font-size:10px;flex-shrink:0">×${it.quantity}</span>
+                </div>
+                <div class="inv-tags">
+                  <span class="inv-pill ${stMeta.cls}">${stMeta.short}</span>
+                  ${it.subCategory ? `<span class="inv-pill">${esc(it.subCategory)}</span>` : ""}
+                  ${tagsArr.map((tg) => `<span class="inv-pill ${tg === "正装" ? "violet" : (tg === "休闲" ? "sky" : "")}">${esc(tg)}</span>`).join("")}
+                </div>
+                ${it.effectiveExpiresAt ? `<div class="inv-exp-line" style="color:${expCls === "danger" ? "#ff9b96" : (expCls === "amber" ? "#ffd480" : "#8ff0c9")}">${esc(it.expiryLabel)}</div>` : ""}
+                ${it.notes ? `<div class="src-note" style="margin-bottom:5px">${esc(it.notes)}</div>` : ""}
+              </div>
+              <div class="src-foot">
+                <span class="src-host">📍 ${esc(it.location || "未标位置")}</span>
+                <span class="src-go">编辑 ✎</span>
+              </div>
+            </div>`;
+          }).join("")}</div>`;
+        }
+
+        out += `<details class="src-cat-drawer" data-cat="${esc(cat.key)}"${isOpen ? " open" : ""} ontoggle="onToggleRoomInvGroup(this)">
+          <summary>
+            <span class="src-cat-left">
+              <span class="src-cat-dot" style="background:${cat.color}"></span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cat.icon} ${esc(cat.key)}</span>
+            </span>
+            <span class="src-cat-right">
+              ${catWarns > 0 ? `<span class="badge amber" style="font-size:10px">⚠${catWarns}</span>` : ""}
+              <span class="badge sky" style="font-size:10.5px">${arr.length}</span>
+              <span class="src-cat-chev">▶</span>
+            </span>
+          </summary>
+          ${bodyHtml}
+        </details>`;
+      });
+
+      box.innerHTML = out || `<div class="empty">没有匹配的物品，清空筛选框查看全部 13 大分类。</div>`;
+    }
+
+    function todayYmdLocal() {
+      const d = new Date();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${d.getFullYear()}-${m}-${day}`;
+    }
+
+    function computeRoomExpiryPreview(buyStr, shelfDays, expStr) {
+      const parseYmd = (s) => {
+        if (!s || s.length < 10) return null;
+        const p = s.slice(0, 10).split("-").map(Number);
+        if (p.length !== 3 || p.some(isNaN)) return null;
+        return new Date(p[0], p[1] - 1, p[2]);
+      };
+      const fmtYmd = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+      const addDays = (dt, n) => { const c = new Date(dt.getTime()); c.setDate(c.getDate() + n); return c; };
+      const start = parseYmd(buyStr);
+      const explicit = parseYmd(expStr);
+      const days = Math.max(0, parseInt(shelfDays, 10) || 0);
+      const effExp = explicit || (start && days > 0 ? addDays(start, days) : null);
+      if (!effExp) return "未设置保质期/到期日（不触发效期推送）";
+      const effStart = start || (days > 0 ? addDays(effExp, -days) : new Date());
+      const span = Math.max(1, Math.round((effExp - effStart) / 86400000));
+      let half = addDays(effStart, Math.max(1, Math.floor(span / 2)));
+      const prev = addDays(effExp, -1);
+      if (half > prev) half = prev;
+      return `📅 到期：${fmtYmd(effExp)} ｜ 🟡 过半提醒：${fmtYmd(half)} ｜ 🟠 前1天提醒：${fmtYmd(prev)}`;
+    }
+
+    function openRoomItemModal(id, presetCat) {
+      const existing = id ? (appState?.roomItems || []).find((x) => x.id === id) : null;
+      const catKey = existing?.category || presetCat || "衣物穿搭";
+      const catMeta = ROOM_INV_CATEGORIES.find((c) => c.key === catKey) || ROOM_INV_CATEGORIES[0];
+      roomModalDraft = {
+        id: existing ? existing.id : 0,
+        name: existing ? existing.name : "",
+        category: catMeta.key,
+        subCategory: existing ? (existing.subCategory || "") : (catMeta.subs[0] || ""),
+        styleTags: existing ? (existing.styleTags || "").split(/[,，]/).map((s) => s.trim()).filter(Boolean) : [],
+        status: existing ? (existing.status || "in_use") : "in_use",
+        quantity: existing ? (existing.quantity ?? 1) : 1,
+        location: existing ? (existing.location || "") : "",
+        purchasedAt: existing ? (existing.purchasedAt || "") : (catMeta.expiryDefault ? todayYmdLocal() : ""),
+        shelfLifeDays: existing ? (existing.shelfLifeDays || 0) : 0,
+        expiresAt: existing ? (existing.expiresAt || "") : "",
+        remindEnabled: existing ? Boolean(existing.remindEnabled) : true,
+        notes: existing ? (existing.notes || "") : ""
+      };
+      renderRoomItemModalBody();
+    }
+
+    function renderRoomItemModalBody() {
+      const d = roomModalDraft;
+      if (!d) return;
+      const catMeta = ROOM_INV_CATEGORIES.find((c) => c.key === d.category) || ROOM_INV_CATEGORIES[0];
+      const preview = computeRoomExpiryPreview(d.purchasedAt, d.shelfLifeDays, d.expiresAt);
+      const html = `
+        <div class="inv-field-lbl" style="margin-top:0">物品名称</div>
+        <input id="rmNameInput" value="${esc(d.name)}" placeholder="例如：白色长袖衬衫 / 巴氏鲜牛奶 / 精密螺丝刀" oninput="roomModalDraft.name=this.value" />
+
+        <div class="inv-field-lbl">物品大类（13 大常用分类）</div>
+        <div class="src-cat-chips">${ROOM_INV_CATEGORIES.map((c) =>
+          `<span class="src-cat-chip ${d.category === c.key ? "active" : ""}" onclick="pickRoomDraftCategory('${esc(c.key)}')">${c.icon} ${esc(c.key)}</span>`
+        ).join("")}</div>
+
+        <div class="inv-field-lbl">细分品类${d.category === "衣物穿搭" ? "（上衣长短袖/下衣/内衣/内衬/薄厚外套）" : ""}</div>
+        <div class="src-cat-chips">${catMeta.subs.map((s) =>
+          `<span class="src-cat-chip ${d.subCategory === s ? "active" : ""}" onclick="pickRoomDraftSub('${esc(s)}')">${esc(s)}</span>`
+        ).join("")}</div>
+        <input id="rmSubInput" value="${esc(d.subCategory)}" placeholder="或自定义二级分类..." oninput="roomModalDraft.subCategory=this.value" style="margin-bottom:4px" />
+
+        <div class="inv-field-lbl">${d.category === "衣物穿搭" ? "风格与季节标签（可多选：正装 / 休闲 / 季节）" : "属性标签（可多选）"}</div>
+        <div class="src-cat-chips">${catMeta.tags.map((t) =>
+          `<span class="src-cat-chip ${d.styleTags.includes(t) ? "active" : ""}" onclick="toggleRoomDraftTag('${esc(t)}')">${esc(t)}</span>`
+        ).join("")}</div>
+
+        <div class="inv-field-lbl">当前物品状态</div>
+        <div class="src-cat-chips">${Object.entries(ROOM_INV_STATUS_META).map(([k, v]) =>
+          `<span class="src-cat-chip ${d.status === k ? "active" : ""}" onclick="pickRoomDraftStatus('${k}')">${v.label}</span>`
+        ).join("")}</div>
+
+        <div class="row nowrap" style="gap:8px;align-items:flex-end;margin-top:4px">
+          <div style="width:128px;flex-shrink:0">
+            <div class="inv-field-lbl">数量</div>
+            <div class="row nowrap" style="gap:4px">
+              <button type="button" class="btn sm" onclick="stepRoomDraftQty(-1)">−</button>
+              <input id="rmQtyInput" type="number" min="0" value="${d.quantity}" style="text-align:center;min-width:0;flex:1" oninput="roomModalDraft.quantity=Math.max(0,parseInt(this.value,10)||0)" />
+              <button type="button" class="btn sm" onclick="stepRoomDraftQty(1)">＋</button>
+            </div>
+          </div>
+          <div style="flex:1;min-width:0">
+            <div class="inv-field-lbl">存放位置</div>
+            <input id="rmLocInput" value="${esc(d.location)}" placeholder="点下方常用位置或手填" oninput="roomModalDraft.location=this.value" />
+          </div>
+        </div>
+        <div class="src-cat-chips" style="margin-top:6px">${ROOM_INV_LOCATIONS.map((loc) =>
+          `<span class="src-cat-chip ${d.location === loc ? "active" : ""}" onclick="pickRoomDraftLoc('${esc(loc)}')">${esc(loc)}</span>`
+        ).join("")}</div>
+
+        <div class="inv-field-lbl">⏰ 时效管理（食物 / 护肤 / 药品：到期过半 & 前1天自动推送）</div>
+        <div class="row nowrap" style="gap:6px;margin-bottom:6px">
+          <div style="flex:1;min-width:0">
+            <div style="font-size:10.5px;color:var(--muted);margin-bottom:3px">购入/开封日期</div>
+            <input id="rmBuyDate" type="date" value="${esc(d.purchasedAt)}" onchange="onRoomDraftExpiryChange('buy', this.value)" />
+          </div>
+          <div style="width:94px;flex-shrink:0">
+            <div style="font-size:10.5px;color:var(--muted);margin-bottom:3px">保质期(天)</div>
+            <input id="rmShelfDays" type="number" min="0" value="${d.shelfLifeDays || ""}" placeholder="如 7" oninput="onRoomDraftExpiryChange('shelf', this.value)" />
+          </div>
+        </div>
+        <div class="src-cat-chips" style="margin-bottom:6px">
+          ${[3, 7, 15, 30, 90, 180, 365].map((n) => `<span class="src-cat-chip ${Number(d.shelfLifeDays) === n ? "active" : ""}" onclick="pickRoomDraftShelf(${n})">${n}天</span>`).join("")}
+          <span class="src-cat-chip" onclick="pickRoomDraftShelf(0)">清空效期</span>
+        </div>
+        <div style="font-size:10.5px;color:var(--muted);margin-bottom:3px">或直接指定到期日期（填此项优先按此日期倒推）</div>
+        <input id="rmExpDate" type="date" value="${esc(d.expiresAt)}" onchange="onRoomDraftExpiryChange('exp', this.value)" style="margin-bottom:6px" />
+        <div id="rmExpiryPreview" class="banner sky" style="font-size:11.5px;margin-bottom:7px;padding:7px 9px">${esc(preview)}</div>
+        <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:8px;padding:6px 9px;border-radius:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08)">
+          <span style="font-size:12px">🔔 过半 & 前1天系统通知提醒</span>
+          <button type="button" class="btn xs ${d.remindEnabled ? "mint" : ""}" onclick="toggleRoomDraftRemind()">${d.remindEnabled ? "已开启" : "已关闭"}</button>
+        </div>
+
+        <div class="inv-field-lbl">备注 / 规格 / 购买说明</div>
+        <input id="rmNotesInput" value="${esc(d.notes)}" placeholder="选填：尺码、型号、剩余情况或补货渠道..." oninput="roomModalDraft.notes=this.value" style="margin-bottom:10px" />
+
+        <div class="row nowrap" style="gap:7px">
+          <button type="button" class="btn primary" style="flex:1" onclick="saveRoomItemModal()">💾 保存物品</button>
+          ${d.id ? `<button type="button" class="btn danger" onclick="deleteRoomItemFromModal(${d.id})">删除</button>` : ""}
+        </div>`;
+      const maskEl = document.getElementById("sheetMask");
+      const bodyEl = document.getElementById("sheetBody");
+      const prevScroll = maskEl && maskEl.classList.contains("open") && bodyEl ? bodyEl.scrollTop : 0;
+      openSheet(d.id ? `🏠 编辑物品：${d.name}` : `＋ 录入出租房物品`, html);
+      if (bodyEl && prevScroll > 0) bodyEl.scrollTop = prevScroll;
+    }
+
+    function pickRoomDraftCategory(catKey) {
+      if (!roomModalDraft) return;
+      const meta = ROOM_INV_CATEGORIES.find((c) => c.key === catKey) || ROOM_INV_CATEGORIES[0];
+      roomModalDraft.category = meta.key;
+      roomModalDraft.subCategory = meta.subs[0] || "";
+      if (meta.expiryDefault && !roomModalDraft.purchasedAt) roomModalDraft.purchasedAt = todayYmdLocal();
+      renderRoomItemModalBody();
+    }
+    function pickRoomDraftSub(sub) { if (!roomModalDraft) return; roomModalDraft.subCategory = sub; renderRoomItemModalBody(); }
+    function toggleRoomDraftTag(tag) {
+      if (!roomModalDraft) return;
+      const idx = roomModalDraft.styleTags.indexOf(tag);
+      if (idx >= 0) roomModalDraft.styleTags.splice(idx, 1);
+      else roomModalDraft.styleTags.push(tag);
+      renderRoomItemModalBody();
+    }
+    function pickRoomDraftStatus(st) { if (!roomModalDraft) return; roomModalDraft.status = st; renderRoomItemModalBody(); }
+    function stepRoomDraftQty(delta) {
+      if (!roomModalDraft) return;
+      roomModalDraft.quantity = Math.max(0, (parseInt(roomModalDraft.quantity, 10) || 0) + delta);
+      renderRoomItemModalBody();
+    }
+    function pickRoomDraftLoc(loc) { if (!roomModalDraft) return; roomModalDraft.location = loc; renderRoomItemModalBody(); }
+    function pickRoomDraftShelf(days) {
+      if (!roomModalDraft) return;
+      roomModalDraft.shelfLifeDays = days;
+      if (days > 0) {
+        if (!roomModalDraft.purchasedAt) roomModalDraft.purchasedAt = todayYmdLocal();
+        roomModalDraft.expiresAt = "";
+      } else {
+        roomModalDraft.expiresAt = "";
+      }
+      renderRoomItemModalBody();
+    }
+    function onRoomDraftExpiryChange(field, val) {
+      if (!roomModalDraft) return;
+      if (field === "buy") roomModalDraft.purchasedAt = val || "";
+      if (field === "shelf") roomModalDraft.shelfLifeDays = Math.max(0, parseInt(val, 10) || 0);
+      if (field === "exp") {
+        roomModalDraft.expiresAt = val || "";
+        if (val && !roomModalDraft.purchasedAt) roomModalDraft.purchasedAt = todayYmdLocal();
+      }
+      const el = document.getElementById("rmExpiryPreview");
+      if (el) el.textContent = computeRoomExpiryPreview(roomModalDraft.purchasedAt, roomModalDraft.shelfLifeDays, roomModalDraft.expiresAt);
+    }
+    function toggleRoomDraftRemind() { if (!roomModalDraft) return; roomModalDraft.remindEnabled = !roomModalDraft.remindEnabled; renderRoomItemModalBody(); }
+
+    async function saveRoomItemModal() {
+      const d = roomModalDraft;
+      if (!d) return;
+      const name = (document.getElementById("rmNameInput")?.value ?? d.name ?? "").trim();
+      if (!name) return showToast("请输入物品名称", true);
+      const res = await callNative("roomItem.save", {
+        id: d.id || 0,
+        name,
+        category: d.category,
+        subCategory: (document.getElementById("rmSubInput")?.value ?? d.subCategory ?? "").trim(),
+        styleTags: (d.styleTags || []).join(","),
+        status: d.status || "in_use",
+        quantity: Math.max(0, parseInt(document.getElementById("rmQtyInput")?.value ?? d.quantity, 10) || 0),
+        location: (document.getElementById("rmLocInput")?.value ?? d.location ?? "").trim(),
+        purchasedAt: (document.getElementById("rmBuyDate")?.value ?? d.purchasedAt ?? "").trim(),
+        shelfLifeDays: Math.max(0, parseInt(document.getElementById("rmShelfDays")?.value ?? d.shelfLifeDays, 10) || 0),
+        expiresAt: (document.getElementById("rmExpDate")?.value ?? d.expiresAt ?? "").trim(),
+        remindEnabled: Boolean(d.remindEnabled),
+        notes: (document.getElementById("rmNotesInput")?.value ?? d.notes ?? "").trim()
+      });
+      if (res && res.ok) {
+        openRoomInvGroups.add(d.category);
+        persistOpenRoomInvGroups();
+        lastRoomInvSig = "";
+        closeSheet();
+        showToast(d.id ? "✅ 已更新物品状态" : "✅ 已录入出租房台账");
+        refreshStatus();
+      } else {
+        showToast(res?.error || "保存失败", true);
+      }
+    }
+    async function quickMarkRoomConsumed(ev, id) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      await callNative("roomItem.status", { id, status: "consumed" });
+      lastRoomInvSig = "";
+      showToast("✅ 已标记为已消耗（停止效期提醒）");
+      refreshStatus();
+    }
+    async function deleteRoomItemFromModal(id) {
+      await callNative("roomItem.delete", { id });
+      lastRoomInvSig = "";
+      closeSheet();
+      showToast("已删除该物品");
+      refreshStatus();
+    }
+    async function checkRoomExpiryRemindersNow() {
+      const res = await callNative("roomItem.checkReminders", {});
+      showToast(res?.message || "已完成效期巡检");
+      lastRoomInvSig = "";
+      refreshStatus();
+    }
+    async function seedRoomItemSamples() {
+      const res = await callNative("roomItem.seedSamples", {});
+      showToast(res?.message || "已填入示例数据");
+      openRoomInvGroups.add("衣物穿搭");
+      openRoomInvGroups.add("食品与饮品");
+      persistOpenRoomInvGroups();
+      lastRoomInvSig = "";
       refreshStatus();
     }
 

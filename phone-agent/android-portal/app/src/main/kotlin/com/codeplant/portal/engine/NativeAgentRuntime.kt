@@ -1152,6 +1152,7 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put("runLogs", db.listRunLogs(60))
         put("vizDashboard", analytics.buildDashboardJson())
         put("infoSources", db.listInfoSources())
+        put("roomItems", db.listRoomItems())
         put("healthDimensions", db.listHealthDimensions())
         put("jPlanStages", db.listJPlanStages())
         put("layoutConfig", runCatching { JSONObject(cfg.layoutConfigJson) }.getOrElse { JSONObject() })
@@ -1190,7 +1191,7 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             appendLine("# CodePlant 内部自检报告 (${BuildConfig.VERSION_NAME} Build ${BuildConfig.VERSION_CODE})")
             appendLine("- 权限状态：无障碍=${status.optBoolean("accessibilityOk")} | 通知发送=${status.optBoolean("postNotificationsOk")} | QQ通知监听=${status.optBoolean("notificationListenerOk")} | 电池白名单=${status.optBoolean("batteryOptIgnored")} | 安装更新=${status.optBoolean("installPackagesOk")} | Shizuku=${status.optBoolean("shizukuReady")}")
             appendLine("- 模型配置：主模型=${primary.providerId}/${primary.model}(已填Key=${primary.apiKey.isNotBlank()}, 已连通=${primary.verifiedOk}) | 辅模型=${backup.providerId}/${backup.model}(已填Key=${backup.apiKey.isNotBlank()}, 已连通=${backup.verifiedOk})")
-            appendLine("- 本地存储：待办=${tasks.length()} 条 | 检索库=${items.length()} 条 | 信息源=${db.listInfoSources().length()} 条 | 健康维度=${db.listHealthDimensions().length()} 项 | QQ文件台账=${qqFiles.length()} 份")
+            appendLine("- 本地存储：待办=${tasks.length()} 条 | 检索库=${items.length()} 条 | 信息源=${db.listInfoSources().length()} 条 | 出租房物品=${db.listRoomItems().length()} 件 | 健康维度=${db.listHealthDimensions().length()} 项 | QQ文件台账=${qqFiles.length()} 份")
             appendLine("- QQ 机器人：启用=${qqCfg.optBoolean("botEnabled")} | 模式=${qqCfg.optString("botMode")} | 活跃直回=${qqCfg.optJSONArray("activeReplyChats")?.length() ?: 0} | 电脑直传地址=${qqCfg.optString("pcUploadUrl").ifBlank { "未配置" }} | SAF目录=${qqCfg.optBoolean("safTreeConfigured")}")
             appendLine("- 最近异常/告警（${errs.size} 条）：")
             if (errs.isEmpty()) appendLine("  - 无异常日志，系统运行健康。") else errs.forEach { appendLine("  - $it") }
@@ -1232,7 +1233,91 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             for (i in 0 until jp.length()) if (jp.getJSONObject(i).optBoolean("completed")) done++
             out.appendLine("\n## J人养成记进度：$done / ${jp.length()} 关")
         }
+        if (scope in setOf("all", "room", "inventory", "items")) {
+            val roomArr = db.listRoomItems()
+            if (roomArr.length() > 0) {
+                out.appendLine("\n## 出租房物品台账（共 ${roomArr.length()} 件）")
+                var shownRoom = 0
+                for (i in 0 until roomArr.length()) {
+                    val r = roomArr.getJSONObject(i)
+                    val hay = "${r.optString("name")} ${r.optString("category")} ${r.optString("subCategory")} ${r.optString("styleTags")} ${r.optString("location")} ${r.optString("notes")}".lowercase()
+                    if (kw.isNotBlank() && !hay.contains(kw)) continue
+                    val expInfo = if (r.optString("effectiveExpiresAt").isNotBlank()) " 效期:${r.optString("expiryLabel")}(到期${r.optString("effectiveExpiresAt")})" else ""
+                    out.appendLine("- [${r.optString("category")}/${r.optString("subCategory")}|${r.optString("status")}] ${r.optString("name")} x${r.optInt("quantity")} 位置:${r.optString("location").ifBlank { "未填" }} 标签:${r.optString("styleTags")}$expInfo")
+                    if (++shownRoom >= 25) break
+                }
+            }
+        }
         return out.toString().ifBlank { "未查询到相关本地记录。" }
+    }
+
+    fun checkRoomExpiryRemindersNow(forceResendPreview: Boolean = false): JSONObject {
+        val dueList = db.listDueRoomItemReminders()
+        var sentCount = 0
+        val titles = mutableListOf<String>()
+        for (item in dueList) {
+            val itemId = item.optLong("id")
+            val name = item.optString("name")
+            val cat = item.optString("category")
+            val loc = item.optString("location").ifBlank { "未标注位置" }
+            val exp = item.optString("effectiveExpiresAt")
+            val rem = item.optInt("remainingDays", 0)
+            val trigger = item.optString("dueTrigger")
+            val notifId = (8200 + (itemId % 1500)).toInt() + if (trigger == "prev_day") 500 else 0
+            if (trigger == "prev_day") {
+                val head = if (rem <= 0) "🔴 物品今日到期：$name" else "🟠 物品明日到期（前1天）：$name"
+                val body = "[$cat] 将于 $exp 到期（位置：$loc）。请尽快食用/使用，或进入「设置 → MISC → 出租房物品」标记已消耗。"
+                NativeNotifier.showReminder(appContext, notifId, head, body)
+                db.markRoomItemReminded(itemId, "prev_day")
+                sentCount++
+                titles.add(head)
+            } else if (trigger == "half") {
+                val head = "🟡 物品效期过半提醒：$name"
+                val body = "[$cat] 效期已过半，将于 $exp 到期（剩余 $rem 天，位置：$loc），记得合理安排消耗。"
+                NativeNotifier.showReminder(appContext, notifId, head, body)
+                db.markRoomItemReminded(itemId, "half")
+                sentCount++
+                titles.add(head)
+            }
+        }
+        if (sentCount > 0) {
+            db.appendRunLog("INFO", "出租房物品效期提醒已推送 $sentCount 条：${titles.joinToString(" / ")}")
+            emitEvent("status_changed", JSONObject().put("source", "room_expiry_remind"))
+        } else if (forceResendPreview) {
+            // Friendly manual check summary when user clicks "立即检测效期提醒"
+            val all = db.listRoomItems()
+            var warnCount = 0
+            val warnNames = mutableListOf<String>()
+            for (i in 0 until all.length()) {
+                val it = all.getJSONObject(i)
+                val st = it.optString("expiryStage")
+                if (st in setOf("half", "prev_day", "due_today", "expired")) {
+                    warnCount++
+                    if (warnNames.size < 4) warnNames.add("${it.optString("name")}(${it.optString("expiryLabel")})")
+                }
+            }
+            if (warnCount > 0) {
+                NativeNotifier.showReminder(
+                    appContext,
+                    8199,
+                    "🏠 出租房效期巡检：当前 $warnCount 件需关注",
+                    warnNames.joinToString("；"),
+                )
+            }
+            return JSONObject()
+                .put("ok", true)
+                .put("sent", sentCount)
+                .put("warnCount", warnCount)
+                .put(
+                    "message",
+                    if (warnCount > 0) "已推送当前 $warnCount 件效期预警汇总通知（新增节点提醒 0 条）"
+                    else "✅ 巡检完成：目前无到达过半或前1天节点的物品",
+                )
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("sent", sentCount)
+            .put("message", if (sentCount > 0) "🔔 已推送 $sentCount 条效期提醒通知" else "暂无新触发的效期节点")
     }
 
     private fun maskConnector(raw: JSONObject): JSONObject {
@@ -1430,9 +1515,9 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put(
             toolDef(
                 "query_local_data",
-                "检索本机待办、需求史、检索库知识库、健康维度与 J人养成记数据，用于问答整理与评估",
+                "检索本机待办、需求史、检索库知识库、健康维度、J人养成记与出租房物品台账数据，用于问答整理与评估",
                 JSONObject()
-                    .put("scope", JSONObject().put("type", "string").put("enum", JSONArray(listOf("all", "tasks", "history", "kb", "health", "jplan"))))
+                    .put("scope", JSONObject().put("type", "string").put("enum", JSONArray(listOf("all", "tasks", "history", "kb", "health", "jplan", "room"))))
                     .put("keyword", JSONObject().put("type", "string")),
             ),
         )
