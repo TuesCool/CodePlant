@@ -343,6 +343,28 @@ class MainActivity : AppCompatActivity() {
                     .put("added", added)
                     .put("message", if (added > 0) "✅ 已填入 $added 件常用出租房示例物品（含过半与前1天提醒演示）" else "台账已有物品，未重复填充示例")
             }
+
+            // Craft Process & Culinary Engineering (v1.6.2)
+            "craftEntry.save" -> runtime.db.saveCraftEntry(
+                id = p.optLong("id", 0L),
+                domain = p.optString("domain", "cooking"),
+                category = p.optString("category", "自定义工艺"),
+                title = p.optString("title"),
+                summary = p.optString("summary"),
+                stepsText = p.optString("stepsText"),
+                principle = p.optString("principle"),
+                methodTips = p.optString("methodTips"),
+                tags = p.optString("tags"),
+                linkUrl = p.optString("linkUrl"),
+            )
+            "craftEntry.delete" -> JSONObject().put("ok", runtime.db.deleteCraftEntry(p.optLong("id")))
+            "craftLink.save" -> runtime.db.saveCraftTagLink(
+                targetKey = p.optString("targetKey"),
+                title = p.optString("title"),
+                url = p.optString("url"),
+                note = p.optString("note"),
+            )
+            "craftLink.delete" -> JSONObject().put("ok", runtime.db.deleteCraftTagLink(p.optLong("id")))
             "browser.open" -> {
                 val targetUrl = p.optString("url").ifBlank { "https://cn.bing.com" }
                 runOnUiThread { openInAppBingBrowser(targetUrl) }

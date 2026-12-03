@@ -1153,6 +1153,8 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put("vizDashboard", analytics.buildDashboardJson())
         put("infoSources", db.listInfoSources())
         put("roomItems", db.listRoomItems())
+        put("craftEntries", db.listCraftEntries())
+        put("craftTagLinks", db.listCraftTagLinks())
         put("healthDimensions", db.listHealthDimensions())
         put("jPlanStages", db.listJPlanStages())
         put("layoutConfig", runCatching { JSONObject(cfg.layoutConfigJson) }.getOrElse { JSONObject() })
@@ -1245,6 +1247,20 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
                     val expInfo = if (r.optString("effectiveExpiresAt").isNotBlank()) " 效期:${r.optString("expiryLabel")}(到期${r.optString("effectiveExpiresAt")})" else ""
                     out.appendLine("- [${r.optString("category")}/${r.optString("subCategory")}|${r.optString("status")}] ${r.optString("name")} x${r.optInt("quantity")} 位置:${r.optString("location").ifBlank { "未填" }} 标签:${r.optString("styleTags")}$expInfo")
                     if (++shownRoom >= 25) break
+                }
+            }
+        }
+        if (scope in setOf("all", "craft", "pcb", "cooking")) {
+            val craftArr = db.listCraftEntries()
+            if (craftArr.length() > 0) {
+                out.appendLine("\n## 个人拓展工艺与食谱库（共 ${craftArr.length()} 条）")
+                var shownCraft = 0
+                for (i in 0 until craftArr.length()) {
+                    val ce = craftArr.getJSONObject(i)
+                    val hay = "${ce.optString("domain")} ${ce.optString("category")} ${ce.optString("title")} ${ce.optString("summary")} ${ce.optString("stepsText")} ${ce.optString("principle")} ${ce.optString("tags")}".lowercase()
+                    if (kw.isNotBlank() && !hay.contains(kw)) continue
+                    out.appendLine("- [${ce.optString("domain")}/${ce.optString("category")}] ${ce.optString("title")}: ${ce.optString("summary").ifBlank { ce.optString("stepsText").take(60) }}")
+                    if (++shownCraft >= 20) break
                 }
             }
         }
@@ -1517,7 +1533,7 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
                 "query_local_data",
                 "检索本机待办、需求史、检索库知识库、健康维度、J人养成记与出租房物品台账数据，用于问答整理与评估",
                 JSONObject()
-                    .put("scope", JSONObject().put("type", "string").put("enum", JSONArray(listOf("all", "tasks", "history", "kb", "health", "jplan", "room"))))
+                    .put("scope", JSONObject().put("type", "string").put("enum", JSONArray(listOf("all", "tasks", "history", "kb", "health", "jplan", "room", "craft"))))
                     .put("keyword", JSONObject().put("type", "string")),
             ),
         )

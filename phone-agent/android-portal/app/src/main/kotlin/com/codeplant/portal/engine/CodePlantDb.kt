@@ -21,7 +21,7 @@ import java.util.Locale
  * - wechat_events (notification capture log)
  * - run_logs (diagnostic logs copyable in 1 tap)
  */
-class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 9) {
+class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "codeplant_v1.db", null, 10) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -56,6 +56,7 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         createV5Tables(db)
         createV8Tables(db)
         createV9Tables(db)
+        createV10Tables(db)
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS plan_slots (
@@ -179,6 +180,42 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         if (oldVersion < 9) {
             createV9Tables(db)
         }
+        if (oldVersion < 10) {
+            createV10Tables(db)
+        }
+    }
+
+    private fun createV10Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS craft_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                domain TEXT NOT NULL DEFAULT 'cooking',
+                category TEXT NOT NULL,
+                title TEXT NOT NULL,
+                summary TEXT DEFAULT '',
+                steps_text TEXT DEFAULT '',
+                principle TEXT DEFAULT '',
+                method_tips TEXT DEFAULT '',
+                tags TEXT DEFAULT '',
+                link_url TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS craft_tag_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                target_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                url TEXT NOT NULL,
+                note TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
     }
 
     private fun createV9Tables(db: SQLiteDatabase) {
@@ -3029,6 +3066,122 @@ class CodePlantDb(context: Context) : SQLiteOpenHelper(context.applicationContex
         put("nextReviewAt", c.getString(c.getColumnIndexOrThrow("next_review_at")))
         put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
         put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at")))
+    }
+
+    // ==================== MISC-4.6: Craft Process & Culinary Engineering (v1.6.2) ====================
+
+    fun saveCraftEntry(
+        id: Long = 0L,
+        domain: String,
+        category: String,
+        title: String,
+        summary: String = "",
+        stepsText: String = "",
+        principle: String = "",
+        methodTips: String = "",
+        tags: String = "",
+        linkUrl: String = "",
+    ): JSONObject {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return JSONObject().put("ok", false).put("error", "请输入工艺/菜谱名称")
+        val validDomain = if (domain in setOf("pcb", "cooking", "custom")) domain else "cooking"
+        val cleanCat = category.trim().ifBlank { "自定义工艺" }
+        val safeUrl = CraftGuideUtils.sanitizeCraftLinkUrl(linkUrl)
+        val now = isoNow()
+
+        val cv = ContentValues().apply {
+            put("domain", validDomain)
+            put("category", cleanCat.take(60))
+            put("title", cleanTitle.take(100))
+            put("summary", summary.trim().take(240))
+            put("steps_text", stepsText.trim().take(3000))
+            put("principle", principle.trim().take(1500))
+            put("method_tips", methodTips.trim().take(1500))
+            put("tags", tags.trim().take(200))
+            put("link_url", safeUrl.take(500))
+            put("updated_at", now)
+        }
+
+        val finalId = if (id > 0L) {
+            writableDatabase.update("craft_entries", cv, "id = ?", arrayOf(id.toString()))
+            id
+        } else {
+            cv.put("created_at", now)
+            writableDatabase.insert("craft_entries", null, cv)
+        }
+        return JSONObject().put("ok", finalId > 0L).put("id", finalId)
+    }
+
+    fun deleteCraftEntry(id: Long): Boolean =
+        writableDatabase.delete("craft_entries", "id = ?", arrayOf(id.toString())) > 0
+
+    fun listCraftEntries(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM craft_entries ORDER BY updated_at DESC, id DESC LIMIT 300", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        put("domain", c.getString(c.getColumnIndexOrThrow("domain")))
+                        put("category", c.getString(c.getColumnIndexOrThrow("category")))
+                        put("title", c.getString(c.getColumnIndexOrThrow("title")))
+                        put("summary", c.getString(c.getColumnIndexOrThrow("summary")))
+                        put("stepsText", c.getString(c.getColumnIndexOrThrow("steps_text")))
+                        put("principle", c.getString(c.getColumnIndexOrThrow("principle")))
+                        put("methodTips", c.getString(c.getColumnIndexOrThrow("method_tips")))
+                        put("tags", c.getString(c.getColumnIndexOrThrow("tags")))
+                        put("linkUrl", c.getString(c.getColumnIndexOrThrow("link_url")))
+                        put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
+                        put("updatedAt", c.getString(c.getColumnIndexOrThrow("updated_at")))
+                    },
+                )
+            }
+        }
+        return arr
+    }
+
+    fun saveCraftTagLink(
+        targetKey: String,
+        title: String,
+        url: String,
+        note: String = "",
+    ): JSONObject {
+        val cleanKey = targetKey.trim()
+        val safeUrl = CraftGuideUtils.sanitizeCraftLinkUrl(url)
+        if (cleanKey.isEmpty()) return JSONObject().put("ok", false).put("error", "缺少标签标识")
+        if (safeUrl.isEmpty()) return JSONObject().put("ok", false).put("error", "请输入有效的网页链接或检索关键词")
+        val cleanTitle = title.trim().ifBlank { safeUrl.removePrefix("https://").removePrefix("http://").take(40) }
+        val cv = ContentValues().apply {
+            put("target_key", cleanKey.take(120))
+            put("title", cleanTitle.take(80))
+            put("url", safeUrl.take(500))
+            put("note", note.trim().take(200))
+            put("created_at", isoNow())
+        }
+        val rowId = writableDatabase.insert("craft_tag_links", null, cv)
+        return JSONObject().put("ok", rowId > 0L).put("id", rowId).put("url", safeUrl)
+    }
+
+    fun deleteCraftTagLink(id: Long): Boolean =
+        writableDatabase.delete("craft_tag_links", "id = ?", arrayOf(id.toString())) > 0
+
+    fun listCraftTagLinks(): JSONArray {
+        val arr = JSONArray()
+        readableDatabase.rawQuery("SELECT * FROM craft_tag_links ORDER BY id DESC LIMIT 500", null).use { c ->
+            while (c.moveToNext()) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", c.getLong(c.getColumnIndexOrThrow("id")))
+                        put("targetKey", c.getString(c.getColumnIndexOrThrow("target_key")))
+                        put("title", c.getString(c.getColumnIndexOrThrow("title")))
+                        put("url", c.getString(c.getColumnIndexOrThrow("url")))
+                        put("note", c.getString(c.getColumnIndexOrThrow("note")))
+                        put("createdAt", c.getString(c.getColumnIndexOrThrow("created_at")))
+                    },
+                )
+            }
+        }
+        return arr
     }
 
     companion object {
