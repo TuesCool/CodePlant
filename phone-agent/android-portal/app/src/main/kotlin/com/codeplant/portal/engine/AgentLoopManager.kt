@@ -44,7 +44,11 @@ class ArticleDraftBuffer {
     private val store = LinkedHashMap<String, MutableList<String>>()
     private val seenLong = HashMap<String, HashSet<String>>()
 
-    private fun normalizeKey(s: String): String = s.replace(Regex("\\s+"), " ").trim()
+    private fun normalizeKey(s: String): String = s
+        .trim()
+        .replace(Regex("\\s+"), " ")
+        .replace(Regex("([\\u4e00-\\u9fff\\u3000-\\u303f\\uff00-\\uffef])\\s+"), "$1")
+        .replace(Regex("\\s+([\\u4e00-\\u9fff\\u3000-\\u303f\\uff00-\\uffef])"), "$1")
 
     fun appendDeduplicated(draftId: String, paragraphs: List<String>): DraftAppendResult {
         val key = draftId.trim().ifBlank { "default" }
