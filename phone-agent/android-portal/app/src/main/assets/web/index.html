@@ -53,11 +53,12 @@
 
     /* Header + Engraved Translucent Version Tag + Model Switch Animation */
     .topbar {
-      flex-shrink: 0; padding: 11px 14px 9px;
+      flex-shrink: 0; padding: 10px 14px 8px;
       background: rgba(11, 12, 16, 0.94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
       border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      display: flex; flex-direction: column; gap: 5px;
     }
+    .topbar-row1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
     .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
     .brand-gem {
       width: 10px; height: 10px; border-radius: 3px; background: var(--accent);
@@ -78,9 +79,34 @@
       text-shadow: 0 -1px 0 rgba(0,0,0,0.92), 0 1px 0 rgba(255,255,255,0.18);
     }
     .brand-sub {
-      font-family: var(--mono); font-size: 10.5px; color: var(--muted);
-      font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      margin-top: 2px; margin-left: 16px; display: block; max-width: calc(100% - 16px);
+      font-family: var(--mono); font-size: 10px; color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-left: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+      max-width: calc(100% - 16px); cursor: pointer;
+    }
+    .q-model-name {
+      font-weight: 700; color: var(--ink); font-size: 10.5px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px;
+    }
+    .q-badge {
+      display: inline-flex; align-items: center; gap: 3px; padding: 1.5px 6px; border-radius: 999px;
+      font-family: var(--mono); font-size: 9.5px; font-weight: 600; white-space: nowrap;
+      border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: var(--muted);
+      transition: color 180ms ease, background 180ms ease, border-color 180ms ease;
+    }
+    .q-badge.q-green { color: #4ade80; background: rgba(46,229,157,0.12); border-color: rgba(46,229,157,0.36); }
+    .q-badge.q-amber { color: #fbbf24; background: rgba(245,166,35,0.14); border-color: rgba(245,166,35,0.40); }
+    .q-badge.q-red { color: #f87171; background: rgba(255,95,86,0.16); border-color: rgba(255,95,86,0.45); }
+    .tb-img-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 6px; }
+    .tb-img-card {
+      border-radius: 10px; padding: 6px; background: rgba(16,20,30,0.88); border: 1px solid rgba(255,255,255,0.08);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .tb-img-card img { width: 100%; height: 84px; object-fit: cover; border-radius: 7px; background: #0b0c10; }
+    .tb-out-box {
+      width: 100%; min-height: 92px; max-height: 220px; overflow-y: auto; padding: 8px 10px;
+      border-radius: 10px; border: 1px solid rgba(255,255,255,0.10); background: rgba(10,12,17,0.92);
+      font-size: 12px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; word-break: break-word;
     }
     @keyframes modelSwapAnim {
       0% { opacity: 0; transform: translateY(6px) scale(0.97); color: #ff8f66; }
@@ -790,16 +816,22 @@
   <div class="app-shell">
     <!-- Top Status Header -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-txt">
-          <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.5.2</span></div>
-          <div class="brand-sub" id="topMeta">glm-4.5 · 缓存命中 0%</div>
+      <div class="topbar-row1">
+        <div class="brand">
+          <div class="brand-txt">
+            <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.7.0</span></div>
+          </div>
+        </div>
+        <div class="status-strip">
+          <span class="pill-led update-ready" id="ledUpdate" style="display:none" onclick="switchTab('settings')">可重启更新</span>
+          <span class="pill-led warn" id="ledA11y" onclick="switchTab('settings')">无障碍</span>
+          <span class="pill-led" id="ledNotify" onclick="switchTab('settings')">通知</span>
         </div>
       </div>
-      <div class="status-strip">
-        <span class="pill-led update-ready" id="ledUpdate" style="display:none" onclick="switchTab('settings')">可重启更新</span>
-        <span class="pill-led warn" id="ledA11y" onclick="switchTab('settings')">无障碍</span>
-        <span class="pill-led" id="ledNotify" onclick="switchTab('settings')">通知</span>
+      <div class="brand-sub" id="topMeta" onclick="openQuotaDetailSheet()" title="点击查看与校准额度/上下文">
+        <span class="q-model-name" id="topModelName">glm-4.5</span>
+        <span class="q-badge q-green" id="topQuotaBadge">Total 1.0M · Rem 1.0M (100%)</span>
+        <span class="q-badge q-green" id="topCtxBadge">Context Total 128k · Rem 128k (100%)</span>
       </div>
     </header>
 
@@ -1405,8 +1437,8 @@
         <!-- 📦 MISC Master Drawer (#2, #4, #19, #23, #24, #26 + v1.6.1 出租房物品台账 + v1.6.2 工艺步骤 + v1.6.3 默认收纳逾期待办与今日排期: 默认折叠，内部逐层展开且全项可跨页/本页移动!) -->
         <details class="drawer-card" id="miscMasterDrawer" data-mod-id="miscMasterDrawer" data-mod-title="📦 MISC 折叠收纳箱">
           <summary>
-            <span class="drawer-title-wrap"><span class="t">📦 MISC（逾期 · 排期 · 复盘 · 安全 · QQ · 出租房 · 工艺 · 布局 · J人 · 隐私 · 诊断）</span></span>
-            <span class="badge violet" id="miscMasterBadge">12 项</span>
+            <span class="drawer-title-wrap"><span class="t">📦 MISC（逾期 · 排期 · 复盘 · 安全 · QQ · 出租房 · 工艺 · toolbox · 布局 · J人 · 隐私 · 诊断）</span></span>
+            <span class="badge violet" id="miscMasterBadge">13 项</span>
           </summary>
           <div class="drawer-body" id="miscMasterBody" data-container-id="misc">
             <!-- MISC-0A: 逾期待办归因与可行方案 (#3, v1.6.3 默认先置于 MISC 中) -->
@@ -1707,6 +1739,140 @@
               </div>
             </details>
 
+            <!-- MISC-4.7: toolbox 全能办公与媒体处理工具箱 (v1.7.0) -->
+            <details class="drawer-sub" id="miscToolboxDrawer" data-mod-id="miscToolboxDrawer" data-mod-title="🧰 toolbox（工具箱）">
+              <summary><span>🧰 toolbox（语音 · OCR · 翻译 · 文档转换 · GIF · 链接梳理）</span><span class="badge sky" id="toolboxOutputBadge">0 产物</span></summary>
+              <div class="drawer-body">
+                <div class="item-sub" style="margin-bottom:8px">内置 <strong>语音转文字 · 图片文字提取(离线+大模型) · 翻译 · PDF/MD/Word/CSV互转 · 图片转GIF/PDF · 链接整篇梳理(文/图/链接)</strong>，并支持直接交由大模型处理与调用。</div>
+                <div class="seg" id="tbModeSeg" style="margin-bottom:9px;flex-wrap:wrap">
+                  <button type="button" class="seg-btn active" data-val="article" onclick="setToolboxTab('article')">🔗 链接梳理</button>
+                  <button type="button" class="seg-btn" data-val="stocr" onclick="setToolboxTab('stocr')">🎙️ 语音/OCR</button>
+                  <button type="button" class="seg-btn" data-val="trans" onclick="setToolboxTab('trans')">🌐 翻译</button>
+                  <button type="button" class="seg-btn" data-val="convert" onclick="setToolboxTab('convert')">📄 格式互转</button>
+                  <button type="button" class="seg-btn" data-val="media" onclick="setToolboxTab('media')">🎞️ GIF/PDF</button>
+                  <button type="button" class="seg-btn" data-val="outputs" onclick="setToolboxTab('outputs')">📂 产物库</button>
+                </div>
+
+                <!-- Sub 1: Article Link Extractor -->
+                <div id="tbPanelArticle">
+                  <input id="tbArticleUrl" placeholder="输入文章/公众号/博客/GitHub 链接 https://..." style="margin-bottom:7px" />
+                  <div class="row nowrap" style="gap:6px;margin-bottom:8px">
+                    <button type="button" class="btn sm primary" style="flex:1" onclick="runToolboxParseArticle(false)">🔍 一键梳理图文链接</button>
+                    <button type="button" class="btn sm sky" style="flex:1" onclick="runToolboxParseArticle(true)">🤖 梳理 + AI深度总结</button>
+                  </div>
+                  <div id="tbArticleResultBox"></div>
+                </div>
+
+                <!-- Sub 2: STT (Mic + Audio) & Image OCR -->
+                <div id="tbPanelStocr" style="display:none">
+                  <div class="craft-step-box">
+                    <div class="craft-step-title"><span>🎙️ 语音转文字（实时麦克风 & 音频文件）</span><span class="mono-meta" id="tbSttStateLabel">待命</span></div>
+                    <div class="row nowrap" style="gap:6px;margin-bottom:7px">
+                      <button type="button" class="btn sm primary" style="flex:1" onclick="callNative('toolbox.sttStart')">🎤 开始听写</button>
+                      <button type="button" class="btn sm danger" onclick="callNative('toolbox.sttStop')">■ 停止</button>
+                      <button type="button" class="btn sm sky" onclick="pickToolboxAudioAndRun()">🎵 音频转写</button>
+                    </div>
+                  </div>
+                  <div class="craft-step-box">
+                    <div class="craft-step-title"><span>🔍 图片文字提取（离线中文OCR & 大模型识图）</span><span class="mono-meta" id="tbOcrFileLabel">未选图片</span></div>
+                    <div class="row nowrap" style="gap:6px">
+                      <button type="button" class="btn sm primary" style="flex:1" onclick="pickToolboxImagesFor('ocr')">🖼️ 选图</button>
+                      <button type="button" class="btn sm mint" style="flex:1" onclick="runToolboxOcr('offline')">📱 离线OCR</button>
+                      <button type="button" class="btn sm sky" style="flex:1" onclick="runToolboxOcr('vision')">🤖 识图OCR</button>
+                    </div>
+                  </div>
+                  <textarea id="tbStocrText" rows="5" placeholder="语音听写或图片提取出的文字会实时显示在这里，可直接编辑或交由大模型处理..." style="margin-bottom:7px"></textarea>
+                  <div class="row" style="gap:5px">
+                    <button type="button" class="btn xs" onclick="copyToolboxText('tbStocrText')">📋 复制</button>
+                    <button type="button" class="btn xs sky" onclick="sendToolboxTextTo('trans','tbStocrText')">🌐 去翻译</button>
+                    <button type="button" class="btn xs sky" onclick="sendToolboxTextTo('convert','tbStocrText')">📄 转文档</button>
+                    <button type="button" class="btn xs mint" onclick="runToolboxAiAssist('polish','tbStocrText')">🤖 AI润色</button>
+                    <button type="button" class="btn xs mint" onclick="runToolboxAiAssist('summary','tbStocrText')">✨ AI提炼</button>
+                    <button type="button" class="btn xs amber" onclick="saveToolboxTextAsTodo('tbStocrText')">📝 存待办</button>
+                  </div>
+                </div>
+
+                <!-- Sub 3: Text Translation -->
+                <div id="tbPanelTrans" style="display:none">
+                  <div class="inv-field-lbl" style="margin-top:0">目标语言（默认优先大模型精准翻译，无Key自动走免费翻译接口）</div>
+                  <div class="src-cat-chips" id="tbTransTargetChips" style="margin-bottom:7px">
+                    <span class="src-cat-chip active" data-lang="zh" onclick="setToolboxTransTarget('zh')">简体中文</span>
+                    <span class="src-cat-chip" data-lang="en" onclick="setToolboxTransTarget('en')">English</span>
+                    <span class="src-cat-chip" data-lang="ja" onclick="setToolboxTransTarget('ja')">日本語</span>
+                    <span class="src-cat-chip" data-lang="ko" onclick="setToolboxTransTarget('ko')">한국어</span>
+                    <span class="src-cat-chip" data-lang="fr" onclick="setToolboxTransTarget('fr')">Français</span>
+                    <span class="src-cat-chip" data-lang="de" onclick="setToolboxTransTarget('de')">Deutsch</span>
+                    <span class="src-cat-chip" data-lang="ru" onclick="setToolboxTransTarget('ru')">Русский</span>
+                  </div>
+                  <textarea id="tbTransSrc" rows="4" placeholder="粘贴需要翻译的文字..." style="margin-bottom:7px"></textarea>
+                  <div class="row nowrap" style="gap:6px;margin-bottom:7px">
+                    <button type="button" class="btn sm primary" style="flex:1" onclick="runToolboxTranslate(true)">🤖 智能翻译</button>
+                    <button type="button" class="btn sm" onclick="runToolboxTranslate(false)">⚡ 免费直译</button>
+                    <button type="button" class="btn sm sky" onclick="swapToolboxTrans()">⇅ 互换</button>
+                  </div>
+                  <textarea id="tbTransOut" rows="4" placeholder="译文结果..." style="margin-bottom:7px"></textarea>
+                  <div class="row" style="gap:5px">
+                    <button type="button" class="btn xs" onclick="copyToolboxText('tbTransOut')">📋 复制译文</button>
+                    <button type="button" class="btn xs sky" onclick="sendToolboxTextTo('convert','tbTransOut')">📄 转PDF/Word</button>
+                  </div>
+                </div>
+
+                <!-- Sub 4: Document Mutual Conversion (PDF <-> MD <-> DOCX <-> CSV) -->
+                <div id="tbPanelConvert" style="display:none">
+                  <div class="row nowrap" style="gap:6px;margin-bottom:7px">
+                    <button type="button" class="btn sm sky" style="flex:1" onclick="pickToolboxDoc()">📁 导入本地文件 (PDF/DOCX/MD/CSV)</button>
+                    <button type="button" class="btn xs" onclick="clearToolboxPickedDoc()">清空</button>
+                  </div>
+                  <div class="mono-meta" id="tbPickedDocLabel" style="margin-bottom:6px">未导入文件（也可直接在下方粘贴文本转换）</div>
+                  <div class="inv-field-lbl" style="margin-top:0">源格式</div>
+                  <div class="src-cat-chips" id="tbConvSrcChips">
+                    <span class="src-cat-chip active" data-fmt="md" onclick="setToolboxConvFmt('src','md')">Markdown (.md)</span>
+                    <span class="src-cat-chip" data-fmt="docx" onclick="setToolboxConvFmt('src','docx')">Word (.docx)</span>
+                    <span class="src-cat-chip" data-fmt="pdf" onclick="setToolboxConvFmt('src','pdf')">PDF (.pdf)</span>
+                    <span class="src-cat-chip" data-fmt="csv" onclick="setToolboxConvFmt('src','csv')">CSV (.csv)</span>
+                  </div>
+                  <div class="inv-field-lbl">目标格式</div>
+                  <div class="src-cat-chips" id="tbConvDstChips">
+                    <span class="src-cat-chip active" data-fmt="pdf" onclick="setToolboxConvFmt('dst','pdf')">PDF (.pdf)</span>
+                    <span class="src-cat-chip" data-fmt="docx" onclick="setToolboxConvFmt('dst','docx')">Word (.docx)</span>
+                    <span class="src-cat-chip" data-fmt="md" onclick="setToolboxConvFmt('dst','md')">Markdown (.md)</span>
+                    <span class="src-cat-chip" data-fmt="csv" onclick="setToolboxConvFmt('dst','csv')">CSV (.csv)</span>
+                  </div>
+                  <textarea id="tbConvRawInput" rows="4" placeholder="或直接在此粘贴 Markdown / CSV 文本内容进行转换..." style="margin-bottom:7px"></textarea>
+                  <button type="button" class="btn primary full" style="margin-bottom:7px" onclick="runToolboxConvertDoc()">⚡ 执行格式转换并生成文件</button>
+                  <div id="tbConvResultBox"></div>
+                </div>
+
+                <!-- Sub 5: Images -> GIF & Images -> PDF -->
+                <div id="tbPanelMedia" style="display:none">
+                  <div class="row nowrap" style="gap:6px;margin-bottom:7px">
+                    <button type="button" class="btn sm primary" style="flex:1" onclick="pickToolboxImagesFor('media')">🖼️ 多选图片（支持顺序拼装）</button>
+                    <button type="button" class="btn xs" onclick="clearToolboxMediaImages()">清空</button>
+                  </div>
+                  <div class="mono-meta" id="tbMediaCountLabel" style="margin-bottom:7px">尚未选择图片（GIF 最多 30 张 / PDF 最多 50 张）</div>
+                  <div class="inv-field-lbl" style="margin-top:0">GIF 帧间隔 (每张停留时间)</div>
+                  <div class="src-cat-chips" id="tbGifDelayChips">
+                    <span class="src-cat-chip" data-ms="250" onclick="setToolboxGifDelay(250)">250ms 快</span>
+                    <span class="src-cat-chip active" data-ms="550" onclick="setToolboxGifDelay(550)">550ms 标准</span>
+                    <span class="src-cat-chip" data-ms="1000" onclick="setToolboxGifDelay(1000)">1.0s 慢放</span>
+                    <span class="src-cat-chip" data-ms="1800" onclick="setToolboxGifDelay(1800)">1.8s 幻灯</span>
+                  </div>
+                  <div class="row nowrap" style="gap:6px;margin-bottom:8px">
+                    <button type="button" class="btn sm mint" style="flex:1" onclick="runToolboxImagesToGif()">🎞️ 图片转 GIF</button>
+                    <button type="button" class="btn sm sky" style="flex:1" onclick="runToolboxImagesToPdf('a4')">📑 图片转 PDF (A4)</button>
+                    <button type="button" class="btn sm" onclick="runToolboxImagesToPdf('original')">原比例PDF</button>
+                  </div>
+                  <div id="tbMediaResultBox"></div>
+                </div>
+
+                <!-- Sub 6: Toolbox Generated Outputs Vault -->
+                <div id="tbPanelOutputs" style="display:none">
+                  <div class="item-sub" style="margin-bottom:7px">已转换生成的 PDF / Word / Markdown / CSV / GIF 文件均存储在沙盒产物库，支持一键预览、分享或导出至系统 <code>Download/CodePlant/</code>：</div>
+                  <div id="tbOutputsList"></div>
+                </div>
+              </div>
+            </details>
+
             <!-- MISC-5: 离线修改布局 & 心仪布局同步 (#19 / #26) -->
             <details class="drawer-sub" id="miscLayoutDrawer" data-mod-id="miscLayoutDrawer" data-mod-title="🧩 修改布局">
               <summary><span>🧩 修改布局（离线按页 / 跨页 / 拓展）</span><span class="badge sky" id="layoutPresetBadge">默认均衡流</span></summary>
@@ -1776,8 +1942,8 @@
                   • <strong>导出诊断报告时</strong>：节点树与轨迹仅写入本机私有导出目录并复制剪贴板，请勿直接发给无关第三方。
                 </div>
                 <div class="list-item" style="margin-bottom:0">
-                  <div class="item-title" style="margin-bottom:4px">3. 6 项系统权限底层用途</div>
-                  <div class="item-sub">• <strong>无障碍服务</strong>：仅在执行控屏/音乐操作或你授权 QQ 自动转发自建群时读取目标窗口；密码框与银行黑名单应用硬拦截不读屏。<br/>• <strong>通知监听</strong>：仅本地记录 QQ 通知摘要、解析文件名称/格式并提取官方直回与一键直达句柄。<br/>• <strong>系统通知 / 忽略电池优化</strong>：保障离线排期、QQ 文件捕获汇报与锁屏截止提醒准时到达。<br/>• <strong>应用使用时长（可选）</strong>：仅本机聚合屏幕/听歌时长供健康图表展示。<br/>• <strong>SAF 目录 / Shizuku（可选）</strong>：仅用于扫描抓取 QQ 下载文件并直传电脑或自建群。<br/>• <strong>安装未知应用</strong>：仅用于本应用固定签名覆盖更新。</div>
+                  <div class="item-title" style="margin-bottom:4px">3. 7 项系统权限底层用途</div>
+                  <div class="item-sub">• <strong>无障碍服务</strong>：仅在执行控屏/音乐操作或你授权 QQ 自动转发自建群时读取目标窗口；密码框与银行黑名单应用硬拦截不读屏。<br/>• <strong>通知监听</strong>：仅本地记录 QQ 通知摘要、解析文件名称/格式并提取官方直回与一键直达句柄。<br/>• <strong>系统通知 / 忽略电池优化</strong>：保障离线排期、QQ 文件捕获汇报与锁屏截止提醒准时到达。<br/>• <strong>麦克风录音（可选）</strong>：仅在你主动点击 toolbox「开始听写」时调用系统语音识别转文字，绝不后台静默录音。<br/>• <strong>应用使用时长（可选）</strong>：仅本机聚合屏幕/听歌时长供健康图表展示。<br/>• <strong>SAF 目录 / Shizuku（可选）</strong>：仅用于扫描抓取 QQ 下载文件并直传电脑或自建群。<br/>• <strong>安装未知应用</strong>：仅用于本应用固定签名覆盖更新。</div>
                 </div>
               </div>
             </details>
@@ -2078,6 +2244,14 @@
         showToast("✨ 新版本已就绪，点击「立即重启生效」");
       } else if (event === "viz_focus") {
         focusVizBySearchQuery(data.query || "");
+      } else if (event === "toolbox_stt") {
+        handleToolboxSttEvent(data || {});
+      } else if (event === "toolbox_images_picked") {
+        handleToolboxImagesPicked(data?.files || []);
+      } else if (event === "toolbox_doc_picked") {
+        handleToolboxDocPicked(data || {});
+      } else if (event === "toolbox_audio_picked") {
+        handleToolboxAudioPicked(data || {});
       } else if (event === "status_changed") {
         refreshStatus();
       }
@@ -2169,18 +2343,120 @@
       } catch (e) {}
     }
 
-    function updateHeaderModelAnimated(modelName, hitPct) {
-      const el = document.getElementById("topMeta");
-      const label = `${modelName || "未配模型"} · 缓存命中 ${hitPct ?? 0}%`;
-      if (lastHeaderModel && lastHeaderModel !== modelName) {
-        el.classList.remove("model-swapped");
-        void el.offsetWidth;
-        el.textContent = label;
-        el.classList.add("model-swapped");
+    function quotaBadgeCls(level) {
+      if (level === "red") return "q-badge q-red";
+      if (level === "amber") return "q-badge q-amber";
+      return "q-badge q-green";
+    }
+
+    function updateHeaderModelAnimated(modelName, quotaObj) {
+      const metaEl = document.getElementById("topMeta");
+      const nameEl = document.getElementById("topModelName");
+      const qBadge = document.getElementById("topQuotaBadge");
+      const cBadge = document.getElementById("topCtxBadge");
+      if (!metaEl || !nameEl) return;
+
+      const displayModel = modelName || "未配模型";
+      if (lastHeaderModel && lastHeaderModel !== displayModel) {
+        metaEl.classList.remove("model-swapped");
+        void metaEl.offsetWidth;
+        nameEl.textContent = displayModel;
+        metaEl.classList.add("model-swapped");
       } else {
-        el.textContent = label;
+        nameEl.textContent = displayModel;
       }
-      lastHeaderModel = modelName;
+      lastHeaderModel = displayModel;
+
+      const q = quotaObj?.quota || { totalText: "1.0M", remainingText: "1.0M", remainingPct: 100, level: "green" };
+      const c = quotaObj?.context || { totalText: "128k", remainingText: "128k", remainingPct: 100, level: "green" };
+      if (qBadge) {
+        qBadge.className = quotaBadgeCls(q.level);
+        qBadge.textContent = `Total ${q.totalText} · Rem ${q.remainingText} (${q.remainingPct}%)`;
+      }
+      if (cBadge) {
+        cBadge.className = quotaBadgeCls(c.level);
+        cBadge.textContent = `Context Total ${c.totalText} · Rem ${c.remainingText} (${c.remainingPct}%)`;
+      }
+    }
+
+    function openQuotaDetailSheet() {
+      const qData = appState?.modelQuota || {};
+      const q = qData.quota || { totalText: "1.0M", remainingText: "1.0M", used: 0, remainingPct: 100, usedPct: 0, level: "green", source: "tracked" };
+      const c = qData.context || { totalText: "128k", remainingText: "128k", used: 0, remainingPct: 100, usedPct: 0, level: "green" };
+      const tel = appState?.telemetry || {};
+      const modelName = qData.model || appState?.models?.primary?.model || "未配模型";
+      const providerId = qData.providerId || appState?.models?.primary?.providerId || "";
+
+      const html = `
+        <div class="banner sky" style="font-size:12px;margin-bottom:9px">
+          <strong>当前主模型：</strong>${esc(providerId)} / ${esc(modelName)}<br/>
+          缓存命中率：<strong>${tel.hitRatePercent ?? 0}%</strong>（累计请求 ${tel.requests ?? 0} 次 · 输入 ${tel.totalInputTokens ?? 0} · 命中 ${tel.totalCacheReadTokens ?? 0}）
+        </div>
+        <div class="craft-step-box">
+          <div class="craft-step-title">
+            <span>💳 总额度（Total / Remaining）</span>
+            <span class="${quotaBadgeCls(q.level)}">${esc(q.remainingPct)}% Rem</span>
+          </div>
+          <div style="font-size:12px;margin-bottom:6px">Total <strong>${esc(q.totalText)}</strong> · Remaining <strong>${esc(q.remainingText)}</strong>（已用 ${q.usedPct ?? 0}% · 来源：${esc(q.source || "tracked")}）</div>
+          <div class="progress-bar-bg"><div class="progress-bar-fg" style="width:${q.remainingPct}%;background:${q.level === "red" ? "var(--danger)" : q.level === "amber" ? "var(--amber)" : "var(--mint)"}"></div></div>
+        </div>
+        <div class="craft-step-box">
+          <div class="craft-step-title">
+            <span>🧠 上下文窗口（Context Total / Remaining）</span>
+            <span class="${quotaBadgeCls(c.level)}">${esc(c.remainingPct)}% Rem</span>
+          </div>
+          <div style="font-size:12px;margin-bottom:6px">Context Total <strong>${esc(c.totalText)}</strong> · Remaining <strong>${esc(c.remainingText)}</strong>（最近一轮占用 ${c.used ?? 0} tokens）</div>
+          <div class="progress-bar-bg"><div class="progress-bar-fg" style="width:${c.remainingPct}%;background:${c.level === "red" ? "var(--danger)" : c.level === "amber" ? "var(--amber)" : "var(--mint)"}"></div></div>
+        </div>
+        <div class="row nowrap" style="gap:6px;margin-bottom:9px">
+          <button type="button" class="btn sm primary" style="flex:1" onclick="probeLiveModelQuota()">🔄 探测服务商实时余额</button>
+          <button type="button" class="btn sm amber" onclick="resetModelQuotaState(true)">重置Context</button>
+          <button type="button" class="btn sm danger" onclick="resetModelQuotaState(false)">清零额度</button>
+        </div>
+        <div class="inv-field-lbl">自定义当前模型额度与上下文上限 (Tokens，留空保持当前值)</div>
+        <div class="row nowrap" style="gap:6px;margin-bottom:8px">
+          <input id="qCustomQuotaInput" type="number" min="1000" placeholder="Quota Total (如 1000000)" style="flex:1;min-width:0" />
+          <input id="qCustomCtxInput" type="number" min="1000" placeholder="Context Total (如 128000)" style="flex:1;min-width:0" />
+        </div>
+        <button type="button" class="btn mint full" onclick="saveCustomQuotaConfig()">💾 保存自定义 Total 上限</button>`;
+      openSheet("📊 模型额度 & Context 实时监控", html);
+    }
+
+    async function probeLiveModelQuota() {
+      showToast("⏳ 正在探测服务商实时额度...");
+      const res = await callNative("model.probeQuota", { role: "primary" });
+      if (res?.quota && appState) {
+        appState.modelQuota = res.quota;
+        updateHeaderModelAnimated(res.quota.model, res.quota);
+      }
+      showToast(res?.message || "额度已更新", !res?.ok);
+      openQuotaDetailSheet();
+      refreshStatus();
+    }
+
+    async function saveCustomQuotaConfig() {
+      const qt = parseInt(document.getElementById("qCustomQuotaInput")?.value || "0", 10) || 0;
+      const ct = parseInt(document.getElementById("qCustomCtxInput")?.value || "0", 10) || 0;
+      if (qt <= 0 && ct <= 0) return showToast("请输入至少一项有效 Token 上限", true);
+      const res = await callNative("model.setQuotaConfig", { role: "primary", quotaTotal: qt, contextTotal: ct });
+      if (res?.quota && appState) {
+        appState.modelQuota = res.quota;
+        updateHeaderModelAnimated(res.quota.model, res.quota);
+      }
+      showToast("✅ 已更新模型 Total 上限");
+      openQuotaDetailSheet();
+      refreshStatus();
+    }
+
+    async function resetModelQuotaState(contextOnly) {
+      const res = await callNative("model.resetQuota", { role: "primary", contextOnly });
+      if (res?.quota && appState) {
+        appState.modelQuota = res.quota;
+        updateHeaderModelAnimated(res.quota.model, res.quota);
+      }
+      showToast(contextOnly ? "✅ 已重置 Context 使用计数" : "✅ 已清零当前模型额度统计");
+      openQuotaDetailSheet();
+      refreshStatus();
     }
 
     function renderAll() {
@@ -2192,9 +2468,9 @@
       const slots = appState.todayPlan?.slots || [];
       const upd = appState.updateState || {};
 
-      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.2.0";
+      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.7.0";
       document.getElementById("topVerTag").textContent = "v" + verDisplay;
-      updateHeaderModelAnimated(appState.models?.primary?.model || "未配模型", tel.hitRatePercent ?? 0);
+      updateHeaderModelAnimated(appState.models?.primary?.model || "未配模型", appState.modelQuota);
 
       document.getElementById("ledA11y").className = "pill-led " + (a11yOk ? "on" : "warn");
       document.getElementById("ledNotify").className = "pill-led " + (notifyOk ? "on" : "");
@@ -2238,6 +2514,7 @@
       renderQqHub();
       renderRoomInventory();
       renderCraftHub();
+      renderToolboxOutputs();
       renderLayoutEditor();
       renderJPlan();
       renderUpdateCard();
@@ -3515,7 +3792,7 @@
         const valId = pickerRole === "primary" ? "valPrimary" : "valBackup";
         document.getElementById(valId).textContent = `${providerId} / ${modelId}`;
         if (pickerRole === "primary") {
-          updateHeaderModelAnimated(modelId, appState?.telemetry?.hitRatePercent ?? 0);
+          updateHeaderModelAnimated(modelId, appState?.modelQuota);
         }
         closeSheet();
         if (ep.configured) {
@@ -7423,6 +7700,7 @@
       "miscQqDrawer": "misc",
       "miscRoomInvDrawer": "misc",
       "miscCraftDrawer": "misc",
+      "miscToolboxDrawer": "misc",
       "miscLayoutDrawer": "misc",
       "miscJPlanDrawer": "misc",
       "miscPrivacyDrawer": "misc",
@@ -7851,6 +8129,462 @@
       });
       ["jpTitle", "jpMilestone", "jpLogic", "jpAction"].forEach((id) => { document.getElementById(id).value = ""; });
       showToast("✅ 已新增 J 人养成闯关节点");
+      refreshStatus();
+    }
+
+    // ==================== MISC-4.7: Built-in Toolbox Controller (v1.7.0) ====================
+    let tbPickPurpose = "ocr";
+    let tbOcrFile = null;
+    let tbMediaImages = [];
+    let tbPickedDoc = null;
+    let tbTransTarget = "zh";
+    let tbConvSrcFmt = "md";
+    let tbConvDstFmt = "pdf";
+    let tbGifDelayMs = 550;
+    let tbLastArticle = null;
+
+    function setToolboxTab(tab) {
+      setSeg("tbModeSeg", tab);
+      ["article", "stocr", "trans", "convert", "media", "outputs"].forEach((k) => {
+        const el = document.getElementById("tbPanel" + k.charAt(0).toUpperCase() + k.slice(1));
+        if (el) el.style.display = k === tab ? "block" : "none";
+      });
+      if (tab === "outputs") renderToolboxOutputs(true);
+    }
+
+    // 1) Article Link Extractor (Text + Outline + Images + Links + LLM Synthesis)
+    async function runToolboxParseArticle(withAi) {
+      const url = (document.getElementById("tbArticleUrl")?.value || "").trim();
+      if (!url) return showToast("请输入网页或文章链接", true);
+      const box = document.getElementById("tbArticleResultBox");
+      if (box) box.innerHTML = `<div class="banner sky" style="font-size:12px">⏳ 正在抓取并解析全文、图形与引用链接${withAi ? "（含大模型深度梳理）" : ""}...</div>`;
+      const res = await callNative("toolbox.parseArticle", { url, withAiSummary: Boolean(withAi) });
+      if (!res || !res.ok) {
+        if (box) box.innerHTML = `<div class="banner amber" style="font-size:12px">❌ ${esc(res?.error || "解析失败")}</div>`;
+        return;
+      }
+      tbLastArticle = res;
+      const imgs = res.images || [];
+      const links = res.links || [];
+      const outline = res.outline || [];
+      let html = `
+        <div class="banner mint" style="font-size:12px;margin-bottom:8px">
+          <strong>${esc(res.title || url)}</strong><br/>
+          ${res.author ? `作者/来源：${esc(res.author)} · ` : ""}大纲 ${outline.length} 节 · 图形 ${imgs.length} 张 · 链接 ${links.length} 个
+        </div>`;
+      if (res.aiSummary) {
+        html += `<div class="craft-step-box">
+          <div class="craft-step-title"><span>🤖 大模型深度梳理（${esc(res.aiModel || "AI")}）</span><button type="button" class="btn xs" onclick="copyToolboxArticleAiSummary()">复制</button></div>
+          <div style="white-space:pre-wrap;font-size:12px">${esc(res.aiSummary)}</div>
+        </div>`;
+      } else if (res.aiSummaryError) {
+        html += `<div class="banner amber" style="font-size:11.5px;margin-bottom:7px">AI 总结跳过：${esc(res.aiSummaryError)}</div>`;
+      }
+      html += `<details class="drawer-sub" open>
+        <summary><span>📑 全文脉络与 Markdown 正文</span><span class="badge sky">${(res.markdownText || "").length} 字</span></summary>
+        <div class="drawer-body">
+          ${outline.length ? `<div class="item-sub" style="margin-bottom:6px;white-space:pre-wrap;color:#bfe0ff">${esc(outline.join("\n"))}</div>` : ""}
+          <div class="tb-out-box">${esc(res.markdownText || "")}</div>
+        </div>
+      </details>`;
+
+      if (imgs.length) {
+        html += `<details class="drawer-sub">
+          <summary><span>🖼️ 文中提取图形（${imgs.length} 张 · 支持单图OCR）</span></summary>
+          <div class="drawer-body">
+            <div class="tb-img-grid">${imgs.slice(0, 24).map((im, idx) => `<div class="tb-img-card">
+              <img src="${esc(im.url)}" alt="${esc(im.alt)}" loading="lazy" />
+              <div style="font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(im.alt || "图片" + (idx + 1))}</div>
+              <div class="row nowrap" style="gap:4px">
+                <button type="button" class="btn xs sky" style="flex:1" onclick="openBingBrowser('${esc(im.url).replace(/'/g, "\\'")}')">原图 🔗</button>
+                <button type="button" class="btn xs mint" style="flex:1" onclick="ocrToolboxImageUrl('${esc(im.url).replace(/'/g, "\\'")}')">识字 🔍</button>
+              </div>
+            </div>`).join("")}</div>
+          </div>
+        </details>`;
+      }
+
+      if (links.length) {
+        html += `<details class="drawer-sub">
+          <summary><span>🔗 文中提取链接（${links.length} 个）</span></summary>
+          <div class="drawer-body">
+            ${links.slice(0, 40).map((lk) => `<div class="craft-ext-link-row">
+              <div style="min-width:0;flex:1;cursor:pointer" onclick="openBingBrowser('${esc(lk.url).replace(/'/g, "\\'")}')">
+                <div style="font-size:11.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(lk.label)}</div>
+                <div style="font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(lk.url)}</div>
+              </div>
+              <button type="button" class="btn xs sky" onclick="saveExtractedLinkToInfoSource('${esc(lk.label).replace(/'/g, "\\'")}', '${esc(lk.url).replace(/'/g, "\\'")}')">＋源</button>
+            </div>`).join("")}
+          </div>
+        </details>`;
+      }
+
+      html += `<div class="row" style="gap:5px;margin-top:8px">
+        <button type="button" class="btn xs mint" onclick="saveToolboxArticleToKb()">📥 存检索库</button>
+        <button type="button" class="btn xs sky" onclick="convertToolboxArticleTo('docx')">📄 导出Word</button>
+        <button type="button" class="btn xs sky" onclick="convertToolboxArticleTo('pdf')">📑 导出PDF</button>
+        <button type="button" class="btn xs" onclick="copyToolboxArticleMarkdown()">📋 复制全文MD</button>
+      </div>`;
+      if (box) box.innerHTML = html;
+      refreshStatus();
+    }
+
+    function copyToolboxArticleAiSummary() {
+      if (tbLastArticle?.aiSummary) copyTextQuick(tbLastArticle.aiSummary);
+    }
+    function copyToolboxArticleMarkdown() {
+      if (tbLastArticle?.markdownText) copyTextQuick(tbLastArticle.markdownText);
+    }
+
+    async function ocrToolboxImageUrl(imgUrl) {
+      showToast("⏳ 正在下载图片并提取文字...");
+      const res = await callNative("toolbox.ocrUrl", { url: imgUrl, engine: "offline" });
+      if (res && res.ok) {
+        setToolboxTab("stocr");
+        const ta = document.getElementById("tbStocrText");
+        if (ta) ta.value = res.text || "";
+        showToast("✅ 已提取图中文字并填入语音/OCR面板");
+      } else {
+        showToast(res?.error || "图片识字失败", true);
+      }
+    }
+
+    async function saveExtractedLinkToInfoSource(title, url) {
+      await callNative("infoSource.save", { icon: "🔖", title, url, category: "文章提取", note: "Toolbox 文章梳理提取" });
+      showToast("✅ 已添加到「信息源」");
+      refreshStatus();
+    }
+
+    async function saveToolboxArticleToKb() {
+      if (!tbLastArticle) return;
+      const content = (tbLastArticle.aiSummary ? tbLastArticle.aiSummary + "\n\n---\n\n" : "") + (tbLastArticle.markdownText || "");
+      await callNative("item.save", {
+        kind: "kb",
+        category: "文章梳理",
+        title: tbLastArticle.title || tbLastArticle.url,
+        content,
+        url: tbLastArticle.url,
+        tags: "toolbox,文章梳理"
+      });
+      showToast("✅ 已保存完整图文梳理到检索库");
+      refreshStatus();
+    }
+
+    async function convertToolboxArticleTo(fmt) {
+      if (!tbLastArticle) return;
+      const raw = (tbLastArticle.aiSummary ? `# ${tbLastArticle.title} (AI梳理)\n\n${tbLastArticle.aiSummary}\n\n` : "") + (tbLastArticle.markdownText || "");
+      const res = await callNative("toolbox.convertDoc", {
+        rawText: raw,
+        sourceFormat: "md",
+        targetFormat: fmt,
+        baseName: tbLastArticle.title || "article"
+      });
+      if (res?.ok) {
+        showToast(`✅ 已导出：${res.fileName}（在「产物库」查看/分享）`);
+        refreshStatus();
+      } else {
+        showToast(res?.error || "导出失败", true);
+      }
+    }
+
+    // 2) Live STT + Audio File STT + Image OCR
+    function handleToolboxSttEvent(data) {
+      const lbl = document.getElementById("tbSttStateLabel");
+      const ta = document.getElementById("tbStocrText");
+      if (data.state === "listening") {
+        if (lbl) lbl.textContent = "🎤 正在聆听...";
+      } else if (data.state === "partial") {
+        if (lbl) lbl.textContent = "🎙️ 识别中...";
+        if (ta && data.text) ta.value = data.text;
+      } else if (data.state === "final") {
+        if (lbl) lbl.textContent = "✅ 已识别";
+        if (ta && data.text) {
+          ta.value = (ta.value ? ta.value + "\n" : "") + data.text;
+        }
+      } else if (data.state === "stopped" || data.state === "idle") {
+        if (lbl) lbl.textContent = "待命";
+      } else if (data.state === "error") {
+        if (lbl) lbl.textContent = "⚠️ " + (data.error || "识别异常");
+        showToast(data.error || "语音识别异常", true);
+      }
+    }
+
+    function pickToolboxAudioAndRun() {
+      callNative("toolbox.pickAudio");
+    }
+    async function handleToolboxAudioPicked(fileObj) {
+      if (!fileObj?.path) return;
+      const lbl = document.getElementById("tbSttStateLabel");
+      if (lbl) lbl.textContent = `⏳ 转写中：${fileObj.name}`;
+      const res = await callNative("toolbox.transcribeAudio", { path: fileObj.path });
+      if (res?.ok) {
+        const ta = document.getElementById("tbStocrText");
+        if (ta) ta.value = (ta.value ? ta.value + "\n" : "") + (res.text || "");
+        if (lbl) lbl.textContent = "✅ 音频转写完成";
+        showToast("✅ 音频转写成功");
+      } else {
+        if (lbl) lbl.textContent = "⚠️ 音频转写失败";
+        showToast(res?.error || "音频转写失败", true);
+      }
+      refreshStatus();
+    }
+
+    function pickToolboxImagesFor(purpose) {
+      tbPickPurpose = purpose || "ocr";
+      callNative("toolbox.pickImages");
+    }
+    function handleToolboxImagesPicked(files) {
+      if (!Array.isArray(files) || !files.length) return;
+      if (tbPickPurpose === "media") {
+        tbMediaImages = tbMediaImages.concat(files).slice(0, 50);
+        const lbl = document.getElementById("tbMediaCountLabel");
+        if (lbl) lbl.textContent = `已选 ${tbMediaImages.length} 张图片：${tbMediaImages.slice(0, 3).map((x) => x.name).join("、")}${tbMediaImages.length > 3 ? "..." : ""}`;
+      } else {
+        tbOcrFile = files[0];
+        const lbl = document.getElementById("tbOcrFileLabel");
+        if (lbl) lbl.textContent = `已选：${tbOcrFile.name}`;
+        showToast(`已选中图片：${tbOcrFile.name}`);
+      }
+    }
+
+    async function runToolboxOcr(engine) {
+      if (!tbOcrFile?.path) return showToast("请先点「选图」选择需要提取文字的图片", true);
+      showToast(engine === "vision" ? "🤖 正在调用识图大模型提取文字..." : "📱 正在使用离线中文 OCR 提取...");
+      const res = await callNative("toolbox.ocrFile", { path: tbOcrFile.path, engine });
+      if (res?.ok) {
+        const ta = document.getElementById("tbStocrText");
+        if (ta) ta.value = res.text || "";
+        showToast("✅ 文字提取完成");
+      } else {
+        showToast(res?.error || "图片文字提取失败", true);
+      }
+      refreshStatus();
+    }
+
+    async function runToolboxAiAssist(mode, textareaId) {
+      const text = (document.getElementById(textareaId)?.value || "").trim();
+      if (!text) return showToast("请先录入或提取文本内容", true);
+      showToast("🤖 大模型正在处理中...");
+      const res = await callNative("toolbox.aiProcess", { text, mode });
+      if (res?.ok) {
+        document.getElementById(textareaId).value = res.text || text;
+        showToast(`✅ 处理完成（${res.model || "AI"}）`);
+      } else {
+        showToast(res?.error || "大模型处理失败", true);
+      }
+      refreshStatus();
+    }
+
+    function copyToolboxText(id) {
+      const txt = (document.getElementById(id)?.value || "").trim();
+      if (!txt) return showToast("内容为空", true);
+      copyTextQuick(txt);
+    }
+    function sendToolboxTextTo(targetTab, srcId) {
+      const txt = (document.getElementById(srcId)?.value || "").trim();
+      if (!txt) return showToast("内容为空", true);
+      setToolboxTab(targetTab);
+      if (targetTab === "trans") document.getElementById("tbTransSrc").value = txt;
+      if (targetTab === "convert") document.getElementById("tbConvRawInput").value = txt;
+    }
+    async function saveToolboxTextAsTodo(id) {
+      const txt = (document.getElementById(id)?.value || "").trim();
+      if (!txt) return showToast("内容为空", true);
+      await callNative("task.add", { title: txt.split("\n")[0].slice(0, 60), category: "日常事务", priority: "P1", estimateMin: 30, notes: txt });
+      showToast("✅ 已存为待办任务");
+      refreshStatus();
+    }
+
+    // 3) Translation
+    function setToolboxTransTarget(lang) {
+      tbTransTarget = lang || "zh";
+      document.querySelectorAll("#tbTransTargetChips .src-cat-chip").forEach((c) => {
+        c.classList.toggle("active", c.dataset.lang === tbTransTarget);
+      });
+    }
+    async function runToolboxTranslate(preferLlm) {
+      const text = (document.getElementById("tbTransSrc")?.value || "").trim();
+      if (!text) return showToast("请输入要翻译的文字", true);
+      showToast(preferLlm ? "🤖 正在智能翻译..." : "⚡ 正在调用免费翻译...");
+      const res = await callNative("toolbox.translate", { text, targetLang: tbTransTarget, sourceLang: "auto", preferLlm });
+      if (res?.ok) {
+        document.getElementById("tbTransOut").value = res.translatedText || "";
+        showToast(`✅ 翻译完成（${res.engine || "OK"}）`);
+      } else {
+        showToast(res?.error || "翻译失败", true);
+      }
+      refreshStatus();
+    }
+    function swapToolboxTrans() {
+      const s = document.getElementById("tbTransSrc");
+      const o = document.getElementById("tbTransOut");
+      if (!s || !o) return;
+      const tmp = s.value;
+      s.value = o.value;
+      o.value = tmp;
+    }
+
+    // 4) Format Mutual Conversion (PDF <-> MD <-> DOCX <-> CSV)
+    function pickToolboxDoc() { callNative("toolbox.pickDoc"); }
+    function clearToolboxPickedDoc() {
+      tbPickedDoc = null;
+      const lbl = document.getElementById("tbPickedDocLabel");
+      if (lbl) lbl.textContent = "未导入文件（也可直接在下方粘贴文本转换）";
+    }
+    function handleToolboxDocPicked(fileObj) {
+      if (!fileObj?.path) return;
+      tbPickedDoc = fileObj;
+      const lbl = document.getElementById("tbPickedDocLabel");
+      if (lbl) lbl.textContent = `已导入：${fileObj.name}（${Math.round((fileObj.sizeBytes || 0) / 1024)} KB）`;
+      if (["pdf", "docx", "md", "csv"].includes(fileObj.ext)) {
+        setToolboxConvFmt("src", fileObj.ext);
+      }
+      showToast(`已导入文件：${fileObj.name}`);
+    }
+    function setToolboxConvFmt(side, fmt) {
+      if (side === "src") {
+        tbConvSrcFmt = fmt;
+        document.querySelectorAll("#tbConvSrcChips .src-cat-chip").forEach((c) => c.classList.toggle("active", c.dataset.fmt === fmt));
+      } else {
+        tbConvDstFmt = fmt;
+        document.querySelectorAll("#tbConvDstChips .src-cat-chip").forEach((c) => c.classList.toggle("active", c.dataset.fmt === fmt));
+      }
+    }
+    async function runToolboxConvertDoc() {
+      const rawText = (document.getElementById("tbConvRawInput")?.value || "").trim();
+      if (!tbPickedDoc?.path && !rawText) return showToast("请先导入本地文件或粘贴源文本", true);
+      showToast(`⏳ 正在转换 ${tbConvSrcFmt.toUpperCase()} → ${tbConvDstFmt.toUpperCase()}...`);
+      const res = await callNative("toolbox.convertDoc", {
+        path: tbPickedDoc?.path || "",
+        rawText,
+        sourceFormat: tbConvSrcFmt,
+        targetFormat: tbConvDstFmt,
+        baseName: tbPickedDoc?.name?.replace(/\.[^.]+$/, "") || "toolbox_convert"
+      });
+      const box = document.getElementById("tbConvResultBox");
+      if (res?.ok) {
+        const fn = esc(res.fileName).replace(/'/g, "\\'");
+        if (box) {
+          box.innerHTML = `<div class="banner mint" style="font-size:12px">
+            ✅ 转换成功：<strong>${esc(res.fileName)}</strong>（${Math.max(1, Math.round((res.sizeBytes || 0) / 1024))} KB）
+            <div class="row nowrap" style="gap:6px;margin-top:6px">
+              <button type="button" class="btn xs primary" onclick="callNative('toolbox.openFile',{fileName:'${fn}'})">👁️ 打开</button>
+              <button type="button" class="btn xs sky" onclick="callNative('toolbox.shareFile',{fileName:'${fn}'})">📤 分享</button>
+              <button type="button" class="btn xs mint" onclick="exportToolboxToDownload('${fn}')">💾 存到Download</button>
+            </div>
+          </div>
+          ${res.previewText ? `<div class="tb-out-box">${esc(res.previewText)}</div>` : ""}`;
+        }
+        refreshStatus();
+      } else {
+        if (box) box.innerHTML = `<div class="banner amber" style="font-size:12px">❌ ${esc(res?.error || "转换失败")}</div>`;
+      }
+    }
+
+    // 5) Images -> GIF & Images -> PDF
+    function clearToolboxMediaImages() {
+      tbMediaImages = [];
+      const lbl = document.getElementById("tbMediaCountLabel");
+      if (lbl) lbl.textContent = "尚未选择图片（GIF 最多 30 张 / PDF 最多 50 张）";
+    }
+    function setToolboxGifDelay(ms) {
+      tbGifDelayMs = ms;
+      document.querySelectorAll("#tbGifDelayChips .src-cat-chip").forEach((c) => c.classList.toggle("active", Number(c.dataset.ms) === ms));
+    }
+    async function runToolboxImagesToGif() {
+      if (!tbMediaImages.length) return showToast("请先多选至少 1 张图片", true);
+      showToast("⏳ 正在编码 GIF89a 动图...");
+      const res = await callNative("toolbox.imagesToGif", {
+        paths: tbMediaImages.map((x) => x.path),
+        delayMs: tbGifDelayMs,
+        maxEdge: 640,
+        baseName: "toolbox_gif"
+      });
+      const box = document.getElementById("tbMediaResultBox");
+      if (res?.ok) {
+        const fn = esc(res.fileName).replace(/'/g, "\\'");
+        if (box) {
+          box.innerHTML = `<div class="banner mint" style="font-size:12px">
+            ✅ GIF 生成成功：<strong>${esc(res.fileName)}</strong>（${res.frameCount} 帧 · ${res.width}×${res.height} · ${Math.round((res.sizeBytes || 0) / 1024)} KB）
+            ${res.previewDataUrl ? `<img src="${res.previewDataUrl}" style="width:100%;max-height:220px;object-fit:contain;border-radius:8px;margin:7px 0;background:#0b0c10" />` : ""}
+            <div class="row nowrap" style="gap:6px;margin-top:4px">
+              <button type="button" class="btn xs sky" onclick="callNative('toolbox.shareFile',{fileName:'${fn}'})">📤 分享</button>
+              <button type="button" class="btn xs mint" onclick="exportToolboxToDownload('${fn}')">💾 存到Download</button>
+            </div>
+          </div>`;
+        }
+        refreshStatus();
+      } else {
+        if (box) box.innerHTML = `<div class="banner amber" style="font-size:12px">❌ ${esc(res?.error || "GIF 制作失败")}</div>`;
+      }
+    }
+    async function runToolboxImagesToPdf(pageMode) {
+      if (!tbMediaImages.length) return showToast("请先多选至少 1 张图片", true);
+      showToast("⏳ 正在合成 PDF...");
+      const res = await callNative("toolbox.imagesToPdf", {
+        paths: tbMediaImages.map((x) => x.path),
+        pageMode,
+        baseName: "toolbox_imgpdf"
+      });
+      const box = document.getElementById("tbMediaResultBox");
+      if (res?.ok) {
+        const fn = esc(res.fileName).replace(/'/g, "\\'");
+        if (box) {
+          box.innerHTML = `<div class="banner mint" style="font-size:12px">
+            ✅ 图片转 PDF 成功：<strong>${esc(res.fileName)}</strong>（共 ${res.pageCount} 页 · ${Math.round((res.sizeBytes || 0) / 1024)} KB）
+            <div class="row nowrap" style="gap:6px;margin-top:6px">
+              <button type="button" class="btn xs primary" onclick="callNative('toolbox.openFile',{fileName:'${fn}'})">👁️ 打开PDF</button>
+              <button type="button" class="btn xs sky" onclick="callNative('toolbox.shareFile',{fileName:'${fn}'})">📤 分享</button>
+              <button type="button" class="btn xs mint" onclick="exportToolboxToDownload('${fn}')">💾 存到Download</button>
+            </div>
+          </div>`;
+        }
+        refreshStatus();
+      } else {
+        if (box) box.innerHTML = `<div class="banner amber" style="font-size:12px">❌ ${esc(res?.error || "PDF 生成失败")}</div>`;
+      }
+    }
+
+    // 6) Outputs Vault
+    let lastToolboxOutSig = "";
+    function renderToolboxOutputs(force) {
+      const files = appState?.toolboxOutputs || [];
+      const badge = document.getElementById("toolboxOutputBadge");
+      if (badge) badge.textContent = `${files.length} 产物`;
+      const box = document.getElementById("tbOutputsList");
+      if (!box) return;
+      const sig = files.map((f) => `${f.fileName}:${f.sizeBytes}:${f.updatedAt}`).join("|");
+      if (!force && sig === lastToolboxOutSig) return;
+      lastToolboxOutSig = sig;
+      if (!files.length) {
+        box.innerHTML = `<div class="empty">暂无转换生成的产物文件，试试链接梳理、格式互转或图片转 GIF/PDF。</div>`;
+        return;
+      }
+      box.innerHTML = files.map((f) => {
+        const fn = esc(f.fileName).replace(/'/g, "\\'");
+        const sz = f.sizeBytes >= 1024 ? `${Math.round(f.sizeBytes / 1024)} KB` : `${f.sizeBytes} B`;
+        return `<div class="list-item" style="padding:8px 10px;margin-bottom:6px">
+          <div class="row nowrap" style="justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px">
+            <span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.fileName)}</span>
+            <span class="mono-meta" style="font-size:10.5px;flex-shrink:0">${sz} · ${esc(f.updatedAt)}</span>
+          </div>
+          <div class="row nowrap" style="gap:5px">
+            <button type="button" class="btn xs primary" onclick="callNative('toolbox.openFile',{fileName:'${fn}'})">👁️ 打开</button>
+            <button type="button" class="btn xs sky" onclick="callNative('toolbox.shareFile',{fileName:'${fn}'})">📤 分享</button>
+            <button type="button" class="btn xs mint" onclick="exportToolboxToDownload('${fn}')">💾 Download</button>
+            <button type="button" class="btn xs danger" onclick="deleteToolboxOutput('${fn}')">删</button>
+          </div>
+        </div>`;
+      }).join("");
+    }
+    async function exportToolboxToDownload(fileName) {
+      const res = await callNative("toolbox.exportDownload", { fileName });
+      showToast(res?.message || res?.error || "已导出", !res?.ok);
+    }
+    async function deleteToolboxOutput(fileName) {
+      await callNative("toolbox.deleteOutput", { fileName });
+      lastToolboxOutSig = "";
+      showToast("已删除产物文件");
       refreshStatus();
     }
 

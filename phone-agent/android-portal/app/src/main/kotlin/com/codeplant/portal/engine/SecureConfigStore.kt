@@ -418,7 +418,7 @@ class SecureConfigStore(context: Context) {
         prefs.edit().putString("conn_$name", cur.toString()).apply()
     }
 
-    // Prompt Cache Telemetry
+    // Prompt Cache & Per-Model Quota / Context Telemetry (v1.7.0)
     fun recordTokenUsage(input: Int, cacheRead: Int, output: Int) {
         val reqs = prefs.getInt("stat_reqs", 0) + 1
         val totIn = prefs.getLong("stat_in", 0L) + input
@@ -430,6 +430,166 @@ class SecureConfigStore(context: Context) {
             .putLong("stat_hit", totHit)
             .putLong("stat_out", totOut)
             .apply()
+    }
+
+    private fun modelMetricKey(providerId: String, model: String): String =
+        "${providerId.trim().lowercase()}_${model.trim().lowercase()}".replace(Regex("[^a-z0-9_.-]"), "_")
+
+    fun recordModelUsage(
+        providerId: String,
+        model: String,
+        promptTokens: Int,
+        completionTokens: Int,
+        cacheReadTokens: Int,
+        headerLimitTokens: Long? = null,
+        headerRemainingTokens: Long? = null,
+    ) {
+        recordTokenUsage(promptTokens, cacheReadTokens, completionTokens)
+        val mk = modelMetricKey(providerId, model)
+        val turnTotal = (promptTokens + completionTokens).toLong().coerceAtLeast(0L)
+        val prevUsed = prefs.getLong("mq_used_$mk", 0L)
+        val e = prefs.edit()
+            .putLong("mq_used_$mk", prevUsed + turnTotal)
+            .putLong("mctx_used_$mk", turnTotal)
+            .putLong("mq_updated_$mk", System.currentTimeMillis())
+        if (headerLimitTokens != null && headerLimitTokens > 0L && headerRemainingTokens != null && headerRemainingTokens >= 0L) {
+            e.putLong("mq_hdr_total_$mk", headerLimitTokens)
+            e.putLong("mq_hdr_rem_$mk", headerRemainingTokens.coerceAtMost(headerLimitTokens))
+            e.putString("mq_source_$mk", "header")
+        }
+        e.apply()
+    }
+
+    fun setCustomModelQuota(providerId: String, model: String, quotaTotalTokens: Long?, contextTotalTokens: Long?) {
+        val mk = modelMetricKey(providerId, model)
+        val e = prefs.edit()
+        if (quotaTotalTokens != null && quotaTotalTokens > 0L) {
+            e.putLong("mq_custom_total_$mk", quotaTotalTokens)
+            e.remove("mq_live_total_label_$mk")
+            e.remove("mq_live_rem_label_$mk")
+        }
+        if (contextTotalTokens != null && contextTotalTokens > 0L) {
+            e.putLong("mctx_custom_total_$mk", contextTotalTokens)
+        }
+        e.apply()
+    }
+
+    fun resetModelUsage(providerId: String, model: String, resetContextOnly: Boolean) {
+        val mk = modelMetricKey(providerId, model)
+        val e = prefs.edit().putLong("mctx_used_$mk", 0L)
+        if (!resetContextOnly) {
+            e.putLong("mq_used_$mk", 0L)
+            e.remove("mq_hdr_total_$mk")
+            e.remove("mq_hdr_rem_$mk")
+            e.remove("mq_live_total_label_$mk")
+            e.remove("mq_live_rem_label_$mk")
+            e.remove("mq_live_rem_pct_$mk")
+            e.putString("mq_source_$mk", "tracked")
+        }
+        e.apply()
+    }
+
+    fun saveLiveQuotaSnapshot(
+        providerId: String,
+        model: String,
+        totalLabel: String,
+        remainingLabel: String,
+        remainingPct: Int,
+        source: String,
+        totalTokensOverride: Long? = null,
+        remainingTokensOverride: Long? = null,
+    ) {
+        val mk = modelMetricKey(providerId, model)
+        val e = prefs.edit()
+            .putString("mq_live_total_label_$mk", totalLabel)
+            .putString("mq_live_rem_label_$mk", remainingLabel)
+            .putInt("mq_live_rem_pct_$mk", remainingPct.coerceIn(0, 100))
+            .putString("mq_source_$mk", source)
+            .putLong("mq_updated_$mk", System.currentTimeMillis())
+        if (totalTokensOverride != null && totalTokensOverride > 0L && remainingTokensOverride != null) {
+            e.putLong("mq_hdr_total_$mk", totalTokensOverride)
+            e.putLong("mq_hdr_rem_$mk", remainingTokensOverride.coerceIn(0L, totalTokensOverride))
+        }
+        e.apply()
+    }
+
+    fun getActiveQuotaTelemetryJson(ep: ModelEndpoint): JSONObject {
+        val mk = modelMetricKey(ep.providerId, ep.model)
+        val customQuotaTotal = prefs.getLong("mq_custom_total_$mk", 0L)
+        val hdrTotal = prefs.getLong("mq_hdr_total_$mk", 0L)
+        val hdrRem = prefs.getLong("mq_hdr_rem_$mk", -1L)
+        val trackedQuotaUsed = prefs.getLong("mq_used_$mk", 0L)
+        val liveTotalLabel = prefs.getString("mq_live_total_label_$mk", "").orEmpty()
+        val liveRemLabel = prefs.getString("mq_live_rem_label_$mk", "").orEmpty()
+        val liveRemPct = prefs.getInt("mq_live_rem_pct_$mk", -1)
+        val source = prefs.getString("mq_source_$mk", "").orEmpty()
+
+        val quotaJson = if (liveTotalLabel.isNotBlank() && liveRemLabel.isNotBlank() && liveRemPct >= 0 && customQuotaTotal <= 0L) {
+            val usedPct = (100 - liveRemPct).coerceIn(0, 100)
+            val level = when {
+                usedPct <= 50 -> "green"
+                usedPct <= 80 -> "amber"
+                else -> "red"
+            }
+            JSONObject().apply {
+                put("total", 0L)
+                put("used", 0L)
+                put("remaining", 0L)
+                put("totalText", liveTotalLabel)
+                put("remainingText", liveRemLabel)
+                put("usedPct", usedPct)
+                put("remainingPct", liveRemPct)
+                put("level", level)
+                put("source", source.ifBlank { "api" })
+                put("unit", "live")
+            }
+        } else {
+            val totalTok = when {
+                customQuotaTotal > 0L -> customQuotaTotal
+                hdrTotal > 0L -> hdrTotal
+                else -> ModelQuotaEngine.defaultQuotaTokens(ep.providerId)
+            }
+            val usedTok = if (customQuotaTotal <= 0L && hdrTotal > 0L && hdrRem >= 0L) {
+                (hdrTotal - hdrRem).coerceAtLeast(0L)
+            } else {
+                trackedQuotaUsed
+            }
+            val m = ModelQuotaEngine.computeUsageMetrics(totalTok, usedTok)
+            JSONObject().apply {
+                put("total", m.total)
+                put("used", m.used)
+                put("remaining", m.remaining)
+                put("totalText", ModelQuotaEngine.formatCompactCount(m.total))
+                put("remainingText", ModelQuotaEngine.formatCompactCount(m.remaining))
+                put("usedPct", m.usedPct)
+                put("remainingPct", m.remainingPct)
+                put("level", m.level)
+                put("source", if (customQuotaTotal > 0L) "custom" else if (hdrTotal > 0L) "header" else "tracked")
+                put("unit", "tokens")
+            }
+        }
+
+        val customCtxTotal = prefs.getLong("mctx_custom_total_$mk", 0L)
+        val ctxTotal = if (customCtxTotal > 0L) customCtxTotal else ModelQuotaEngine.inferContextWindowTokens(ep.model)
+        val ctxUsed = prefs.getLong("mctx_used_$mk", 0L)
+        val cm = ModelQuotaEngine.computeUsageMetrics(ctxTotal, ctxUsed)
+        val contextJson = JSONObject().apply {
+            put("total", cm.total)
+            put("used", cm.used)
+            put("remaining", cm.remaining)
+            put("totalText", ModelQuotaEngine.formatCompactCount(cm.total))
+            put("remainingText", ModelQuotaEngine.formatCompactCount(cm.remaining))
+            put("usedPct", cm.usedPct)
+            put("remainingPct", cm.remainingPct)
+            put("level", cm.level)
+        }
+
+        return JSONObject().apply {
+            put("model", ep.model)
+            put("providerId", ep.providerId)
+            put("quota", quotaJson)
+            put("context", contextJson)
+        }
     }
 
     fun getTelemetryJson(): JSONObject {

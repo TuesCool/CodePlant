@@ -4,6 +4,22 @@
 
 ---
 
+## v1.7.0 (Build 24) · 2026-12-09
+
+### 用户原始核心想法与 MISC `toolbox` + 标题栏实时模型额度/Context 监控落地
+1. **标题栏模型行实时显示额度与上下文（Total / Rem % + 红绿变色）**：
+   - 在顶部模型行 `#topMeta` 同步展示当前主模型与两枚实时英文徽章：**`Total <X> · Rem <Y> (<P>%)`** 与 **`Context Total <X> · Rem <Y> (<P>%)`**。
+   - 根据使用占比动态变色：**绿色**（已用 `≤ 50%`）、**琥珀色**（已用 `51%–80%`）、**红色**（已用 `> 80%`）；点击标题栏模型行可弹出监控抽屉实时探测 DeepSeek / OpenRouter / SiliconFlow 等余额、自定义 Token 上限或一键清零统计（[ModelQuotaEngine.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/ModelQuotaEngine.kt)）。
+2. **新增 `设置 → 📦 MISC → 🧰 toolbox`（全量第 26 个可自由迁移/排序折叠项）**：
+   - **🔗 链接整篇梳理（文字 + 图形 + 链接）**：[ArticleExtractorEngine.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/toolbox/ArticleExtractorEngine.kt) 抓取任意文章链接，解析标题/作者/层级大纲/Markdown 正文/文中全部去重图片（支持画廊预览、原图跳转与**单图一键 OCR 识字**）与文中全部去重引用链接（可直达或一键加入「信息源」），支持大模型深度总结及一键导出 Word/PDF/检索库。
+   - **🎙️ 语音转文字 & 🔍 图片文字提取（OCR）**：集成原生实时麦克风 `SpeechRecognizer` + 系统听写弹窗兜底 + 音频文件转写（Whisper / GLM-ASR）；集成离线中文 ML Kit（`text-recognition-chinese`）+ 大模型多模态识图双引擎 OCR。
+   - **🌐 文字翻译**：支持大模型高精度翻译与零 Key 免费接口双轨（中/英/日/韩/法/德/俄），译文可一键复制或转 PDF/Word。
+   - **📄 PDF / MD / Word(.docx) / CSV 相互转换**：纯 Kotlin OOXML 读写 [DocxCodec.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/toolbox/DocxCodec.kt)、[DocumentConverterEngine.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/toolbox/DocumentConverterEngine.kt) + PDFBox 文本提取（扫描件 PDF 自动降级为 `PdfRenderer` + ML Kit 逐页 OCR）+ Android `PdfDocument` A4 排版输出。
+   - **🎞️ 图片转 GIF & 📑 图片转 PDF**：纯 Kotlin GIF89a 编码器 [AnimatedGifEncoder.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/toolbox/AnimatedGifEncoder.kt) 与安全降采样 PDF 拼图导出，并支持在产物库一键打开、分享或导出至系统 `Download/CodePlant/`。
+   - **🤖 接入大模型操作 Toolbox**：端侧 Agent 新增 `toolbox_parse_article`、`toolbox_translate`、`toolbox_convert_doc`、`toolbox_list_outputs` 四大原生工具，可在底部指令框直接让大模型帮你梳理链接、翻译并导出文件。
+
+---
+
 ## v1.6.3 (Build 23) · 2026-12-07
 
 ### 用户原始核心想法与全量折叠项自由迁移 + 逾期待办/今日排期默认收入 MISC

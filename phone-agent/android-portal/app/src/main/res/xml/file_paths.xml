@@ -2,6 +2,8 @@
 <paths>
     <files-path name="updates" path="updates/" />
     <files-path name="qq_vault" path="qq_vault/" />
+    <files-path name="toolbox_out" path="toolbox_out/" />
     <cache-path name="cache_updates" path="updates/" />
+    <cache-path name="toolbox_pick" path="toolbox_pick/" />
     <external-path name="external_files" path="." />
 </paths>

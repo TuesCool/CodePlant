@@ -14,8 +14,10 @@
 -keep class com.codeplant.portal.service.** { *; }
 -keep class com.codeplant.portal.qq.** { *; }
 -keep class com.codeplant.portal.engine.** { *; }
+-keep class com.codeplant.portal.toolbox.** { *; }
+-keep class com.tom_roush.pdfbox.** { *; }
 
-# Suppress optional JVM runtime warnings from OkHttp / Coroutines
+# Suppress optional JVM runtime warnings from OkHttp / Coroutines / PDFBox / MLKit
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn org.conscrypt.**
@@ -23,3 +25,9 @@
 -dontwarn org.openjsse.**
 -dontwarn javax.annotation.**
 -dontwarn kotlinx.coroutines.**
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn com.tom_roush.fontbox.**
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**

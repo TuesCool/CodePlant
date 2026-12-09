@@ -12,7 +12,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -23,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -36,7 +41,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 
 /**
  * CodePlant Standalone Desktop APK Host.
@@ -50,6 +58,72 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var runtime: NativeAgentRuntime
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var pendingSttStartAfterPerm = false
+
+    private val micPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && pendingSttStartAfterPerm) {
+            pendingSttStartAfterPerm = false
+            startLiveSpeechRecognition()
+        } else if (!granted) {
+            pendingSttStartAfterPerm = false
+            pushEventToWeb(
+                "toolbox_stt",
+                JSONObject().put("state", "error").put("error", "未授予麦克风录音权限，可在系统设置开启或改用「导入音频文件」"),
+            )
+        }
+    }
+
+    private val speechIntentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+        val txt = matches?.firstOrNull().orEmpty().trim()
+        if (txt.isNotBlank()) {
+            pushEventToWeb("toolbox_stt", JSONObject().put("state", "final").put("text", txt))
+        } else {
+            pushEventToWeb("toolbox_stt", JSONObject().put("state", "idle").put("text", ""))
+        }
+    }
+
+    private val toolboxPickImagesLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNullOrEmpty()) return@registerForActivityResult
+        uiScope.launch {
+            val arr = JSONArray()
+            uris.take(40).forEachIndexed { idx, uri ->
+                copyUriToToolboxPick(uri, "img_${System.currentTimeMillis()}_$idx")?.let { f ->
+                    arr.put(JSONObject().put("name", f.name).put("path", f.absolutePath).put("sizeBytes", f.length()))
+                }
+            }
+            pushEventToWeb("toolbox_images_picked", JSONObject().put("files", arr))
+        }
+    }
+
+    private val toolboxPickDocLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        uiScope.launch {
+            copyUriToToolboxPick(uri, "doc_${System.currentTimeMillis()}")?.let { f ->
+                pushEventToWeb(
+                    "toolbox_doc_picked",
+                    JSONObject()
+                        .put("name", f.name)
+                        .put("path", f.absolutePath)
+                        .put("ext", f.extension.lowercase())
+                        .put("sizeBytes", f.length()),
+                )
+            }
+        }
+    }
+
+    private val toolboxPickAudioLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        uiScope.launch {
+            copyUriToToolboxPick(uri, "audio_${System.currentTimeMillis()}")?.let { f ->
+                pushEventToWeb(
+                    "toolbox_audio_picked",
+                    JSONObject().put("name", f.name).put("path", f.absolutePath).put("sizeBytes", f.length()),
+                )
+            }
+        }
+    }
 
     private val qqSafPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -150,6 +224,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
         runtime.setEventSink(null)
         uiScope.cancel()
         webView.destroy()
@@ -569,6 +645,119 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             "model.test" -> runtime.llm.testEndpoint(p.optString("role", "primary"))
+            "model.probeQuota" -> runtime.llm.probeLiveQuota(p.optString("role", "primary"))
+            "model.setQuotaConfig" -> {
+                val role = p.optString("role", "primary")
+                val ep = runtime.cfg.getEndpoint(role)
+                val qt = p.optLong("quotaTotal", 0L).takeIf { it > 0L }
+                val ct = p.optLong("contextTotal", 0L).takeIf { it > 0L }
+                runtime.cfg.setCustomModelQuota(ep.providerId, ep.model, qt, ct)
+                JSONObject().put("ok", true).put("quota", runtime.cfg.getActiveQuotaTelemetryJson(ep))
+            }
+            "model.resetQuota" -> {
+                val role = p.optString("role", "primary")
+                val ep = runtime.cfg.getEndpoint(role)
+                runtime.cfg.resetModelUsage(ep.providerId, ep.model, p.optBoolean("contextOnly", false))
+                JSONObject().put("ok", true).put("quota", runtime.cfg.getActiveQuotaTelemetryJson(ep))
+            }
+
+            // MISC -> toolbox (v1.7.0)
+            "toolbox.sttStart" -> {
+                runOnUiThread { startLiveSpeechRecognition() }
+                JSONObject().put("ok", true)
+            }
+            "toolbox.sttStop" -> {
+                runOnUiThread { stopLiveSpeechRecognition() }
+                JSONObject().put("ok", true)
+            }
+            "toolbox.pickAudio" -> {
+                runOnUiThread { runCatching { toolboxPickAudioLauncher.launch(arrayOf("audio/*")) } }
+                JSONObject().put("ok", true)
+            }
+            "toolbox.transcribeAudio" -> {
+                val path = p.optString("path").trim()
+                val f = resolvePickedToolboxFile(path)
+                    ?: return JSONObject().put("ok", false).put("error", "请先选择音频文件（mp3/wav/m4a/ogg）")
+                runtime.llm.transcribeAudioFile(f)
+            }
+            "toolbox.pickImages" -> {
+                runOnUiThread { runCatching { toolboxPickImagesLauncher.launch(arrayOf("image/*")) } }
+                JSONObject().put("ok", true)
+            }
+            "toolbox.ocrFile" -> {
+                val f = resolvePickedToolboxFile(p.optString("path").trim())
+                    ?: return JSONObject().put("ok", false).put("error", "请先选择图片文件")
+                runtime.toolbox.ocrImageFile(f, p.optString("engine", "offline"))
+            }
+            "toolbox.ocrUrl" -> runtime.toolbox.ocrImageUrl(
+                imageUrl = p.optString("url"),
+                engine = p.optString("engine", "offline"),
+            )
+            "toolbox.translate" -> runtime.toolbox.translateText(
+                text = p.optString("text"),
+                targetLang = p.optString("targetLang", "zh"),
+                sourceLang = p.optString("sourceLang", "auto"),
+                preferLlm = p.optBoolean("preferLlm", true),
+            )
+            "toolbox.pickDoc" -> {
+                runOnUiThread {
+                    runCatching {
+                        toolboxPickDocLauncher.launch(
+                            arrayOf(
+                                "application/pdf",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "text/*",
+                                "*/*",
+                            ),
+                        )
+                    }
+                }
+                JSONObject().put("ok", true)
+            }
+            "toolbox.convertDoc" -> {
+                val path = p.optString("path").trim()
+                val f = if (path.isNotBlank()) resolvePickedToolboxFile(path) else null
+                runtime.toolbox.convertDocument(
+                    inputFile = f,
+                    rawText = p.optString("rawText"),
+                    sourceFormat = p.optString("sourceFormat", "md"),
+                    targetFormat = p.optString("targetFormat", "pdf"),
+                    baseName = p.optString("baseName"),
+                )
+            }
+            "toolbox.imagesToGif" -> {
+                val pathsArr = p.optJSONArray("paths") ?: JSONArray()
+                val files = (0 until pathsArr.length()).mapNotNull { resolvePickedToolboxFile(pathsArr.optString(it)) }
+                runtime.toolbox.imagesToGif(
+                    imageFiles = files,
+                    delayMs = p.optInt("delayMs", 550),
+                    maxEdge = p.optInt("maxEdge", 640),
+                    baseName = p.optString("baseName", "toolbox_gif"),
+                )
+            }
+            "toolbox.imagesToPdf" -> {
+                val pathsArr = p.optJSONArray("paths") ?: JSONArray()
+                val files = (0 until pathsArr.length()).mapNotNull { resolvePickedToolboxFile(pathsArr.optString(it)) }
+                runtime.toolbox.imagesToPdf(
+                    imageFiles = files,
+                    pageMode = p.optString("pageMode", "a4"),
+                    baseName = p.optString("baseName", "toolbox_pdf"),
+                )
+            }
+            "toolbox.parseArticle" -> runtime.toolbox.parseArticleUrl(
+                url = p.optString("url"),
+                withAiSummary = p.optBoolean("withAiSummary", false),
+            )
+            "toolbox.aiProcess" -> runtime.toolbox.aiProcessText(
+                text = p.optString("text"),
+                mode = p.optString("mode", "summary"),
+                customPrompt = p.optString("customPrompt"),
+            )
+            "toolbox.listOutputs" -> JSONObject().put("ok", true).put("files", runtime.toolbox.listOutputFiles())
+            "toolbox.deleteOutput" -> JSONObject().put("ok", runtime.toolbox.deleteOutputFile(p.optString("fileName")))
+            "toolbox.exportDownload" -> runtime.toolbox.exportToDownloads(p.optString("fileName"))
+            "toolbox.openFile" -> openOrShareToolboxFile(p.optString("fileName"), shareMode = false)
+            "toolbox.shareFile" -> openOrShareToolboxFile(p.optString("fileName"), shareMode = true)
             "knowledge.get" -> JSONObject()
                 .put("ok", true)
                 .put("updates", runtime.knowledge.getUpdatesForModel(p.optString("providerId"), p.optString("modelId")))
@@ -889,6 +1078,140 @@ class MainActivity : AppCompatActivity() {
         dialog.setOnCancelListener { runCatching { browserWeb.destroy() } }
         dialog.show()
         navigateRaw(initialUrl)
+    }
+
+    private fun copyUriToToolboxPick(uri: Uri, fallbackPrefix: String): File? = runCatching {
+        var displayName = ""
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) displayName = c.getString(0).orEmpty()
+        }
+        val cleanName = displayName.replace(Regex("[^a-zA-Z0-9.\\u4e00-\\u9fa5_-]+"), "_").ifBlank { fallbackPrefix }
+        val dst = File(runtime.toolbox.pickCacheDir, "${System.currentTimeMillis()}_$cleanName")
+        contentResolver.openInputStream(uri)?.use { ins ->
+            FileOutputStream(dst).use { out -> ins.copyTo(out) }
+        } ?: return@runCatching null
+        dst
+    }.getOrNull()
+
+    private fun resolvePickedToolboxFile(path: String): File? {
+        if (path.isBlank()) return null
+        val f = File(path)
+        val pickCanon = runtime.toolbox.pickCacheDir.canonicalPath
+        val outCanon = runtime.toolbox.outputDir.canonicalPath
+        val fCanon = runCatching { f.canonicalPath }.getOrNull() ?: return null
+        return if (f.exists() && (fCanon.startsWith(pickCanon) || fCanon.startsWith(outCanon))) f else null
+    }
+
+    private fun openOrShareToolboxFile(fileName: String, shareMode: Boolean): JSONObject {
+        val f = runtime.toolbox.resolveOutputFile(fileName)
+            ?: return JSONObject().put("ok", false).put("error", "未找到文件：$fileName")
+        val mime = when (f.extension.lowercase()) {
+            "pdf" -> "application/pdf"
+            "gif" -> "image/gif"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "csv" -> "text/csv"
+            else -> "text/plain"
+        }
+        return runCatching {
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
+            runOnUiThread {
+                val intent = if (shareMode) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = mime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, mime)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                startActivity(if (shareMode) Intent.createChooser(intent, "分享：${f.name}") else intent)
+            }
+            JSONObject().put("ok", true)
+        }.getOrElse { e ->
+            JSONObject().put("ok", false).put("error", "无法打开或分享文件：${e.message}")
+        }
+    }
+
+    private fun startLiveSpeechRecognition() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingSttStartAfterPerm = true
+            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            pushEventToWeb("toolbox_stt", JSONObject().put("state", "perm").put("text", ""))
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            launchSpeechIntentFallback()
+            return
+        }
+        runCatching {
+            speechRecognizer?.destroy()
+            val sr = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = sr
+            sr.setRecognitionListener(
+                object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        pushEventToWeb("toolbox_stt", JSONObject().put("state", "listening"))
+                    }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val txt = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        if (txt.isNotBlank()) {
+                            pushEventToWeb("toolbox_stt", JSONObject().put("state", "partial").put("text", txt))
+                        }
+                    }
+                    override fun onResults(results: Bundle?) {
+                        val txt = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        pushEventToWeb("toolbox_stt", JSONObject().put("state", "final").put("text", txt))
+                    }
+                    override fun onError(error: Int) {
+                        val msg = when (error) {
+                            SpeechRecognizer.ERROR_NO_MATCH -> "未听清语音，请靠近麦克风重试"
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "系统语音服务网络超时（小米手机可在设置开启离线语音包或导入音频转写）"
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "缺少录音权限"
+                            else -> "系统语音识别错误码 $error（已尝试切换系统听写弹窗或改用音频文件转写）"
+                        }
+                        pushEventToWeb("toolbox_stt", JSONObject().put("state", "error").put("error", msg))
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                },
+            )
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            sr.startListening(intent)
+        }.onFailure {
+            launchSpeechIntentFallback()
+        }
+    }
+
+    private fun stopLiveSpeechRecognition() {
+        runCatching { speechRecognizer?.stopListening() }
+        pushEventToWeb("toolbox_stt", JSONObject().put("state", "stopped"))
+    }
+
+    private fun launchSpeechIntentFallback() {
+        runCatching {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "请开始说话...")
+            }
+            speechIntentLauncher.launch(intent)
+        }.onFailure {
+            pushEventToWeb(
+                "toolbox_stt",
+                JSONObject().put("state", "error").put("error", "当前设备未安装系统语音识别服务，请使用「导入音频文件(大模型ASR)」转写"),
+            )
+        }
     }
 
     private fun openAppDetails() {

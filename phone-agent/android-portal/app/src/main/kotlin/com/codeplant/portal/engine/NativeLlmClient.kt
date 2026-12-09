@@ -6,12 +6,15 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -177,18 +180,21 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
                 val msg = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                     ?: return@withContext LlmCallResult(ok = false, error = "模型响应缺少 choices[0].message")
                 val usage = json.optJSONObject("usage")
-                val inputTok = usage?.optInt("prompt_tokens", 0) ?: 0
-                val outTok = usage?.optInt("completion_tokens", 0) ?: 0
+                val rawIn = usage?.optInt("prompt_tokens", 0) ?: 0
+                val rawOut = usage?.optInt("completion_tokens", 0) ?: 0
+                val replyTxt = msg.optString("content", "").trim()
+                val inputTok = if (rawIn > 0) rawIn else ModelQuotaEngine.estimateTokens(messages.toString())
+                val outTok = if (rawOut > 0) rawOut else ModelQuotaEngine.estimateTokens(replyTxt)
                 val cacheHit = usage?.optInt("prompt_cache_hit_tokens", -1)?.takeIf { it >= 0 }
                     ?: usage?.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens", 0)
                     ?: 0
-                if (inputTok + outTok + cacheHit > 0) {
-                    cfg.recordTokenUsage(inputTok, cacheHit, outTok)
-                }
+                val hdrLimit = resp.header("x-ratelimit-limit-tokens")?.toLongOrNull()
+                val hdrRem = resp.header("x-ratelimit-remaining-tokens")?.toLongOrNull()
+                cfg.recordModelUsage(ep.providerId, ep.model, inputTok, outTok, cacheHit, hdrLimit, hdrRem)
                 return@withContext LlmCallResult(
                     ok = true,
                     message = msg,
-                    text = msg.optString("content", "").trim(),
+                    text = replyTxt,
                     toolCalls = msg.optJSONArray("tool_calls"),
                     usedEndpointName = "${ep.providerId}/${ep.model}",
                     inputTokens = inputTok,
@@ -250,5 +256,180 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
             .put(JSONObject().put("role", "user").put("content", contentArr))
         val res = callEndpoint(visionEp, msgs, null, 600)
         return if (res.ok) res.text else "(视觉识别失败: ${res.error})"
+    }
+
+    suspend fun ocrImageWithVision(imageBase64: String, mimeType: String = "image/jpeg"): JSONObject {
+        val visionEp = buildRoutingQueue().firstOrNull { it.supportsImages }
+            ?: return JSONObject().put("ok", false).put(
+                "error",
+                "未配置支持识图的模型（如 glm-4.6v-flash / gemini-flash / qwen-vl / gpt-4o），请切换到本地离线 OCR 或在设置配置识图模型。",
+            )
+        val contentArr = JSONArray()
+            .put(
+                JSONObject().put("type", "text").put(
+                    "text",
+                    "请精准提取图片中的全部文字、表格、公式与关键数据，保持原有段落与列表结构直接输出，不要多余解释。",
+                ),
+            )
+            .put(
+                JSONObject().put("type", "image_url").put(
+                    "image_url",
+                    JSONObject().put("url", "data:$mimeType;base64,$imageBase64"),
+                ),
+            )
+        val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", contentArr))
+        val res = callEndpoint(visionEp, msgs, null, 2048)
+        return JSONObject()
+            .put("ok", res.ok)
+            .put("text", res.text)
+            .put("model", res.usedEndpointName)
+            .put("error", res.error)
+    }
+
+    suspend fun transcribeAudioFile(audioFile: File): JSONObject = withContext(Dispatchers.IO) {
+        val queue = buildRoutingQueue()
+        val ep = queue.firstOrNull {
+            it.providerId in setOf("openai", "bigmodel-free")
+        } ?: queue.firstOrNull()
+            ?: return@withContext JSONObject().put("ok", false).put("error", "尚未配置可用模型 API Key，请先在设置中配置或使用「麦克风实时语音转文字」")
+
+        val base = ep.baseUrl.trim().trimEnd('/')
+        val asrUrl = when {
+            base.endsWith("/audio/transcriptions") -> base
+            base.endsWith("/v1") || base.endsWith("/v4") -> "$base/audio/transcriptions"
+            else -> "$base/v1/audio/transcriptions"
+        }
+        val asrModel = if (ep.providerId == "bigmodel-free") "glm-asr" else "whisper-1"
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("model", asrModel)
+            .addFormDataPart(
+                "file",
+                audioFile.name,
+                audioFile.asRequestBody("application/octet-stream".toMediaType()),
+            )
+            .build()
+        val req = Request.Builder()
+            .url(asrUrl)
+            .header("Authorization", "Bearer ${ep.apiKey}")
+            .post(body)
+            .build()
+
+        runCatching {
+            http.newCall(req).awaitCancellable().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@use JSONObject().put("ok", false)
+                        .put("error", "音频转写接口返回 HTTP ${resp.code}：${raw.take(200)}（建议改用「实时麦克风听写」）")
+                }
+                val text = runCatching { JSONObject(raw).optString("text") }.getOrDefault("").ifBlank { raw }
+                JSONObject().put("ok", true).put("text", text.trim()).put("model", "${ep.providerId}/$asrModel")
+            }
+        }.getOrElse { e ->
+            JSONObject().put("ok", false).put("error", "音频转写异常：${e.message}")
+        }
+    }
+
+    suspend fun probeLiveQuota(role: String = "primary"): JSONObject = withContext(Dispatchers.IO) {
+        val ep = cfg.getEndpoint(role)
+        if (ep.apiKey.isBlank()) {
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("quota", cfg.getActiveQuotaTelemetryJson(ep))
+                .put("message", "当前未填写 API Key，显示为本地估算上下文与额度")
+        }
+
+        val lowerUrl = ep.baseUrl.lowercase()
+        val pid = ep.providerId.lowercase()
+        val probeRes: JSONObject? = runCatching {
+            when {
+                pid == "deepseek-official" || lowerUrl.contains("api.deepseek.com") -> {
+                    val req = Request.Builder()
+                        .url("https://api.deepseek.com/user/balance")
+                        .header("Authorization", "Bearer ${ep.apiKey}")
+                        .get()
+                        .build()
+                    http.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val j = JSONObject(resp.body?.string().orEmpty())
+                        val info = j.optJSONArray("balance_infos")?.optJSONObject(0) ?: return@use null
+                        val cur = info.optString("currency", "CNY")
+                        val totalBal = info.optString("total_balance", "0")
+                        val granted = info.optString("granted_balance", "0").toDoubleOrNull() ?: 0.0
+                        val topped = info.optString("topped_up_balance", "0").toDoubleOrNull() ?: 0.0
+                        val totalNum = totalBal.toDoubleOrNull() ?: (granted + topped)
+                        val baseline = if (totalNum > 10.0) totalNum else 10.0
+                        val pct = ((totalNum * 100.0) / baseline).toInt().coerceIn(0, 100)
+                        val sym = if (cur == "USD") "$" else "¥"
+                        cfg.saveLiveQuotaSnapshot(
+                            providerId = ep.providerId,
+                            model = ep.model,
+                            totalLabel = "${sym}${String.format("%.2f", baseline)}",
+                            remainingLabel = "${sym}$totalBal",
+                            remainingPct = pct,
+                            source = "deepseek_api",
+                        )
+                        JSONObject().put("ok", true).put("message", "✅ 已刷新 DeepSeek 实时余额：$sym$totalBal $cur")
+                    }
+                }
+                lowerUrl.contains("openrouter.ai") -> {
+                    val req = Request.Builder()
+                        .url("https://openrouter.ai/api/v1/key")
+                        .header("Authorization", "Bearer ${ep.apiKey}")
+                        .get()
+                        .build()
+                    http.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: return@use null
+                        val limit = data.optDouble("limit", -1.0)
+                        val rem = data.optDouble("limit_remaining", -1.0)
+                        if (limit > 0 && rem >= 0) {
+                            val pct = ((rem * 100.0) / limit).toInt().coerceIn(0, 100)
+                            cfg.saveLiveQuotaSnapshot(
+                                providerId = ep.providerId,
+                                model = ep.model,
+                                totalLabel = "$${String.format("%.2f", limit)}",
+                                remainingLabel = "$${String.format("%.2f", rem)}",
+                                remainingPct = pct,
+                                source = "openrouter_api",
+                            )
+                            JSONObject().put("ok", true).put("message", "✅ 已刷新 OpenRouter 余额：$${String.format("%.2f", rem)} / $${String.format("%.2f", limit)}")
+                        } else null
+                    }
+                }
+                lowerUrl.contains("siliconflow") -> {
+                    val req = Request.Builder()
+                        .url("https://api.siliconflow.cn/v1/user/info")
+                        .header("Authorization", "Bearer ${ep.apiKey}")
+                        .get()
+                        .build()
+                    http.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data") ?: return@use null
+                        val bal = data.optString("totalBalance", data.optString("balance", "")).toDoubleOrNull() ?: return@use null
+                        val base = if (bal > 14.0) bal else 14.0
+                        val pct = ((bal * 100.0) / base).toInt().coerceIn(0, 100)
+                        cfg.saveLiveQuotaSnapshot(
+                            providerId = ep.providerId,
+                            model = ep.model,
+                            totalLabel = "¥${String.format("%.2f", base)}",
+                            remainingLabel = "¥${String.format("%.2f", bal)}",
+                            remainingPct = pct,
+                            source = "siliconflow_api",
+                        )
+                        JSONObject().put("ok", true).put("message", "✅ 已刷新 SiliconFlow 余额：¥${String.format("%.2f", bal)}")
+                    }
+                }
+                else -> null
+            }
+        }.getOrNull()
+
+        if (probeRes != null) {
+            return@withContext probeRes.put("quota", cfg.getActiveQuotaTelemetryJson(ep))
+        }
+        JSONObject()
+            .put("ok", true)
+            .put("quota", cfg.getActiveQuotaTelemetryJson(ep))
+            .put("message", "当前服务商（${ep.providerId}）无公开余额查询接口，已按每次响应头与实际 Token 消耗实时追踪（可在面板自定义额度上限）。")
     }
 }
