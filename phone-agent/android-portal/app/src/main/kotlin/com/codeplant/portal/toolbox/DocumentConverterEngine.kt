@@ -33,7 +33,7 @@ object DocumentConverterEngine {
             }
 
             // Markdown table
-            if (trimmed.startsWith("|") && trimmed.contains("|", startIndex = 1)) {
+            if (trimmed.startsWith("|") && trimmed.indexOf('|', 1) > 0) {
                 flushPara()
                 val rows = mutableListOf<List<String>>()
                 while (i < lines.size) {
