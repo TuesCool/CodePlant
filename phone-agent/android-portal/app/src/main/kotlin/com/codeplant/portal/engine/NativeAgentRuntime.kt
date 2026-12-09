@@ -14,7 +14,6 @@ import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.codeplant.portal.BuildConfig
 import com.codeplant.portal.accessibility.PortalAccessibilityService
-import com.codeplant.portal.accessibility.SwipeGesturePlanner
 import com.codeplant.portal.accessibility.SwipePlan
 import com.codeplant.portal.notification.NativeNotifier
 import com.codeplant.portal.notification.PortalNotificationListener
@@ -400,50 +399,7 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
 
     private fun buildSwipePlanFromArgs(a11y: PortalAccessibilityService, args: JSONObject): SwipePlan {
         val (w, h) = a11y.screenDims()
-        val ptsArr = args.optJSONArray("points")
-        val ptsList = if (ptsArr != null && ptsArr.length() > 0) {
-            buildList {
-                for (i in 0 until ptsArr.length()) {
-                    when (val el = ptsArr.opt(i)) {
-                        is JSONObject -> if (el.has("x") && el.has("y")) add(el.optDouble("x") to el.optDouble("y"))
-                        is JSONArray -> if (el.length() >= 2) add(el.optDouble(0) to el.optDouble(1))
-                    }
-                }
-            }
-        } else null
-        return SwipeGesturePlanner.plan(
-            screenWidth = w,
-            screenHeight = h,
-            direction = args.optString("direction").ifBlank { null },
-            distance = if (args.has("distance")) args.optDouble("distance") else null,
-            anchorX = if (args.has("anchorX")) args.optDouble("anchorX") else null,
-            anchorY = if (args.has("anchorY")) args.optDouble("anchorY") else null,
-            startX = when {
-                args.has("startX") -> args.optDouble("startX")
-                args.has("x1") -> args.optDouble("x1")
-                else -> null
-            },
-            startY = when {
-                args.has("startY") -> args.optDouble("startY")
-                args.has("y1") -> args.optDouble("y1")
-                else -> null
-            },
-            endX = when {
-                args.has("endX") -> args.optDouble("endX")
-                args.has("x2") -> args.optDouble("x2")
-                else -> null
-            },
-            endY = when {
-                args.has("endY") -> args.optDouble("endY")
-                args.has("y2") -> args.optDouble("y2")
-                else -> null
-            },
-            points = ptsList,
-            coordSpace = args.optString("coordSpace", "norm"),
-            durationMs = args.optLong("durationMs", 320L),
-            repeat = args.optInt("repeat", 1),
-            pauseBetweenMs = args.optLong("pauseBetweenMs", 220L),
-        )
+        return PortalAccessibilityService.parseAndPlanSwipe(w, h, args)
     }
 
     suspend fun executeDirectSwipe(args: JSONObject): JSONObject {

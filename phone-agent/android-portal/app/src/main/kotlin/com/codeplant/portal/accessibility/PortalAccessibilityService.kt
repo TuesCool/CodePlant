@@ -718,50 +718,7 @@ class PortalAccessibilityService : AccessibilityService() {
                 }
                 "swipe" -> {
                     val (sw, sh) = screenDims()
-                    val ptsArr = st.optJSONArray("points")
-                    val ptsList = if (ptsArr != null && ptsArr.length() > 0) {
-                        buildList {
-                            for (pi in 0 until ptsArr.length()) {
-                                when (val el = ptsArr.opt(pi)) {
-                                    is org.json.JSONObject -> if (el.has("x") && el.has("y")) add(el.optDouble("x") to el.optDouble("y"))
-                                    is JSONArray -> if (el.length() >= 2) add(el.optDouble(0) to el.optDouble(1))
-                                }
-                            }
-                        }
-                    } else null
-                    val plan = SwipeGesturePlanner.plan(
-                        screenWidth = sw,
-                        screenHeight = sh,
-                        direction = st.optString("direction").ifBlank { null },
-                        distance = if (st.has("distance")) st.optDouble("distance") else null,
-                        anchorX = if (st.has("anchorX")) st.optDouble("anchorX") else null,
-                        anchorY = if (st.has("anchorY")) st.optDouble("anchorY") else null,
-                        startX = when {
-                            st.has("startX") -> st.optDouble("startX")
-                            st.has("x1") -> st.optDouble("x1")
-                            else -> null
-                        },
-                        startY = when {
-                            st.has("startY") -> st.optDouble("startY")
-                            st.has("y1") -> st.optDouble("y1")
-                            else -> null
-                        },
-                        endX = when {
-                            st.has("endX") -> st.optDouble("endX")
-                            st.has("x2") -> st.optDouble("x2")
-                            else -> null
-                        },
-                        endY = when {
-                            st.has("endY") -> st.optDouble("endY")
-                            st.has("y2") -> st.optDouble("y2")
-                            else -> null
-                        },
-                        points = ptsList,
-                        coordSpace = st.optString("coordSpace", "norm"),
-                        durationMs = st.optLong("durationMs", 320L),
-                        repeat = st.optInt("repeat", 1),
-                        pauseBetweenMs = st.optLong("pauseBetweenMs", 220L),
-                    )
+                    val plan = parseAndPlanSwipe(sw, sh, st)
                     val ok = if (plan.ok) swipePath(plan.waypoints, plan.durationMs, plan.repeat, plan.pauseBetweenMs) else false
                     trace.add("swipe(${if (plan.ok) plan.summary else plan.error}): $ok")
                     if (!ok && !st.optBoolean("optional", false)) {
@@ -1021,5 +978,58 @@ class PortalAccessibilityService : AccessibilityService() {
             private set
 
         fun isConnected(): Boolean = instance != null
+
+        /** Shared JSON -> SwipePlan parser used by both NativeAgentRuntime and macro steps. */
+        fun parseAndPlanSwipe(screenWidth: Int, screenHeight: Int, args: org.json.JSONObject): SwipePlan {
+            val ptsArr = args.optJSONArray("points")
+            var ptsList: List<Pair<Double, Double>>? = null
+            if (ptsArr != null && ptsArr.length() > 0) {
+                val parsed = ArrayList<Pair<Double, Double>>(ptsArr.length().coerceAtMost(32))
+                for (i in 0 until ptsArr.length().coerceAtMost(32)) {
+                    when (val el = ptsArr.opt(i)) {
+                        is org.json.JSONObject -> if (el.has("x") && el.has("y")) {
+                            parsed.add(Pair(el.optDouble("x"), el.optDouble("y")))
+                        }
+                        is JSONArray -> if (el.length() >= 2) {
+                            parsed.add(Pair(el.optDouble(0), el.optDouble(1)))
+                        }
+                    }
+                }
+                if (parsed.isNotEmpty()) ptsList = parsed
+            }
+            return SwipeGesturePlanner.plan(
+                screenWidth = screenWidth,
+                screenHeight = screenHeight,
+                direction = args.optString("direction").ifBlank { null },
+                distance = if (args.has("distance")) args.optDouble("distance") else null,
+                anchorX = if (args.has("anchorX")) args.optDouble("anchorX") else null,
+                anchorY = if (args.has("anchorY")) args.optDouble("anchorY") else null,
+                startX = when {
+                    args.has("startX") -> args.optDouble("startX")
+                    args.has("x1") -> args.optDouble("x1")
+                    else -> null
+                },
+                startY = when {
+                    args.has("startY") -> args.optDouble("startY")
+                    args.has("y1") -> args.optDouble("y1")
+                    else -> null
+                },
+                endX = when {
+                    args.has("endX") -> args.optDouble("endX")
+                    args.has("x2") -> args.optDouble("x2")
+                    else -> null
+                },
+                endY = when {
+                    args.has("endY") -> args.optDouble("endY")
+                    args.has("y2") -> args.optDouble("y2")
+                    else -> null
+                },
+                points = ptsList,
+                coordSpace = args.optString("coordSpace", "norm"),
+                durationMs = args.optLong("durationMs", 320L),
+                repeat = args.optInt("repeat", 1),
+                pauseBetweenMs = args.optLong("pauseBetweenMs", 220L),
+            )
+        }
     }
 }
