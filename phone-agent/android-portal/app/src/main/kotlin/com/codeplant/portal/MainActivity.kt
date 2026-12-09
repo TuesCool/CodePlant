@@ -600,7 +600,10 @@ class MainActivity : AppCompatActivity() {
                     model = p.optString("model"),
                     supportsImages = if (p.has("supportsImages")) p.optBoolean("supportsImages") else null,
                 )
-                JSONObject().put("ok", true).put("endpoint", ep.toMaskedJson())
+                JSONObject()
+                    .put("ok", true)
+                    .put("endpoint", ep.toMaskedJson())
+                    .put("quota", runtime.cfg.getActiveQuotaTelemetryJson(runtime.cfg.getCurrentlyActiveEndpoint()))
             }
             "model.save" -> {
                 val role = p.optString("role", "primary")
@@ -640,26 +643,27 @@ class MainActivity : AppCompatActivity() {
                         )
                         JSONObject()
                             .put("ok", true)
+                            .put("quota", runtime.cfg.getActiveQuotaTelemetryJson(runtime.cfg.getCurrentlyActiveEndpoint()))
                             .put("message", "配置已持久保存（$model），后续升级不会清空；建议点击「测试连通」加入智能优先队列。")
                     }
                 }
             }
             "model.test" -> runtime.llm.testEndpoint(p.optString("role", "primary"))
-            "model.probeQuota" -> runtime.llm.probeLiveQuota(p.optString("role", "primary"))
+            "model.probeQuota" -> runtime.llm.probeLiveQuota(p.optString("role", "active"))
             "model.setQuotaConfig" -> {
-                val role = p.optString("role", "primary")
-                val ep = runtime.cfg.getEndpoint(role)
+                val role = p.optString("role", "active")
+                val ep = if (role == "active") runtime.cfg.getCurrentlyActiveEndpoint() else runtime.cfg.getEndpoint(role)
                 val qt = p.optLong("quotaTotal", 0L).takeIf { it > 0L }
-                val ct = p.optLong("contextTotal", 0L).takeIf { it > 0L }
-                runtime.cfg.setCustomModelQuota(ep.providerId, ep.model, qt, ct)
+                runtime.cfg.setCustomModelQuota(ep.providerId, ep.model, qt, null)
                 JSONObject().put("ok", true).put("quota", runtime.cfg.getActiveQuotaTelemetryJson(ep))
             }
             "model.resetQuota" -> {
-                val role = p.optString("role", "primary")
-                val ep = runtime.cfg.getEndpoint(role)
-                runtime.cfg.resetModelUsage(ep.providerId, ep.model, p.optBoolean("contextOnly", false))
+                val role = p.optString("role", "active")
+                val ep = if (role == "active") runtime.cfg.getCurrentlyActiveEndpoint() else runtime.cfg.getEndpoint(role)
+                runtime.cfg.resetModelUsage(ep.providerId, ep.model, false)
                 JSONObject().put("ok", true).put("quota", runtime.cfg.getActiveQuotaTelemetryJson(ep))
             }
+            "a11y.swipe" -> runtime.executeDirectSwipe(p)
 
             // MISC -> toolbox (v1.7.0)
             "toolbox.sttStart" -> {

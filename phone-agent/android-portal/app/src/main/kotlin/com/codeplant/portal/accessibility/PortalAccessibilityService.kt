@@ -716,6 +716,58 @@ class PortalAccessibilityService : AccessibilityService() {
                     val ok = tap(st.optDouble("x").toFloat(), st.optDouble("y").toFloat(), 55L)
                     trace.add("tap: $ok")
                 }
+                "swipe" -> {
+                    val (sw, sh) = screenDims()
+                    val ptsArr = st.optJSONArray("points")
+                    val ptsList = if (ptsArr != null && ptsArr.length() > 0) {
+                        buildList {
+                            for (pi in 0 until ptsArr.length()) {
+                                when (val el = ptsArr.opt(pi)) {
+                                    is org.json.JSONObject -> if (el.has("x") && el.has("y")) add(el.optDouble("x") to el.optDouble("y"))
+                                    is JSONArray -> if (el.length() >= 2) add(el.optDouble(0) to el.optDouble(1))
+                                }
+                            }
+                        }
+                    } else null
+                    val plan = SwipeGesturePlanner.plan(
+                        screenWidth = sw,
+                        screenHeight = sh,
+                        direction = st.optString("direction").ifBlank { null },
+                        distance = if (st.has("distance")) st.optDouble("distance") else null,
+                        anchorX = if (st.has("anchorX")) st.optDouble("anchorX") else null,
+                        anchorY = if (st.has("anchorY")) st.optDouble("anchorY") else null,
+                        startX = when {
+                            st.has("startX") -> st.optDouble("startX")
+                            st.has("x1") -> st.optDouble("x1")
+                            else -> null
+                        },
+                        startY = when {
+                            st.has("startY") -> st.optDouble("startY")
+                            st.has("y1") -> st.optDouble("y1")
+                            else -> null
+                        },
+                        endX = when {
+                            st.has("endX") -> st.optDouble("endX")
+                            st.has("x2") -> st.optDouble("x2")
+                            else -> null
+                        },
+                        endY = when {
+                            st.has("endY") -> st.optDouble("endY")
+                            st.has("y2") -> st.optDouble("y2")
+                            else -> null
+                        },
+                        points = ptsList,
+                        coordSpace = st.optString("coordSpace", "norm"),
+                        durationMs = st.optLong("durationMs", 320L),
+                        repeat = st.optInt("repeat", 1),
+                        pauseBetweenMs = st.optLong("pauseBetweenMs", 220L),
+                    )
+                    val ok = if (plan.ok) swipePath(plan.waypoints, plan.durationMs, plan.repeat, plan.pauseBetweenMs) else false
+                    trace.add("swipe(${if (plan.ok) plan.summary else plan.error}): $ok")
+                    if (!ok && !st.optBoolean("optional", false)) {
+                        return MacroResult(false, "步骤 #${i + 1} 滑动失败: ${plan.error.ifBlank { "无障碍手势注入失败" }}", trace, System.currentTimeMillis() - started)
+                    }
+                }
                 "key" -> {
                     pressSystemKey(st.optString("key"))
                     trace.add("key(${st.optString("key")})")
@@ -759,14 +811,33 @@ class PortalAccessibilityService : AccessibilityService() {
         return withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
     }
 
-    suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 300L): Boolean {
+    suspend fun swipePath(
+        waypoints: List<SwipePoint>,
+        durationMs: Long = 320L,
+        repeat: Int = 1,
+        pauseBetweenMs: Long = 220L,
+    ): Boolean {
+        if (waypoints.size < 2) return false
         val path = Path().apply {
-            moveTo(x1, y1)
-            lineTo(x2, y2)
+            moveTo(waypoints[0].x, waypoints[0].y)
+            for (i in 1 until waypoints.size) {
+                lineTo(waypoints[i].x, waypoints[i].y)
+            }
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(50L, 3_000L))
-        return dispatch(GestureDescription.Builder().addStroke(stroke).build())
+        val safeDuration = durationMs.coerceIn(60L, 3_500L)
+        val safeRepeat = repeat.coerceIn(1, 5)
+        val safePause = pauseBetweenMs.coerceIn(80L, 2_000L)
+        for (r in 0 until safeRepeat) {
+            val stroke = GestureDescription.StrokeDescription(path, 0L, safeDuration)
+            val ok = dispatchLong(GestureDescription.Builder().addStroke(stroke).build(), safeDuration + 2_500L)
+            if (!ok) return false
+            if (r < safeRepeat - 1) delay(safePause)
+        }
+        return true
     }
+
+    suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 300L): Boolean =
+        swipePath(listOf(SwipePoint(x1, y1), SwipePoint(x2, y2)), durationMs)
 
     private suspend fun dispatch(gesture: GestureDescription): Boolean {
         val deferred = CompletableDeferred<Boolean>()

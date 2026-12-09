@@ -122,7 +122,10 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
         val errors = mutableListOf<String>()
         for (ep in queue) {
             val res = callEndpoint(ep, messages, tools, maxTokens)
-            if (res.ok) return res
+            if (res.ok) {
+                cfg.setActiveRuntimeEndpoint(ep)
+                return res
+            }
             val roleLabel = if (ep.id == "primary") "主模型" else "辅模型"
             errors.add("$roleLabel(${ep.model}): ${res.error}")
         }
@@ -330,13 +333,13 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
         }
     }
 
-    suspend fun probeLiveQuota(role: String = "primary"): JSONObject = withContext(Dispatchers.IO) {
-        val ep = cfg.getEndpoint(role)
+    suspend fun probeLiveQuota(role: String = "active"): JSONObject = withContext(Dispatchers.IO) {
+        val ep = if (role == "active") cfg.getCurrentlyActiveEndpoint() else cfg.getEndpoint(role)
         if (ep.apiKey.isBlank()) {
             return@withContext JSONObject()
                 .put("ok", false)
                 .put("quota", cfg.getActiveQuotaTelemetryJson(ep))
-                .put("message", "当前未填写 API Key，显示为本地估算上下文与额度")
+                .put("message", "当前未填写 API Key，显示为本地预设 Token 额度上限")
         }
 
         val lowerUrl = ep.baseUrl.lowercase()
@@ -430,6 +433,6 @@ class NativeLlmClient(private val cfg: SecureConfigStore) {
         JSONObject()
             .put("ok", true)
             .put("quota", cfg.getActiveQuotaTelemetryJson(ep))
-            .put("message", "当前服务商（${ep.providerId}）无公开余额查询接口，已按每次响应头与实际 Token 消耗实时追踪（可在面板自定义额度上限）。")
+            .put("message", "当前服务商（${ep.providerId}）无公开余额接口，已按响应头与实际 Token 消耗实时追踪剩余额度（可在下方自定义 Token 总上限）。")
     }
 }

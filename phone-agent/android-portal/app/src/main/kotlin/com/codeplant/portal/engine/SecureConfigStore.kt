@@ -279,6 +279,7 @@ class SecureConfigStore(context: Context) {
         e.putString("ep_${role}_key", restoredKey)
         e.putBoolean("ep_${role}_images", supportsImages ?: inferImages(model))
         e.apply()
+        if (role == "primary") clearActiveRuntimeEndpoint()
         return getEndpoint(role)
     }
 
@@ -308,6 +309,54 @@ class SecureConfigStore(context: Context) {
             writeProviderVault(vault)
             upsertPoolEntry(role, providerId, cleanUrl, cleanModel, effectiveKey, verifiedOk = isModelVerified(role, providerId, cleanModel))
         }
+        if (role == "primary") clearActiveRuntimeEndpoint()
+    }
+
+    fun setActiveRuntimeEndpoint(ep: ModelEndpoint) {
+        if (ep.model.isBlank() || ep.providerId.isBlank() || ep.baseUrl.isBlank()) return
+        prefs.edit()
+            .putString("active_run_role", ep.id)
+            .putString("active_run_provider", ep.providerId)
+            .putString("active_run_model", ep.model)
+            .putString("active_run_url", ep.baseUrl)
+            .apply()
+    }
+
+    fun clearActiveRuntimeEndpoint() {
+        prefs.edit()
+            .remove("active_run_role")
+            .remove("active_run_provider")
+            .remove("active_run_model")
+            .remove("active_run_url")
+            .apply()
+    }
+
+    /**
+     * Returns the exact model currently active (including after automatic failover),
+     * falling back to the selected primary endpoint if none has run yet.
+     */
+    fun getCurrentlyActiveEndpoint(): ModelEndpoint {
+        val role = prefs.getString("active_run_role", "primary").orEmpty().ifBlank { "primary" }
+        val provider = prefs.getString("active_run_provider", "").orEmpty()
+        val model = prefs.getString("active_run_model", "").orEmpty()
+        val url = prefs.getString("active_run_url", "").orEmpty()
+        if (model.isNotBlank() && provider.isNotBlank() && url.isNotBlank()) {
+            val key = getSavedKeyForProvider(provider)
+                .ifBlank { getEndpoint(role).takeIf { it.providerId == provider }?.apiKey.orEmpty() }
+            if (key.isNotBlank()) {
+                return ModelEndpoint(
+                    id = role,
+                    name = if (role == "backup") "辅模型" else "主模型",
+                    baseUrl = url,
+                    apiKey = key,
+                    model = model,
+                    supportsImages = inferImages(model),
+                    providerId = provider,
+                    verifiedOk = isModelVerified(role, provider, model),
+                )
+            }
+        }
+        return getEndpoint("primary")
     }
 
     fun markModelVerified(role: String, ep: ModelEndpoint, verifiedOk: Boolean) {
@@ -524,71 +573,47 @@ class SecureConfigStore(context: Context) {
         val liveRemPct = prefs.getInt("mq_live_rem_pct_$mk", -1)
         val source = prefs.getString("mq_source_$mk", "").orEmpty()
 
-        val quotaJson = if (liveTotalLabel.isNotBlank() && liveRemLabel.isNotBlank() && liveRemPct >= 0 && customQuotaTotal <= 0L) {
-            val usedPct = (100 - liveRemPct).coerceIn(0, 100)
-            val level = when {
-                usedPct <= 50 -> "green"
-                usedPct <= 80 -> "amber"
-                else -> "red"
-            }
-            JSONObject().apply {
-                put("total", 0L)
-                put("used", 0L)
-                put("remaining", 0L)
-                put("totalText", liveTotalLabel)
-                put("remainingText", liveRemLabel)
-                put("usedPct", usedPct)
-                put("remainingPct", liveRemPct)
-                put("level", level)
-                put("source", source.ifBlank { "api" })
-                put("unit", "live")
-            }
-        } else {
-            val totalTok = when {
-                customQuotaTotal > 0L -> customQuotaTotal
-                hdrTotal > 0L -> hdrTotal
-                else -> ModelQuotaEngine.defaultQuotaTokens(ep.providerId)
-            }
-            val usedTok = if (customQuotaTotal <= 0L && hdrTotal > 0L && hdrRem >= 0L) {
-                (hdrTotal - hdrRem).coerceAtLeast(0L)
-            } else {
-                trackedQuotaUsed
-            }
-            val m = ModelQuotaEngine.computeUsageMetrics(totalTok, usedTok)
-            JSONObject().apply {
-                put("total", m.total)
-                put("used", m.used)
-                put("remaining", m.remaining)
-                put("totalText", ModelQuotaEngine.formatCompactCount(m.total))
-                put("remainingText", ModelQuotaEngine.formatCompactCount(m.remaining))
-                put("usedPct", m.usedPct)
-                put("remainingPct", m.remainingPct)
-                put("level", m.level)
-                put("source", if (customQuotaTotal > 0L) "custom" else if (hdrTotal > 0L) "header" else "tracked")
-                put("unit", "tokens")
-            }
+        val totalTok = when {
+            customQuotaTotal > 0L -> customQuotaTotal
+            hdrTotal > 0L -> hdrTotal
+            else -> ModelQuotaEngine.defaultQuotaTokens(ep.providerId)
         }
-
-        val customCtxTotal = prefs.getLong("mctx_custom_total_$mk", 0L)
-        val ctxTotal = if (customCtxTotal > 0L) customCtxTotal else ModelQuotaEngine.inferContextWindowTokens(ep.model)
-        val ctxUsed = prefs.getLong("mctx_used_$mk", 0L)
-        val cm = ModelQuotaEngine.computeUsageMetrics(ctxTotal, ctxUsed)
-        val contextJson = JSONObject().apply {
-            put("total", cm.total)
-            put("used", cm.used)
-            put("remaining", cm.remaining)
-            put("totalText", ModelQuotaEngine.formatCompactCount(cm.total))
-            put("remainingText", ModelQuotaEngine.formatCompactCount(cm.remaining))
-            put("usedPct", cm.usedPct)
-            put("remainingPct", cm.remainingPct)
-            put("level", cm.level)
+        val usedTok = if (customQuotaTotal <= 0L && hdrTotal > 0L && hdrRem >= 0L) {
+            (hdrTotal - hdrRem).coerceAtLeast(0L)
+        } else {
+            trackedQuotaUsed
+        }
+        val m = ModelQuotaEngine.computeUsageMetrics(totalTok, usedTok)
+        val quotaJson = JSONObject().apply {
+            put("total", m.total)
+            put("used", m.used)
+            put("remaining", m.remaining)
+            put("totalText", ModelQuotaEngine.formatCompactCount(m.total))
+            put("usedText", ModelQuotaEngine.formatCompactCount(m.used))
+            put("remainingText", ModelQuotaEngine.formatCompactCount(m.remaining))
+            put("usedPct", m.usedPct)
+            put("remainingPct", m.remainingPct)
+            put("level", m.level)
+            put("source", if (customQuotaTotal > 0L) "custom" else if (hdrTotal > 0L) "header" else "tracked")
+            put("unit", "tokens")
         }
 
         return JSONObject().apply {
+            put("role", ep.id)
             put("model", ep.model)
             put("providerId", ep.providerId)
+            put("freshSessionPerRun", true)
             put("quota", quotaJson)
-            put("context", contextJson)
+            if (liveTotalLabel.isNotBlank() && liveRemLabel.isNotBlank() && liveRemPct >= 0) {
+                put(
+                    "liveBalance",
+                    JSONObject()
+                        .put("totalLabel", liveTotalLabel)
+                        .put("remainingLabel", liveRemLabel)
+                        .put("remainingPct", liveRemPct)
+                        .put("source", source.ifBlank { "api" }),
+                )
+            }
         }
     }
 

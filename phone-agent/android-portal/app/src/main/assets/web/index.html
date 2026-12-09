@@ -79,18 +79,33 @@
       text-shadow: 0 -1px 0 rgba(0,0,0,0.92), 0 1px 0 rgba(255,255,255,0.18);
     }
     .brand-sub {
-      font-family: var(--mono); font-size: 10px; color: var(--muted);
+      font-family: var(--mono); font-size: 10.5px; color: var(--muted);
       font-variant-numeric: tabular-nums;
-      margin-left: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
-      max-width: calc(100% - 16px); cursor: pointer;
+      margin-left: 19px; max-width: calc(100% - 19px);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
+      padding: 4px 9px; border-radius: 9px;
+      background: rgba(255, 255, 255, 0.032); border: 1px solid rgba(255, 255, 255, 0.075);
+      cursor: pointer; transition: border-color 180ms ease, background 180ms ease;
     }
+    .brand-sub:active { background: rgba(255, 255, 255, 0.06); }
+    .q-model-wrap {
+      display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto;
+    }
+    .q-live-dot {
+      width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+      background: #4ade80; box-shadow: 0 0 8px rgba(74, 222, 128, 0.72);
+      transition: background 180ms ease, box-shadow 180ms ease;
+    }
+    .q-live-dot.q-amber { background: #fbbf24; box-shadow: 0 0 8px rgba(251, 191, 36, 0.72); }
+    .q-live-dot.q-red { background: #f87171; box-shadow: 0 0 8px rgba(248, 113, 113, 0.78); }
     .q-model-name {
-      font-weight: 700; color: var(--ink); font-size: 10.5px;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px;
+      font-weight: 700; color: var(--ink); font-size: 11px; flex: 1 1 auto; min-width: 0;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .q-badge {
-      display: inline-flex; align-items: center; gap: 3px; padding: 1.5px 6px; border-radius: 999px;
-      font-family: var(--mono); font-size: 9.5px; font-weight: 600; white-space: nowrap;
+      display: inline-flex; align-items: center; flex-shrink: 0; gap: 3px;
+      padding: 2px 8px; border-radius: 999px;
+      font-family: var(--mono); font-size: 10px; font-weight: 600; white-space: nowrap;
       border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: var(--muted);
       transition: color 180ms ease, background 180ms ease, border-color 180ms ease;
     }
@@ -819,7 +834,7 @@
       <div class="topbar-row1">
         <div class="brand">
           <div class="brand-txt">
-            <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.7.0</span></div>
+            <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.7.1</span></div>
           </div>
         </div>
         <div class="status-strip">
@@ -828,10 +843,12 @@
           <span class="pill-led" id="ledNotify" onclick="switchTab('settings')">通知</span>
         </div>
       </div>
-      <div class="brand-sub" id="topMeta" onclick="openQuotaDetailSheet()" title="点击查看与校准额度/上下文">
-        <span class="q-model-name" id="topModelName">glm-4.5</span>
+      <div class="brand-sub" id="topMeta" onclick="openQuotaDetailSheet()" title="点击查看与校准当前模型剩余 Token 用量">
+        <span class="q-model-wrap">
+          <span class="q-live-dot" id="topQuotaDot"></span>
+          <span class="q-model-name" id="topModelName">glm-4.5</span>
+        </span>
         <span class="q-badge q-green" id="topQuotaBadge">Total 1.0M · Rem 1.0M (100%)</span>
-        <span class="q-badge q-green" id="topCtxBadge">Context Total 128k · Rem 128k (100%)</span>
       </div>
     </header>
 
@@ -2252,6 +2269,9 @@
         handleToolboxDocPicked(data || {});
       } else if (event === "toolbox_audio_picked") {
         handleToolboxAudioPicked(data || {});
+      } else if (event === "quota_updated") {
+        if (data && appState) appState.modelQuota = data;
+        if (data) updateHeaderModelAnimated(data.model, data);
       } else if (event === "status_changed") {
         refreshStatus();
       }
@@ -2353,10 +2373,10 @@
       const metaEl = document.getElementById("topMeta");
       const nameEl = document.getElementById("topModelName");
       const qBadge = document.getElementById("topQuotaBadge");
-      const cBadge = document.getElementById("topCtxBadge");
+      const qDot = document.getElementById("topQuotaDot");
       if (!metaEl || !nameEl) return;
 
-      const displayModel = modelName || "未配模型";
+      const displayModel = quotaObj?.model || modelName || "未配模型";
       if (lastHeaderModel && lastHeaderModel !== displayModel) {
         metaEl.classList.remove("model-swapped");
         void metaEl.offsetWidth;
@@ -2368,63 +2388,66 @@
       lastHeaderModel = displayModel;
 
       const q = quotaObj?.quota || { totalText: "1.0M", remainingText: "1.0M", remainingPct: 100, level: "green" };
-      const c = quotaObj?.context || { totalText: "128k", remainingText: "128k", remainingPct: 100, level: "green" };
       if (qBadge) {
         qBadge.className = quotaBadgeCls(q.level);
         qBadge.textContent = `Total ${q.totalText} · Rem ${q.remainingText} (${q.remainingPct}%)`;
       }
-      if (cBadge) {
-        cBadge.className = quotaBadgeCls(c.level);
-        cBadge.textContent = `Context Total ${c.totalText} · Rem ${c.remainingText} (${c.remainingPct}%)`;
+      if (qDot) {
+        qDot.className = "q-live-dot" + (q.level === "red" ? " q-red" : q.level === "amber" ? " q-amber" : "");
       }
     }
 
     function openQuotaDetailSheet() {
       const qData = appState?.modelQuota || {};
-      const q = qData.quota || { totalText: "1.0M", remainingText: "1.0M", used: 0, remainingPct: 100, usedPct: 0, level: "green", source: "tracked" };
-      const c = qData.context || { totalText: "128k", remainingText: "128k", used: 0, remainingPct: 100, usedPct: 0, level: "green" };
+      const q = qData.quota || { totalText: "1.0M", usedText: "0", remainingText: "1.0M", used: 0, remainingPct: 100, usedPct: 0, level: "green", source: "tracked" };
       const tel = appState?.telemetry || {};
       const modelName = qData.model || appState?.models?.primary?.model || "未配模型";
       const providerId = qData.providerId || appState?.models?.primary?.providerId || "";
+      const isBackupActive = qData.role === "backup";
+      const liveBal = qData.liveBalance || null;
 
       const html = `
         <div class="banner sky" style="font-size:12px;margin-bottom:9px">
-          <strong>当前主模型：</strong>${esc(providerId)} / ${esc(modelName)}<br/>
+          <strong>当前使用中模型：</strong>${esc(providerId)} / ${esc(modelName)} ${isBackupActive ? '<span class="tag blue">故障切换接管</span>' : ''}<br/>
           缓存命中率：<strong>${tel.hitRatePercent ?? 0}%</strong>（累计请求 ${tel.requests ?? 0} 次 · 输入 ${tel.totalInputTokens ?? 0} · 命中 ${tel.totalCacheReadTokens ?? 0}）
         </div>
+        <div class="banner mint" style="font-size:11.5px;margin-bottom:9px">
+          ⚡ 已开启<strong>每次执行独立新会话</strong>：每条新指令均以全新空白上下文发起，历史轮次不跨任务累积。
+        </div>
         <div class="craft-step-box">
           <div class="craft-step-title">
-            <span>💳 总额度（Total / Remaining）</span>
+            <span>💳 当前模型 Token 剩余额度（Total / Rem）</span>
             <span class="${quotaBadgeCls(q.level)}">${esc(q.remainingPct)}% Rem</span>
           </div>
-          <div style="font-size:12px;margin-bottom:6px">Total <strong>${esc(q.totalText)}</strong> · Remaining <strong>${esc(q.remainingText)}</strong>（已用 ${q.usedPct ?? 0}% · 来源：${esc(q.source || "tracked")}）</div>
+          <div style="font-size:12px;margin-bottom:6px">
+            Total <strong>${esc(q.totalText)}</strong> · 已用 <strong>${esc(q.usedText || String(q.used || 0))}</strong> (${q.usedPct ?? 0}%) · Rem <strong>${esc(q.remainingText)}</strong><br/>
+            <span class="hint">统计来源：${esc(q.source || "tracked")}（已用 ≤50% 绿 · 51–80% 琥珀 · >80% 红）</span>
+          </div>
           <div class="progress-bar-bg"><div class="progress-bar-fg" style="width:${q.remainingPct}%;background:${q.level === "red" ? "var(--danger)" : q.level === "amber" ? "var(--amber)" : "var(--mint)"}"></div></div>
         </div>
+        ${liveBal ? `
         <div class="craft-step-box">
           <div class="craft-step-title">
-            <span>🧠 上下文窗口（Context Total / Remaining）</span>
-            <span class="${quotaBadgeCls(c.level)}">${esc(c.remainingPct)}% Rem</span>
+            <span>💰 服务商账户实时余额</span>
+            <span class="tag green">${esc(liveBal.remainingPct)}%</span>
           </div>
-          <div style="font-size:12px;margin-bottom:6px">Context Total <strong>${esc(c.totalText)}</strong> · Remaining <strong>${esc(c.remainingText)}</strong>（最近一轮占用 ${c.used ?? 0} tokens）</div>
-          <div class="progress-bar-bg"><div class="progress-bar-fg" style="width:${c.remainingPct}%;background:${c.level === "red" ? "var(--danger)" : c.level === "amber" ? "var(--amber)" : "var(--mint)"}"></div></div>
-        </div>
+          <div style="font-size:12px">参考总额 <strong>${esc(liveBal.totalLabel)}</strong> · 账户剩余 <strong>${esc(liveBal.remainingLabel)}</strong></div>
+        </div>` : ""}
         <div class="row nowrap" style="gap:6px;margin-bottom:9px">
-          <button type="button" class="btn sm primary" style="flex:1" onclick="probeLiveModelQuota()">🔄 探测服务商实时余额</button>
-          <button type="button" class="btn sm amber" onclick="resetModelQuotaState(true)">重置Context</button>
-          <button type="button" class="btn sm danger" onclick="resetModelQuotaState(false)">清零额度</button>
+          <button type="button" class="btn sm primary" style="flex:1" onclick="probeLiveModelQuota()">🔄 探测账户余额</button>
+          <button type="button" class="btn sm danger" onclick="resetModelQuotaState()">🗑️ 清零已用 Token</button>
         </div>
-        <div class="inv-field-lbl">自定义当前模型额度与上下文上限 (Tokens，留空保持当前值)</div>
+        <div class="inv-field-lbl">自定义当前模型 Token Total 上限（仅针对 ${esc(modelName)}）</div>
         <div class="row nowrap" style="gap:6px;margin-bottom:8px">
-          <input id="qCustomQuotaInput" type="number" min="1000" placeholder="Quota Total (如 1000000)" style="flex:1;min-width:0" />
-          <input id="qCustomCtxInput" type="number" min="1000" placeholder="Context Total (如 128000)" style="flex:1;min-width:0" />
+          <input id="qCustomQuotaInput" type="number" min="1000" placeholder="Quota Total Tokens (如 1000000)" style="flex:1;min-width:0" />
         </div>
-        <button type="button" class="btn mint full" onclick="saveCustomQuotaConfig()">💾 保存自定义 Total 上限</button>`;
-      openSheet("📊 模型额度 & Context 实时监控", html);
+        <button type="button" class="btn mint full" onclick="saveCustomQuotaConfig()">💾 保存 Token Total 上限</button>`;
+      openSheet("📊 当前模型剩余 Token 用量", html);
     }
 
     async function probeLiveModelQuota() {
-      showToast("⏳ 正在探测服务商实时额度...");
-      const res = await callNative("model.probeQuota", { role: "primary" });
+      showToast("⏳ 正在探测当前活跃模型余额...");
+      const res = await callNative("model.probeQuota", { role: "active" });
       if (res?.quota && appState) {
         appState.modelQuota = res.quota;
         updateHeaderModelAnimated(res.quota.model, res.quota);
@@ -2436,25 +2459,24 @@
 
     async function saveCustomQuotaConfig() {
       const qt = parseInt(document.getElementById("qCustomQuotaInput")?.value || "0", 10) || 0;
-      const ct = parseInt(document.getElementById("qCustomCtxInput")?.value || "0", 10) || 0;
-      if (qt <= 0 && ct <= 0) return showToast("请输入至少一项有效 Token 上限", true);
-      const res = await callNative("model.setQuotaConfig", { role: "primary", quotaTotal: qt, contextTotal: ct });
+      if (qt <= 0) return showToast("请输入有效的 Token Total 上限（≥ 1000）", true);
+      const res = await callNative("model.setQuotaConfig", { role: "active", quotaTotal: qt });
       if (res?.quota && appState) {
         appState.modelQuota = res.quota;
         updateHeaderModelAnimated(res.quota.model, res.quota);
       }
-      showToast("✅ 已更新模型 Total 上限");
+      showToast("✅ 已更新当前模型 Token Total 上限");
       openQuotaDetailSheet();
       refreshStatus();
     }
 
-    async function resetModelQuotaState(contextOnly) {
-      const res = await callNative("model.resetQuota", { role: "primary", contextOnly });
+    async function resetModelQuotaState() {
+      const res = await callNative("model.resetQuota", { role: "active" });
       if (res?.quota && appState) {
         appState.modelQuota = res.quota;
         updateHeaderModelAnimated(res.quota.model, res.quota);
       }
-      showToast(contextOnly ? "✅ 已重置 Context 使用计数" : "✅ 已清零当前模型额度统计");
+      showToast("✅ 已清零当前模型已用 Token 计数");
       openQuotaDetailSheet();
       refreshStatus();
     }
@@ -2468,9 +2490,9 @@
       const slots = appState.todayPlan?.slots || [];
       const upd = appState.updateState || {};
 
-      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.7.0";
+      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.7.1";
       document.getElementById("topVerTag").textContent = "v" + verDisplay;
-      updateHeaderModelAnimated(appState.models?.primary?.model || "未配模型", appState.modelQuota);
+      updateHeaderModelAnimated(appState.modelQuota?.model || appState.models?.primary?.model || "未配模型", appState.modelQuota);
 
       document.getElementById("ledA11y").className = "pill-led " + (a11yOk ? "on" : "warn");
       document.getElementById("ledNotify").className = "pill-led " + (notifyOk ? "on" : "");
@@ -3792,7 +3814,8 @@
         const valId = pickerRole === "primary" ? "valPrimary" : "valBackup";
         document.getElementById(valId).textContent = `${providerId} / ${modelId}`;
         if (pickerRole === "primary") {
-          updateHeaderModelAnimated(modelId, appState?.modelQuota);
+          if (res.quota && appState) appState.modelQuota = res.quota;
+          updateHeaderModelAnimated(modelId, res.quota || appState?.modelQuota);
         }
         closeSheet();
         if (ep.configured) {
@@ -4455,6 +4478,10 @@
         const res = await callNative("model.save", { role: selEpRole, baseUrl, model, apiKey });
         if (res.ok) {
           epDraftDirty = false;
+          if (selEpRole === "primary" && res.quota && appState) {
+            appState.modelQuota = res.quota;
+            updateHeaderModelAnimated(res.quota.model, res.quota);
+          }
           showModelFeedback(true, "保存成功", res.message || `已持久保存（${model}）。`);
           showToast("✓ 模型配置已持久保存");
           refreshStatus();

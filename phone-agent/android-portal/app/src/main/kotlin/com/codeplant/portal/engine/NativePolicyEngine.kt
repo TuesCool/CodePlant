@@ -92,7 +92,7 @@ class NativePolicyEngine(
         if (Regex("视频通话|打视频|video\\s*call|转账|付款|确认支付|删除全部|卸载", RegexOption.IGNORE_CASE).containsMatchIn(summary)) {
             return PolicyDecision.Confirm("敏感操作确认", "Agent 请求执行：$summary（前台：$foregroundPkg）")
         }
-        if (cfg.confirmMode == "step" && toolName in setOf("tap_element", "tap_xy", "input_text")) {
+        if (cfg.confirmMode == "step" && toolName in setOf("tap_element", "tap_xy", "swipe", "input_text")) {
             return PolicyDecision.Confirm("逐步确认模式", "确认执行 $toolName：$summary")
         }
         return PolicyDecision.Allow

@@ -4,6 +4,20 @@
 
 ---
 
+## v1.7.1 (Build 25) · 2026-12-09
+
+### 用户原始核心想法与标题栏剩余 Token 优化 + 每次独立新会话 + `swipe` 自由滑动手势
+1. **标题栏仅显示「当前正在使用的模型」与「剩余 Token 用量」（移除 Context 并优化单行排版）**：
+   - 标题栏第二行 `#topMeta` 重构为高对比单行紧凑药丸条（严格与 `CODEPLANT` 首字母对齐、禁止换行挤压），左侧状态指示点与模型名实时展示**当前正在使用的实际模型**（支持自动追踪故障切换至备用模型，由 [SecureConfigStore.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/SecureConfigStore.kt) 与 [NativeLlmClient.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/NativeLlmClient.kt) 实时更新并推送 `quota_updated` 事件）。
+   - 右侧仅保留单枚 **`Total <X> · Rem <Y> (<P>%)`** 徽章（移除 `Context` 徽章与设置面板冗余上下文输入），按剩余比例自动切换绿色（已用 `≤50%`）/ 琥珀（`51%–80%`）/ 红色（`>80%`），货币余额与 Token 额度拆分展示、不再互相覆盖。
+2. **每次执行独立全新会话（不累积历史上下文）**：
+   - 优化 [NativeAgentRuntime.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/NativeAgentRuntime.kt) `runReactLoop()`，移除跨指令 `conversationHistory` 注入与累积逻辑，每条指令均以全新的 `[system, user]` 干净上下文执行，避免上下文膨胀影响推理质量与 Token 消耗。
+3. **新增 `swipe` 自由滑动手势工具（无障碍 `dispatchGesture` 注入滑动轨迹）**：
+   - 新增纯 Kotlin 轨迹规划器 [SwipeGesturePlanner.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/accessibility/SwipeGesturePlanner.kt)（含 5 项 JUnit 单元测试 [SwipeGesturePlannerTest.kt](../android-portal/app/src/test/kotlin/com/codeplant/portal/accessibility/SwipeGesturePlannerTest.kt)），支持 `direction` 方向快捷滑动（`up`/`down`/`left`/`right` 与中文别名 + 幅度/中心点）、`startX/startY/endX/endY` 自由起止坐标（支持 `norm` 0–1000 归一化与 `px` 原始像素）以及 `points` 多点自由路径（至多 32 点，自动去重合并邻近点并校验轨迹长度）。
+   - 在 [PortalAccessibilityService.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/accessibility/PortalAccessibilityService.kt) 实现多点 `Path` + `GestureDescription.StrokeDescription` 滑动注入 `swipePath()` 与批量宏 `"swipe"` 步骤，接入 [NativePolicyEngine.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/NativePolicyEngine.kt) 安全拦截（黑名单金融/密码应用硬拒绝），并在 `NativeAgentRuntime` 与 [MainActivity.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/MainActivity.kt) 注册 `swipe` AI 工具与 `a11y.swipe` 原生桥接能力。
+
+---
+
 ## v1.7.0 (Build 24) · 2026-12-09
 
 ### 用户原始核心想法与 MISC `toolbox` + 标题栏实时模型额度/Context 监控落地
