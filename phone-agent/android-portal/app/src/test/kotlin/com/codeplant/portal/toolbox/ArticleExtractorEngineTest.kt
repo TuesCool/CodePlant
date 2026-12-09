@@ -45,4 +45,36 @@ class ArticleExtractorEngineTest {
         assertTrue(res.markdownText.contains("![架构图](https://example.com/assets/diagram1.png)"))
         assertTrue(res.markdownText.contains("[完整指南](https://example.com/docs/guide.html)"))
     }
+
+    @Test
+    fun parseHtmlToArticle_extractsZhihuRenderedRichContentWithNestedDivs() {
+        val zhihuHtml = """
+            <html>
+              <head>
+                <title>知乎回答标题 - 知乎</title>
+                <meta property="og:title" content="为什么 PCB 需要沉金工艺？" />
+              </head>
+              <body>
+                <div class="AppHeader">顶部导航</div>
+                <div class="RichContent-inner">
+                  <div class="RichText ztext CopyrightRichText-richText">
+                    <h2>一、表面处理核心区别</h2>
+                    <p>沉金工艺能获得平整稳定的焊盘表面，适合细间距 BGA 器件。</p>
+                    <figure><div><img data-original="https://picx.zhimg.com/v2-pcb.jpg" alt="沉金截面" /></div></figure>
+                    <p>延伸阅读：<a href="https://zhuanlan.zhihu.com/p/12345">工艺详述</a></p>
+                  </div>
+                </div>
+                <div class="ContentItem-actions">点赞 128</div>
+              </body>
+            </html>
+        """.trimIndent()
+
+        val res = ArticleExtractorEngine.parseHtmlToArticle(zhihuHtml, "https://www.zhihu.com/question/555285610/answer/1")
+        assertEquals("为什么 PCB 需要沉金工艺？", res.title)
+        assertTrue(res.markdownText.contains("沉金工艺能获得平整稳定的焊盘表面"))
+        assertTrue(res.markdownText.contains("## 一、表面处理核心区别"))
+        assertEquals(1, res.images.size)
+        assertEquals("https://picx.zhimg.com/v2-pcb.jpg", res.images[0].url)
+        assertTrue(res.links.any { it.url == "https://zhuanlan.zhihu.com/p/12345" })
+    }
 }

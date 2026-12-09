@@ -612,37 +612,70 @@ class ToolboxEngine(
 
     suspend fun parseArticleUrl(url: String, withAiSummary: Boolean = false): JSONObject {
         val extracted = ArticleExtractorEngine.fetchAndExtract(url)
-        if (!extracted.optBoolean("ok")) return extracted
-        if (withAiSummary) {
-            val title = extracted.optString("title")
-            val outline = extracted.optJSONArray("outline")?.let { arr ->
-                (0 until arr.length()).joinToString("\n") { arr.optString(it) }
-            }.orEmpty()
-            val body = extracted.optString("plainText").take(7500)
-            val imgCount = extracted.optJSONArray("images")?.length() ?: 0
-            val linkCount = extracted.optJSONArray("links")?.length() ?: 0
-            val msgs = JSONArray()
-                .put(
-                    JSONObject().put("role", "system").put(
-                        "content",
-                        "你是深度信息结构化专家。请把抓取到的网页全文梳理成结构清晰、无遗漏的中文摘要（含：1.核心主旨；2.脉络结构拆解；3.关键论据与数据；4.文中配图(${imgCount}张)与参考链接(${linkCount}个)价值要点；5.可执行行动项）。",
-                    ),
-                )
-                .put(
-                    JSONObject().put("role", "user").put(
-                        "content",
-                        "标题：$title\n大纲：\n$outline\n\n正文：\n$body",
-                    ),
-                )
-            val llmRes = llm.chatWithFailover(msgs, null, 1800)
-            if (llmRes.ok) {
-                extracted.put("aiSummary", llmRes.text)
-                extracted.put("aiModel", llmRes.usedEndpointName)
-            } else {
-                extracted.put("aiSummaryError", llmRes.error)
+        return enrichArticleWithAiSummary(extracted, withAiSummary)
+    }
+
+    suspend fun parseArticleHtml(html: String, url: String, withAiSummary: Boolean = false): JSONObject =
+        withContext(Dispatchers.IO) {
+            if (html.isBlank()) {
+                return@withContext JSONObject().put("ok", false).put("error", "页面 HTML 内容为空")
             }
+            val extracted = ArticleExtractorEngine.parseHtmlToArticleJson(html, url)
+            enrichArticleWithAiSummary(extracted, withAiSummary)
+        }
+
+    private suspend fun enrichArticleWithAiSummary(extracted: JSONObject, withAiSummary: Boolean): JSONObject {
+        if (!extracted.optBoolean("ok") || !withAiSummary) return extracted
+        val title = extracted.optString("title")
+        val outline = extracted.optJSONArray("outline")?.let { arr ->
+            (0 until arr.length()).joinToString("\n") { arr.optString(it) }
+        }.orEmpty()
+        val body = extracted.optString("plainText").take(7500)
+        val imgCount = extracted.optJSONArray("images")?.length() ?: 0
+        val linkCount = extracted.optJSONArray("links")?.length() ?: 0
+        val msgs = JSONArray()
+            .put(
+                JSONObject().put("role", "system").put(
+                    "content",
+                    "你是深度信息结构化专家。请把抓取到的网页全文梳理成结构清晰、无遗漏的中文摘要（含：1.核心主旨；2.脉络结构拆解；3.关键论据与数据；4.文中配图(${imgCount}张)与参考链接(${linkCount}个)价值要点；5.可执行行动项）。",
+                ),
+            )
+            .put(
+                JSONObject().put("role", "user").put(
+                    "content",
+                    "标题：$title\n大纲：\n$outline\n\n正文：\n$body",
+                ),
+            )
+        val llmRes = llm.chatWithFailover(msgs, null, 1800)
+        if (llmRes.ok) {
+            extracted.put("aiSummary", llmRes.text)
+            extracted.put("aiModel", llmRes.usedEndpointName)
+        } else {
+            extracted.put("aiSummaryError", llmRes.error)
         }
         return extracted
+    }
+
+    fun saveRawMarkdownFile(markdown: String, baseName: String = "article", exportToDownloads: Boolean = false): JSONObject {
+        val clean = markdown.trim()
+        if (clean.isBlank()) {
+            return JSONObject().put("ok", false).put("error", "Markdown 内容为空，无法保存")
+        }
+        val title = safeBaseName(baseName, "article")
+        val outFile = File(outputDir, "${title}_${stamp()}.md")
+        outFile.writeText(clean + "\n", StandardCharsets.UTF_8)
+        val dlRes = if (exportToDownloads) exportToDownloads(outFile.name) else null
+        return JSONObject().apply {
+            put("ok", true)
+            put("fileName", outFile.name)
+            put("path", outFile.absolutePath)
+            put("sizeBytes", outFile.length())
+            put("charCount", clean.length)
+            put("exportedToDownloads", dlRes?.optBoolean("ok") == true)
+            if (dlRes != null) {
+                put("downloadMessage", dlRes.optString("message").ifBlank { dlRes.optString("error") })
+            }
+        }
     }
 
     // ==================== 6. AI Direct Operation on Toolbox Text ====================

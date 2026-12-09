@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -43,6 +44,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.io.FileOutputStream
 
@@ -279,6 +281,10 @@ class MainActivity : AppCompatActivity() {
             "chat.reset" -> {
                 runtime.resetConversation()
                 JSONObject().put("ok", true)
+            }
+            "agent.planMode" -> {
+                runtime.cfg.planModeEnabled = p.optBoolean("enabled", true)
+                JSONObject().put("ok", true).put("planModeEnabled", runtime.cfg.planModeEnabled)
             }
             "confirm.resolve" -> {
                 val ok = runtime.policy.resolve(p.optString("id"), p.optBoolean("allow"))
@@ -752,6 +758,17 @@ class MainActivity : AppCompatActivity() {
                 url = p.optString("url"),
                 withAiSummary = p.optBoolean("withAiSummary", false),
             )
+            "toolbox.openBrowserExtract" -> {
+                val targetUrl = p.optString("url").trim().ifBlank { "https://cn.bing.com" }
+                val withAi = p.optBoolean("withAiSummary", false)
+                runOnUiThread { openInAppBingBrowser(targetUrl, extractWithAi = withAi, showExtractHint = true) }
+                JSONObject().put("ok", true)
+            }
+            "toolbox.saveMarkdown" -> runtime.toolbox.saveRawMarkdownFile(
+                markdown = p.optString("markdown"),
+                baseName = p.optString("baseName", "article"),
+                exportToDownloads = p.optBoolean("exportToDownloads", true),
+            )
             "toolbox.aiProcess" -> runtime.toolbox.aiProcessText(
                 text = p.optString("text"),
                 mode = p.optString("mode", "summary"),
@@ -979,7 +996,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun openInAppBingBrowser(initialUrl: String) {
+    private fun openInAppBingBrowser(
+        initialUrl: String,
+        extractWithAi: Boolean = false,
+        showExtractHint: Boolean = false,
+    ) {
         val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -994,14 +1015,14 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#13161D"))
         }
 
-        fun mkBtn(txt: String, onClick: () -> Unit): android.widget.Button = android.widget.Button(this).apply {
+        fun mkBtn(txt: String, bgHex: String = "#1B1F29", onClick: () -> Unit): android.widget.Button = android.widget.Button(this).apply {
             text = txt
             setTextColor(Color.parseColor("#F3F1EC"))
-            textSize = 13f
-            setBackgroundColor(Color.parseColor("#1B1F29"))
+            textSize = 12.5f
+            setBackgroundColor(Color.parseColor(bgHex))
             setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
             minimumWidth = 0
-            minWidth = (34 * dp).toInt()
+            minWidth = (32 * dp).toInt()
             minimumHeight = 0
             minHeight = (34 * dp).toInt()
             layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -1037,6 +1058,11 @@ class MainActivity : AppCompatActivity() {
             settings.loadWithOverviewMode = true
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
+            runCatching {
+                val cm = CookieManager.getInstance()
+                cm.setAcceptCookie(true)
+                cm.setAcceptThirdPartyCookies(this, true)
+            }
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) urlInput.setText(url)
@@ -1064,6 +1090,22 @@ class MainActivity : AppCompatActivity() {
         toolbar.addView(mkBtn("↻") { browserWeb.reload() })
         toolbar.addView(urlInput)
         toolbar.addView(mkBtn("查") { navigateRaw(urlInput.text.toString()) })
+        toolbar.addView(mkBtn("📥 提取", "#FF5A26") {
+            val curUrl = browserWeb.url ?: urlInput.text.toString()
+            android.widget.Toast.makeText(this, "⏳ 正在提取当前页面全部正文/图文/链接...", android.widget.Toast.LENGTH_SHORT).show()
+            browserWeb.evaluateJavascript("(function(){return document.documentElement?document.documentElement.outerHTML:'';})()") { raw ->
+                val html = runCatching { JSONTokener(raw ?: "\"\"").nextValue() as? String }.getOrNull().orEmpty()
+                uiScope.launch(Dispatchers.IO) {
+                    val res = runtime.toolbox.parseArticleHtml(html, curUrl, withAiSummary = extractWithAi)
+                    runOnUiThread {
+                        runCatching { browserWeb.destroy() }
+                        dialog.dismiss()
+                    }
+                    pushEventToWeb("toolbox_article_extracted", res)
+                    pushEventToWeb("status_changed", JSONObject().put("refresh", "toolbox"))
+                }
+            }
+        })
         toolbar.addView(mkBtn("⭐") {
             val curUrl = browserWeb.url ?: urlInput.text.toString()
             val curTitle = browserWeb.title?.take(20)?.ifBlank { "必应收藏" } ?: "必应收藏"
@@ -1077,6 +1119,16 @@ class MainActivity : AppCompatActivity() {
         })
 
         root.addView(toolbar)
+        if (showExtractHint) {
+            val tipBar = android.widget.TextView(this).apply {
+                text = "💡 页面加载正文后（若遇登录/人机验证请先亲自完成），点上方橙色「📥 提取」即可梳理全文并存为 .md"
+                setTextColor(Color.parseColor("#8CD4FF"))
+                setBackgroundColor(Color.parseColor("#111927"))
+                textSize = 11.5f
+                setPadding((10 * dp).toInt(), (5 * dp).toInt(), (10 * dp).toInt(), (5 * dp).toInt())
+            }
+            root.addView(tipBar)
+        }
         root.addView(browserWeb)
         dialog.setContentView(root)
         dialog.setOnCancelListener { runCatching { browserWeb.destroy() } }

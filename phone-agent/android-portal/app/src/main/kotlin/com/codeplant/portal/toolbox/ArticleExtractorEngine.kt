@@ -71,13 +71,25 @@ object ArticleExtractorEngine {
         val req = Request.Builder()
             .url(cleanUrl)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Xiaomi 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            .header("Upgrade-Insecure-Requests", "1")
+            .header("Cache-Control", "no-cache")
             .build()
 
         runCatching {
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    return@use JSONObject().put("ok", false).put("url", cleanUrl).put("error", "网页请求失败 HTTP ${resp.code}")
+                    val errMsg = if (resp.code in setOf(401, 403, 429)) {
+                        "网页请求失败 HTTP ${resp.code}（目标站点开启了访问限制；可点下方「🌐 浏览器打开提取」载入页面后一键提取，或直接将链接发给底部计划模式 AI 自动接管采集）"
+                    } else {
+                        "网页请求失败 HTTP ${resp.code}"
+                    }
+                    return@use JSONObject()
+                        .put("ok", false)
+                        .put("httpCode", resp.code)
+                        .put("url", cleanUrl)
+                        .put("error", errMsg)
                 }
                 val bytes = resp.body?.bytes() ?: ByteArray(0)
                 val contentType = resp.header("Content-Type").orEmpty()
@@ -90,6 +102,9 @@ object ArticleExtractorEngine {
             JSONObject().put("ok", false).put("url", cleanUrl).put("error", "链接抓取失败：${e.message}")
         }
     }
+
+    fun parseHtmlToArticleJson(html: String, baseUrl: String): JSONObject =
+        parseHtmlToArticle(html, baseUrl).toJson()
 
     fun parseHtmlToArticle(html: String, baseUrl: String): ExtractedArticle {
         val ogTitle = findMetaContent(html, "og:title")
@@ -204,7 +219,7 @@ object ArticleExtractorEngine {
                 appendLine()
             }
             appendLine("## 正文梳理")
-            appendLine(mdClean.take(18_000))
+            appendLine(mdClean.take(40_000))
             if (images.isNotEmpty()) {
                 appendLine()
                 appendLine("## 文中图形清单（${images.size}）")
@@ -229,13 +244,18 @@ object ArticleExtractorEngine {
             author = author,
             outline = outline.distinct().take(40),
             markdownText = markdownFull,
-            plainText = plainText.take(16_000),
+            plainText = plainText.take(32_000),
             images = images,
             links = links,
         )
     }
 
     private fun extractMainContainer(html: String): String {
+        val zhihuKeys = listOf("RichContent-inner", "Post-RichTextContainer", "RichText")
+        for (cls in zhihuKeys) {
+            val hit = extractDivByClass(html, cls)
+            if (!hit.isNullOrBlank() && hit.length > 140) return hit
+        }
         val candidates = listOf(
             Regex("<div[^>]+id=[\"']js_content[\"'][^>]*>([\\s\\S]*?)</div>\\s*<script", RegexOption.IGNORE_CASE),
             Regex("<article\\b[^>]*>([\\s\\S]*?)</article>", RegexOption.IGNORE_CASE),
@@ -247,6 +267,22 @@ object ArticleExtractorEngine {
             if (!hit.isNullOrBlank() && hit.length > 180) return hit
         }
         return html
+    }
+
+    /** Balanced <div> extractor for Zhihu / SPA rendered containers that nest inner <div> blocks. */
+    private fun extractDivByClass(html: String, classKeyword: String): String? {
+        val startRe = Regex("<div\\b[^>]*class=[\"'][^\"']*${Regex.escape(classKeyword)}[^\"']*[\"'][^>]*>", RegexOption.IGNORE_CASE)
+        val startMatch = startRe.find(html) ?: return null
+        val contentStart = startMatch.range.last + 1
+        val divTagRe = Regex("<(/?)div\\b[^>]*>", RegexOption.IGNORE_CASE)
+        var depth = 1
+        for (tag in divTagRe.findAll(html, contentStart)) {
+            if (tag.groupValues[1].isEmpty()) depth++ else depth--
+            if (depth == 0) {
+                return html.substring(contentStart, tag.range.first)
+            }
+        }
+        return null
     }
 
     private fun findMetaContent(html: String, key: String): String {

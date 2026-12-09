@@ -78,6 +78,10 @@ class SecureConfigStore(context: Context) {
         get() = prefs.getString("confirm_mode", "sensitive") ?: "sensitive"
         set(v) = prefs.edit().putString("confirm_mode", v).apply()
 
+    var planModeEnabled: Boolean
+        get() = prefs.getBoolean("agent_plan_mode_enabled", true)
+        set(v) = prefs.edit().putBoolean("agent_plan_mode_enabled", v).apply()
+
     var cacheTier: String
         get() = prefs.getString("cache_tier", "medium") ?: "medium"
         set(v) = prefs.edit().putString("cache_tier", v).apply()

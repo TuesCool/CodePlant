@@ -19,6 +19,7 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.codeplant.portal.engine.AgentLoopManager
 import com.codeplant.portal.ui.OverlayController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -250,6 +251,97 @@ class PortalAccessibilityService : AccessibilityService() {
             out.joinToString("\n") { it.formatLine() } + truncatedNote
         }
         return out to formatted
+    }
+
+    data class FullScreenTextResult(
+        val foregroundPackage: String,
+        val screenHash: String,
+        val nodes: List<PrunedUiNode>,
+        val paragraphs: List<String>,
+        val popupHints: List<String>,
+    )
+
+    fun captureFullVisibleTexts(minLen: Int = 2): FullScreenTextResult {
+        val snap = captureSnapshot()
+        val popupHints = AgentLoopManager.detectInterruptHints(
+            snap.nodes.map { Triple(it.index, it.text, it.desc) },
+        )
+        val (w, h) = screenDims()
+        val minY = (h * 0.035f).toInt()
+        val safeMinLen = minLen.coerceIn(1, 50)
+        val roots = collectCandidateRoots()
+        val rawItems = ArrayList<Triple<Int, Int, String>>()
+        val visited = IntArray(1) { 0 }
+        val deadlineMs = System.currentTimeMillis() + 1_400L
+
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 28 || visited[0]++ >= 1_500 || System.currentTimeMillis() > deadlineMs) return
+            val rect = Rect()
+            runCatching { node.getBoundsInScreen(rect) }
+            if (depth >= 2 && rect.width() > 0 && rect.height() > 0 &&
+                (rect.right <= 0 || rect.left >= w || rect.bottom <= 0 || rect.top >= h)
+            ) {
+                return
+            }
+            val inBounds = rect.width() > 4 && rect.height() > 4 &&
+                rect.top >= minY && rect.bottom > 0 && rect.top < h && rect.right > 0 && rect.left < w
+            if (inBounds && !node.isPassword && node.isVisibleToUser) {
+                val txt = node.text?.toString()?.trim().orEmpty()
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                val candidate = if (txt.length >= safeMinLen) {
+                    txt
+                } else if (desc.length >= safeMinLen && !node.isClickable) {
+                    desc
+                } else {
+                    ""
+                }
+                if (candidate.isNotEmpty()) {
+                    rawItems.add(Triple(rect.top, rect.left, candidate))
+                }
+            }
+            val count = node.childCount.coerceAtMost(60)
+            for (i in 0 until count) {
+                if (visited[0] >= 1_500 || System.currentTimeMillis() > deadlineMs) break
+                val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                walk(child, depth + 1)
+                @Suppress("DEPRECATION")
+                runCatching { child.recycle() }
+            }
+        }
+
+        try {
+            for (root in roots) {
+                if (visited[0] >= 1_500 || System.currentTimeMillis() > deadlineMs) break
+                walk(root, 0)
+            }
+        } finally {
+            recycleAll(roots)
+        }
+
+        rawItems.sortWith(compareBy<Triple<Int, Int, String>>({ it.first / 24 }, { it.second }))
+        val deduped = ArrayList<String>()
+        val seen = HashSet<String>()
+        var totalChars = 0
+        for ((_, _, t) in rawItems) {
+            val parts = t.split('\n')
+            for (part in parts) {
+                val clean = part.trim()
+                if (clean.length < safeMinLen) continue
+                if (seen.add(clean)) {
+                    deduped.add(clean)
+                    totalChars += clean.length
+                    if (totalChars >= 16_000) break
+                }
+            }
+            if (totalChars >= 16_000) break
+        }
+        return FullScreenTextResult(
+            foregroundPackage = snap.foregroundPackage,
+            screenHash = snap.screenHash,
+            nodes = snap.nodes,
+            paragraphs = deduped,
+            popupHints = popupHints,
+        )
     }
 
     fun findCachedNode(index: Int, expectedSnapshotId: Int = 0): PrunedUiNode? {

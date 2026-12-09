@@ -420,8 +420,35 @@
     }
     .live-strip.show { display: flex; }
     .live-strip-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .composer-row { display: flex; gap: 8px; align-items: flex-end; }
-    .composer-row textarea { flex: 1; min-height: 40px; max-height: 92px; resize: none; padding: 9px 11px; line-height: 1.38; }
+    .composer-row { display: flex; gap: 6px; align-items: flex-end; }
+    .composer-row textarea { flex: 1; min-height: 40px; max-height: 92px; resize: none; padding: 9px 11px; line-height: 1.38; min-width: 0; }
+    .plan-toggle-chip {
+      height: 40px; padding: 0 9px; border-radius: 10px; flex-shrink: 0;
+      display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+      font-size: 11.5px; font-weight: 600; white-space: nowrap;
+      border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); color: var(--muted);
+      transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+    }
+    .plan-toggle-chip.on {
+      color: #8ce9ff; background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.44);
+    }
+    .plan-box {
+      margin-bottom: 8px; padding: 8px 10px; border-radius: 10px;
+      background: rgba(11, 15, 24, 0.92); border: 1px solid rgba(88, 166, 255, 0.25);
+      font-size: 11.5px;
+    }
+    .plan-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      font-weight: 700; color: #9ad1ff; margin-bottom: 5px; font-size: 11.5px;
+    }
+    .plan-step-row {
+      display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; line-height: 1.42; color: var(--ink);
+    }
+    .plan-step-row.done { color: var(--muted); }
+    .plan-feedback-chip {
+      margin-bottom: 7px; padding: 4px 8px; border-radius: 7px; font-size: 11px;
+      background: rgba(245, 166, 35, 0.13); border: 1px solid rgba(245, 166, 35, 0.36); color: #fcd34d;
+    }
 
     .tabbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--border); background: #0d0f15; }
     body.typing-dock .tabbar { display: none; }
@@ -834,7 +861,7 @@
       <div class="topbar-row1">
         <div class="brand">
           <div class="brand-txt">
-            <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.7.1</span></div>
+            <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.8.0</span></div>
           </div>
         </div>
         <div class="status-strip">
@@ -857,17 +884,23 @@
       <!-- Global Confirmation Box (QQ Bot / Music Download Approval / Sensitive Ops) -->
       <div id="globalConfirmBox"></div>
 
-      <!-- Live AI Assistant Reply Card (visible right away whenever bottom command runs! #7) -->
+      <!-- Live AI Assistant Plan & Reply Card -->
       <div id="aiReplyCard" class="card" style="display:none;border-color:rgba(88,166,255,0.38);background:linear-gradient(180deg,rgba(18,26,40,0.96),rgba(14,17,24,0.98))">
         <div class="card-head" style="margin-bottom:7px">
           <div class="card-title" style="font-size:13.5px;color:#bfe0ff" id="aiReplyHead">🤖 AI 管家回复</div>
-          <button class="btn xs" onclick="closeAiReplyCard()">收起</button>
+          <div class="row nowrap" style="gap:5px">
+            <button type="button" class="btn xs danger" id="aiStopBtn" style="display:none" onclick="abortRun()">■ 终止</button>
+            <button type="button" class="btn xs" onclick="closeAiReplyCard()">收起</button>
+          </div>
         </div>
+        <div id="aiPlanBox" class="plan-box" style="display:none"></div>
+        <div id="aiFeedbackChip" class="plan-feedback-chip" style="display:none"></div>
         <div id="aiReplyBody" class="item-sub" style="white-space:pre-wrap;color:var(--ink);font-size:13px;line-height:1.58;max-height:240px;overflow-y:auto;margin-bottom:8px"></div>
-        <div class="row nowrap" style="gap:6px">
-          <button class="btn xs mint" onclick="saveLastAiReplyToKb()">📥 存检索库</button>
-          <button class="btn xs sky" onclick="pushLastAiReplyToGithub()">🐙 推 GitHub</button>
-          <button class="btn xs" onclick="copyLastAiReply()">📋 复制</button>
+        <div class="row" style="gap:6px">
+          <button type="button" class="btn xs mint" onclick="saveLastAiReplyToKb()">📥 存检索库</button>
+          <button type="button" class="btn xs sky" onclick="saveLastAiReplyAsMd()">📝 存为.md</button>
+          <button type="button" class="btn xs sky" onclick="pushLastAiReplyToGithub()">🐙 推 GitHub</button>
+          <button type="button" class="btn xs" onclick="copyLastAiReply()">📋 复制</button>
         </div>
       </div>
 
@@ -1772,10 +1805,13 @@
 
                 <!-- Sub 1: Article Link Extractor -->
                 <div id="tbPanelArticle">
-                  <input id="tbArticleUrl" placeholder="输入文章/公众号/博客/GitHub 链接 https://..." style="margin-bottom:7px" />
-                  <div class="row nowrap" style="gap:6px;margin-bottom:8px">
+                  <input id="tbArticleUrl" placeholder="输入文章/知乎/公众号/博客/GitHub 链接 https://..." style="margin-bottom:7px" />
+                  <div class="row nowrap" style="gap:6px;margin-bottom:6px">
                     <button type="button" class="btn sm primary" style="flex:1" onclick="runToolboxParseArticle(false)">🔍 一键梳理图文链接</button>
                     <button type="button" class="btn sm sky" style="flex:1" onclick="runToolboxParseArticle(true)">🤖 梳理 + AI深度总结</button>
+                  </div>
+                  <div class="row nowrap" style="gap:6px;margin-bottom:8px">
+                    <button type="button" class="btn sm mint" style="flex:1" onclick="openToolboxBrowserExtract(false)">🌐 浏览器打开提取（防403/知乎/动态页）</button>
                   </div>
                   <div id="tbArticleResultBox"></div>
                 </div>
@@ -1995,7 +2031,8 @@
           <button class="btn sm danger" onclick="abortRun()">■ 停止</button>
         </div>
         <div class="composer-row">
-          <textarea id="chatInput" rows="1" placeholder="输入指令（离线可记待办/查需求史）..."></textarea>
+          <button type="button" class="plan-toggle-chip on" id="planModeBtn" onclick="togglePlanMode()" title="切换计划模式（无限步执行 + 遇错自动纠偏）/ 直接执行">🧭 计划</button>
+          <textarea id="chatInput" rows="1" placeholder="输入指令（计划模式支持长文抓取、遇错自纠偏，点 ■ 随时终止）..."></textarea>
           <button class="btn primary" id="sendBtn" style="height:40px;padding:0 15px" onclick="sendChat()">▶</button>
         </div>
       </div>
@@ -2224,14 +2261,20 @@
     window.__onNativeEvent = function (event, data) {
       if (event === "task_start") {
         setLive(true, "🤖 执行中：" + (data.input || "").slice(0, 28));
-        showAiReplyCard("🤖 正在思考与执行：" + (data.input || "").slice(0, 24), "⏳ 正在调用大模型与内部工具...");
+        renderAiPlanBox(null);
+        showAiFeedbackChip("");
+        showAiReplyCard("🤖 正在规划与执行：" + (data.input || "").slice(0, 24), "⏳ 计划模式已启动（可随时点击「■ 终止」停止）...");
         appendLog("\n🧑 你: " + data.input + "\n🤖 Agent: ");
       } else if (event === "step") {
         setLive(true, "⚙️ " + (data.label || ""));
-        showAiReplyCard("⚙️ 执行中", (data.label || "") + "...");
+        if (data?.feedbackHint) showAiFeedbackChip("🔧 自动反馈与纠偏：" + data.feedbackHint);
+        showAiReplyCard("⚙️ 执行中（不限步数，可随时终止）", (data.label || "") + "...");
         appendLog("\n[步骤] " + data.label);
+      } else if (event === "plan_updated") {
+        renderAiPlanBox(data || null);
       } else if (event === "done") {
         setLive(false, "");
+        showAiFeedbackChip("");
         const replyTxt = data.text || "已完成。";
         lastAiReplyText = replyTxt;
         showAiReplyCard("🤖 AI 管家回复", replyTxt);
@@ -2240,7 +2283,8 @@
         refreshStatus();
       } else if (event === "aborted") {
         setLive(false, "");
-        showAiReplyCard("🛑 已中止", data.reason || "已中止当前操作");
+        showAiFeedbackChip("");
+        showAiReplyCard("🛑 已手动终止", data.reason || "已中止当前操作");
         appendLog("\n🛑 " + (data.reason || "已中止") + "\n");
         showToast("🛑 已中止当前操作");
         refreshStatus();
@@ -2269,6 +2313,10 @@
         handleToolboxDocPicked(data || {});
       } else if (event === "toolbox_audio_picked") {
         handleToolboxAudioPicked(data || {});
+      } else if (event === "toolbox_article_extracted") {
+        setToolboxTab("article");
+        renderToolboxArticleResult(data || {}, false);
+        showToast(data?.ok ? "✅ 已从内置浏览器提取文章全文！" : (data?.error || "提取失败"), !data?.ok);
       } else if (event === "quota_updated") {
         if (data && appState) appState.modelQuota = data;
         if (data) updateHeaderModelAnimated(data.model, data);
@@ -2330,6 +2378,67 @@
       document.getElementById("liveStripText").textContent = text;
       el.classList.toggle("show", show);
       document.getElementById("sendBtn").disabled = show;
+      const stopBtn = document.getElementById("aiStopBtn");
+      if (stopBtn) stopBtn.style.display = show ? "inline-flex" : "none";
+    }
+
+    function showAiFeedbackChip(text) {
+      const chip = document.getElementById("aiFeedbackChip");
+      if (!chip) return;
+      if (!text) { chip.style.display = "none"; chip.textContent = ""; return; }
+      chip.textContent = text;
+      chip.style.display = "block";
+    }
+
+    function renderAiPlanBox(plan) {
+      const box = document.getElementById("aiPlanBox");
+      if (!box) return;
+      const steps = plan?.steps || [];
+      const drafts = plan?.drafts || [];
+      if (!steps.length && !drafts.length) {
+        box.style.display = "none";
+        box.innerHTML = "";
+        return;
+      }
+      const doneCnt = steps.filter((s) => s.status === "done").length;
+      const rows = steps.map((s) => {
+        const ico = s.status === "done" ? "✅" : s.status === "in_progress" ? "🔄" : s.status === "failed" ? "⚠️" : s.status === "skipped" ? "⏭️" : "⏳";
+        return `<div class="plan-step-row ${s.status === "done" ? "done" : ""}">
+          <span>${ico}</span>
+          <span>${esc(s.id)}. ${esc(s.title)}${s.note ? ` <span class="hint">(${esc(s.note)})</span>` : ""}</span>
+        </div>`;
+      }).join("");
+      const draftStr = drafts.length ? `<div class="hint" style="margin-top:4px">📄 草稿缓存：${esc(drafts.join(" | "))}</div>` : "";
+      box.innerHTML = `
+        <div class="plan-head">
+          <span>🧭 执行计划（${doneCnt}/${steps.length} · ${plan?.state === "done" ? "已完成" : plan?.state === "paused" ? "已暂停" : "进行中"}）</span>
+        </div>
+        ${rows}
+        ${draftStr}`;
+      box.style.display = "block";
+      const card = document.getElementById("aiReplyCard");
+      if (card) card.style.display = "block";
+    }
+
+    async function togglePlanMode() {
+      const cur = appState ? appState.planModeEnabled !== false : true;
+      const next = !cur;
+      try {
+        const res = await callNative("agent.planMode", { enabled: next });
+        if (appState) appState.planModeEnabled = Boolean(res.planModeEnabled);
+        syncPlanModeBtn();
+        showToast(next ? "🧭 已开启计划模式（不限步数 + 自动纠偏）" : "⚡ 已切换为快速执行模式");
+      } catch (e) {
+        showToast(e.message || "切换失败", true);
+      }
+    }
+
+    function syncPlanModeBtn() {
+      const btn = document.getElementById("planModeBtn");
+      if (!btn) return;
+      const on = appState ? appState.planModeEnabled !== false : true;
+      btn.classList.toggle("on", on);
+      btn.textContent = on ? "🧭 计划" : "⚡ 直执";
     }
 
     function appendLog(txt) {
@@ -2490,9 +2599,11 @@
       const slots = appState.todayPlan?.slots || [];
       const upd = appState.updateState || {};
 
-      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.7.1";
+      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.8.0";
       document.getElementById("topVerTag").textContent = "v" + verDisplay;
       updateHeaderModelAnimated(appState.modelQuota?.model || appState.models?.primary?.model || "未配模型", appState.modelQuota);
+      syncPlanModeBtn();
+      if (appState.activePlan?.steps?.length || appState.activePlan?.drafts?.length) renderAiPlanBox(appState.activePlan);
 
       document.getElementById("ledA11y").className = "pill-led " + (a11yOk ? "on" : "warn");
       document.getElementById("ledNotify").className = "pill-led " + (notifyOk ? "on" : "");
@@ -5150,6 +5261,16 @@
       await callNative("item.save", { kind: "kb", category: "notes", title: "AI 整理：" + lastAiReplyText.slice(0, 20), content: lastAiReplyText, tags: "AI整理,问答" });
       showToast("📥 已保存到本地检索库");
       refreshStatus();
+    }
+    async function saveLastAiReplyAsMd() {
+      if (!lastAiReplyText) return;
+      const res = await callNative("toolbox.saveMarkdown", { markdown: lastAiReplyText, baseName: "ai_reply", exportToDownloads: true });
+      if (res?.ok) {
+        showToast(`📝 已保存：${res.fileName}`);
+        refreshStatus();
+      } else {
+        showToast(res?.error || "保存失败", true);
+      }
     }
     async function pushLastAiReplyToGithub() {
       if (!lastAiReplyText) return;
@@ -8179,15 +8300,33 @@
       if (tab === "outputs") renderToolboxOutputs(true);
     }
 
-    // 1) Article Link Extractor (Text + Outline + Images + Links + LLM Synthesis)
+    // 1) Article Link Extractor (Text + Outline + Images + Links + LLM Synthesis + In-App Browser DOM Extract)
     async function runToolboxParseArticle(withAi) {
       const url = (document.getElementById("tbArticleUrl")?.value || "").trim();
       if (!url) return showToast("请输入网页或文章链接", true);
       const box = document.getElementById("tbArticleResultBox");
       if (box) box.innerHTML = `<div class="banner sky" style="font-size:12px">⏳ 正在抓取并解析全文、图形与引用链接${withAi ? "（含大模型深度梳理）" : ""}...</div>`;
       const res = await callNative("toolbox.parseArticle", { url, withAiSummary: Boolean(withAi) });
+      renderToolboxArticleResult(res, Boolean(withAi));
+      refreshStatus();
+    }
+
+    async function openToolboxBrowserExtract(withAi) {
+      const url = (document.getElementById("tbArticleUrl")?.value || "").trim();
+      if (!url) return showToast("请先输入文章链接（如知乎链接）", true);
+      await callNative("toolbox.openBrowserExtract", { url, withAiSummary: Boolean(withAi) });
+    }
+
+    function renderToolboxArticleResult(res, withAi) {
+      const box = document.getElementById("tbArticleResultBox");
       if (!res || !res.ok) {
-        if (box) box.innerHTML = `<div class="banner amber" style="font-size:12px">❌ ${esc(res?.error || "解析失败")}</div>`;
+        if (box) {
+          box.innerHTML = `
+            <div class="banner amber" style="font-size:12px">
+              <div style="margin-bottom:7px">❌ ${esc(res?.error || "解析失败")}</div>
+              <button type="button" class="btn sm mint full" onclick="openToolboxBrowserExtract(${Boolean(withAi)})">🌐 立即在内置浏览器打开并提取正文</button>
+            </div>`;
+        }
         return;
       }
       tbLastArticle = res;
@@ -8196,7 +8335,7 @@
       const outline = res.outline || [];
       let html = `
         <div class="banner mint" style="font-size:12px;margin-bottom:8px">
-          <strong>${esc(res.title || url)}</strong><br/>
+          <strong>${esc(res.title || res.url || "")}</strong><br/>
           ${res.author ? `作者/来源：${esc(res.author)} · ` : ""}大纲 ${outline.length} 节 · 图形 ${imgs.length} 张 · 链接 ${links.length} 个
         </div>`;
       if (res.aiSummary) {
@@ -8247,13 +8386,29 @@
       }
 
       html += `<div class="row" style="gap:5px;margin-top:8px">
+        <button type="button" class="btn xs mint" onclick="saveToolboxArticleMd()">📝 保存.md</button>
         <button type="button" class="btn xs mint" onclick="saveToolboxArticleToKb()">📥 存检索库</button>
         <button type="button" class="btn xs sky" onclick="convertToolboxArticleTo('docx')">📄 导出Word</button>
         <button type="button" class="btn xs sky" onclick="convertToolboxArticleTo('pdf')">📑 导出PDF</button>
         <button type="button" class="btn xs" onclick="copyToolboxArticleMarkdown()">📋 复制全文MD</button>
       </div>`;
       if (box) box.innerHTML = html;
-      refreshStatus();
+    }
+
+    async function saveToolboxArticleMd() {
+      if (!tbLastArticle) return;
+      const raw = (tbLastArticle.aiSummary ? `# ${tbLastArticle.title} (AI梳理)\n\n${tbLastArticle.aiSummary}\n\n---\n\n` : "") + (tbLastArticle.markdownText || "");
+      const res = await callNative("toolbox.saveMarkdown", {
+        markdown: raw,
+        baseName: tbLastArticle.title || "article",
+        exportToDownloads: true
+      });
+      if (res?.ok) {
+        showToast(`✅ 已保存 .md：${res.fileName}（同步导出 Download/CodePlant）`);
+        refreshStatus();
+      } else {
+        showToast(res?.error || "保存失败", true);
+      }
     }
 
     function copyToolboxArticleAiSummary() {

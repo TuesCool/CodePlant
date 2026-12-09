@@ -4,6 +4,19 @@
 
 ---
 
+## v1.8.0 (Build 26) · 2026-12-09
+
+### 用户原始核心想法与 Plan Mode 无限步自纠偏 + HTTP 403/知乎长文采集保存 Markdown
+1. **解决链接梳理 `HTTP 403` 与长文保存 Markdown（[ArticleExtractorEngine.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/toolbox/ArticleExtractorEngine.kt)、[ToolboxEngine.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/toolbox/ToolboxEngine.kt)、[MainActivity.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/MainActivity.kt)）**：
+   - 在直连抓取中补全标准 `Accept` / `Upgrade-Insecure-Requests` 请求头，并新增支持嵌套 `<div>` 的平衡容器提取器精准解析知乎 `RichContent-inner` / `Post-RichTextContainer` / `RichText ztext`。
+   - 对返回 HTTP `401/403/429` 的站点不再死报错，Toolbox 面板与错误提示新增 **`🌐 浏览器打开提取`** 按钮：启用 `CookieManager` 加载真实 WebView 页面（遇到登录或验证时由用户亲自操作，不绕过任何风控或验证码），点击工具栏橙色 **`📥 提取`** 即抽取完整 DOM 正文/图片/链接并回调展示，同时新增 `saveRawMarkdownFile()` 支持一键 **`📝 保存.md`** 至产物库与 `Download/CodePlant/`。
+2. **「🧭 计划模式」无限步执行 + 滑动窗口压缩 + 遇错/弹窗自动反馈纠偏（[AgentLoopManager.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/AgentLoopManager.kt)、[NativeAgentRuntime.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/NativeAgentRuntime.kt)、[PortalAccessibilityService.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/accessibility/PortalAccessibilityService.kt)）**：
+   - 移除原有 14 步硬限制，改为 **可由用户随时点「■ 终止 / 悬浮窗 ■ 停止」中断的无限步自主执行循环**，配合每 6 轮将早期执行摘要折叠进 `[执行状态同步]` 账本的上下文压缩机制，长流程数十步依然轻快且不丢失目标与进展。
+   - **画面哈希进展感知 + 自动反馈纠偏（`StepOutcomeTracker`）**：通过操作前后 `screenHash` / 包名比对允许长文章数十次连续向上滑动而不触发误熔断；当检测到 `HTTP 403`、意外弹窗/「展开阅读全文」按钮（`AgentLoopManager.detectInterruptHints()`）或连续滑动画面无变化（已到底部或被遮挡）时，自动向模型注入 `[⚡ 自动反馈与纠偏]` 诊断提示并在前端实时高亮提示，引导模型自主更新计划（`update_plan`）、关闭无害弹窗或切换至 `open_url` + `read_screen_text(appendToDraft=...)` + `swipe` 无损去重采样，最终调用 `draft_save_md` 直接输出 `.md` 文件。
+   - **合规硬拦截**：[NativePolicyEngine.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/NativePolicyEngine.kt) 扩充人机验证/滑块/密码关键词拦截，遇到密码、支付或人机验证强制 `HANDOFF` 交还用户亲自处理。
+
+---
+
 ## v1.7.1 (Build 25) · 2026-12-09
 
 ### 用户原始核心想法与标题栏剩余 Token 优化 + 每次独立新会话 + `swipe` 自由滑动手势

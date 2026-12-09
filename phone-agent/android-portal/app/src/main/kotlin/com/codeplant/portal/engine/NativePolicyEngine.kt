@@ -57,6 +57,8 @@ class NativePolicyEngine(
     private val handoffKeywords = listOf(
         "支付密码", "输入密码", "确认支付", "立即付款", "指纹验证", "面容验证",
         "刷脸支付", "短信验证码", "获取验证码", "银行卡号", "转账金额",
+        "人机验证", "安全验证", "滑块验证", "拖动滑块", "点击图中",
+        "完成验证", "图形验证码", "验证你是真人", "请完成安全验证",
     )
 
     fun isBlacklistedPackage(pkg: String): Boolean {
@@ -76,7 +78,7 @@ class NativePolicyEngine(
         val combined = nodes.joinToString(" ") { "${it.text} ${it.desc}" }
         val hitKw = handoffKeywords.firstOrNull { combined.contains(it) }
         if (hitKw != null) {
-            return PolicyDecision.Handoff("检测到敏感页面关键词「$hitKw」（支付/验证），已自动交还您亲自操作。")
+            return PolicyDecision.Handoff("检测到敏感/人机验证页面关键词「$hitKw」（密码/支付/验证），已自动交还您亲自操作。")
         }
         return PolicyDecision.Allow
     }
