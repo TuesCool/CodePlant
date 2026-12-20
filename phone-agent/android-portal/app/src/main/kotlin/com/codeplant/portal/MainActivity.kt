@@ -916,6 +916,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            "update.dismissNotes" -> {
+                runtime.updater.clearJustUpdatedBanner()
+                JSONObject().put("ok", true)
+            }
+            "focus.record" -> {
+                val mins = p.optInt("minutes", 25)
+                val stats = runtime.cfg.recordFocusSprint(mins)
+                JSONObject()
+                    .put("ok", true)
+                    .put("focusMinutes", stats.totalMinutes)
+                    .put("focusSessions", stats.totalSessions)
+                    .put("todayFocusMinutes", stats.todayMinutes)
+                    .put("growth", runtime.getGrowthSnapshotJson())
+            }
             "perm.installPackages" -> {
                 runOnUiThread {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

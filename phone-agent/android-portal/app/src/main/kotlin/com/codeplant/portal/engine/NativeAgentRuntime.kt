@@ -1501,6 +1501,63 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
             .put("evaluation", text)
     }
 
+    fun getGrowthSnapshotJson(): JSONObject {
+        val tasks = db.listTasks("all")
+        val stages = db.listJPlanStages()
+        val items = db.listItems("all", "", 500)
+        val focus = cfg.getFocusStats()
+        val activeDates = ArrayList<String>(focus.activeDatesIso)
+
+        var doneTasks = 0
+        for (i in 0 until tasks.length()) {
+            val t = tasks.optJSONObject(i) ?: continue
+            if (t.optString("status") == "done") {
+                doneTasks++
+                val d = t.optString("updatedAt").ifBlank { t.optString("createdAt") }.take(10)
+                if (d.length == 10) activeDates.add(d)
+            }
+        }
+        var jPlanDone = 0
+        for (i in 0 until stages.length()) {
+            val s = stages.optJSONObject(i) ?: continue
+            if (s.optBoolean("completed")) {
+                jPlanDone++
+                val d = s.optString("updatedAt").take(10)
+                if (d.length == 10) activeDates.add(d)
+            }
+        }
+        for (i in 0 until items.length()) {
+            val it = items.optJSONObject(i) ?: continue
+            val d = it.optString("createdAt").take(10)
+            if (d.length == 10) activeDates.add(d)
+        }
+
+        val snap = GrowthScoreEngine.compute(
+            doneTasks = doneTasks,
+            jPlanCompleted = jPlanDone,
+            kbItems = items.length(),
+            focusMinutes = focus.totalMinutes,
+            focusSessions = focus.totalSessions,
+            todayFocusMinutes = focus.todayMinutes,
+            activeDatesIso = activeDates,
+        )
+        return JSONObject().apply {
+            put("xp", snap.xp)
+            put("level", snap.level)
+            put("rankTitle", snap.rankTitle)
+            put("currentLevelBaseXp", snap.currentLevelBaseXp)
+            put("nextLevelXp", snap.nextLevelXp)
+            put("progressPct", snap.progressPct)
+            put("streakDays", snap.streakDays)
+            put("doneTasks", snap.doneTasks)
+            put("jPlanCompleted", snap.jPlanCompleted)
+            put("kbItems", snap.kbItems)
+            put("focusMinutes", snap.focusMinutes)
+            put("focusSessions", snap.focusSessions)
+            put("todayFocusMinutes", snap.todayFocusMinutes)
+        }
+    }
+
     fun getFullStatusJson(): JSONObject = JSONObject().apply {
         val shizuku = ShizukuBridge.state.value
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -1565,6 +1622,7 @@ class NativeAgentRuntime private constructor(private val appContext: Context) {
         put("jPlanStages", db.listJPlanStages())
         put("layoutConfig", runCatching { JSONObject(cfg.layoutConfigJson) }.getOrElse { JSONObject() })
         put("layoutPresetName", cfg.layoutPresetName)
+        put("growth", getGrowthSnapshotJson())
         put("schedulePrefs", runCatching { JSONObject(cfg.schedulePrefsJson) }.getOrElse { JSONObject() })
         put(
             "connectors",

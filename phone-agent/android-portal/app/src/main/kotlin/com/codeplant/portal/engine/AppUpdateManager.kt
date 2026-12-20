@@ -107,6 +107,28 @@ class AppUpdateManager(private val appContext: Context) {
         put("lastCheckedAt", prefs.getLong("last_checked_at", 0L))
         put("fastestMirror", mirrorDisplayName(prefs.getString("fastest_mirror_prefix", "") ?: ""))
         put("canInstallPackages", canInstallPackages())
+        val juVer = prefs.getString("just_updated_version", "") ?: ""
+        val juMode = prefs.getString("just_updated_mode", "") ?: ""
+        val juTargetCode = prefs.getInt("just_updated_target_code", 0)
+        val juNotes = prefs.getString("just_updated_notes", "") ?: ""
+        if (UpdateFlowPolicy.shouldShowJustUpdated(BuildConfig.VERSION_CODE, getCurrentWebVersion(), juVer, juMode, juTargetCode)) {
+            put(
+                "justUpdated",
+                JSONObject()
+                    .put("version", juVer)
+                    .put("mode", juMode)
+                    .put("notes", juNotes.ifBlank { "已完成升级，全部本地数据已保留。" }),
+            )
+        }
+    }
+
+    fun clearJustUpdatedBanner() {
+        prefs.edit()
+            .remove("just_updated_version")
+            .remove("just_updated_notes")
+            .remove("just_updated_mode")
+            .remove("just_updated_target_code")
+            .apply()
     }
 
     fun canInstallPackages(): Boolean {
@@ -164,11 +186,13 @@ class AppUpdateManager(private val appContext: Context) {
         val notes = manifest.optString("notes", "性能优化与体验升级")
         val apkSize = manifest.optLong("apkSize", 0L)
 
-        val updateType = when {
-            remoteCode > BuildConfig.VERSION_CODE -> "apk"
-            remoteWebVer.isNotBlank() && remoteWebVer != curWebVer && manifest.optString("webBundleUrl").isNotBlank() -> "web"
-            else -> "none"
-        }
+        val updateType = UpdateFlowPolicy.decideUpdateType(
+            currentCode = BuildConfig.VERSION_CODE,
+            currentWebVersion = curWebVer,
+            remoteCode = remoteCode,
+            remoteWebVersion = remoteWebVer,
+            hasWebBundleUrl = manifest.optString("webBundleUrl").isNotBlank(),
+        )
 
         val ready = isPendingReady() && prefs.getString("pending_version", "") == (if (updateType == "web") remoteWebVer else remoteName)
         val status = when {
@@ -319,6 +343,8 @@ class AppUpdateManager(private val appContext: Context) {
             return JSONObject().put("ok", false).put("error", "当前没有已下载完成的更新包，请先检查并下载更新")
         }
 
+        val notes = prefs.getString("pending_notes", "") ?: ""
+        val targetCode = prefs.getInt("pending_version_code", 0)
         if (type == "web") {
             val src = File(webPendingDir, "index.html")
             val dst = File(activeWebStorageDir, "index.html")
@@ -327,6 +353,10 @@ class AppUpdateManager(private val appContext: Context) {
             prefs.edit()
                 .putString("active_web_version", ver)
                 .putInt("active_web_for_code", BuildConfig.VERSION_CODE)
+                .putString("just_updated_version", ver)
+                .putString("just_updated_notes", notes)
+                .putString("just_updated_mode", "web")
+                .putInt("just_updated_target_code", BuildConfig.VERSION_CODE)
                 .apply()
             clearPendingState()
             onReloadWebUi(getWebEntryUrl())
@@ -360,6 +390,12 @@ class AppUpdateManager(private val appContext: Context) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
+            prefs.edit()
+                .putString("just_updated_version", ver)
+                .putString("just_updated_notes", notes)
+                .putString("just_updated_mode", "apk")
+                .putInt("just_updated_target_code", targetCode)
+                .apply()
             context.startActivity(installIntent)
             JSONObject().put("ok", true).put("mode", "apk_installer_launched").put("version", ver)
         }.getOrElse { e ->

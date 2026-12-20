@@ -4,6 +4,23 @@
 
 ---
 
+## v1.9.0 (Build 27) · 2026-12-20
+
+### UI 抛光、全局可达性、可玩性与完整热更新闭环升级
+1. **UI/CSS 缺陷修复与无障碍抛光（[index.html](../android-portal/app/src/main/assets/web/index.html)）**：
+   - 在 `:root` 补齐未定义的 `--text` 与 `--text-dim` 变量，补全 `.tag` / `.tag.blue` / `.tag.green` / `.tag.amber` 胶囊标签样式，统一添加 `:focus-visible` 焦点环。
+   - 修复待办行 `openBlockerModal(id, title)` 的内联引号转义隐患（改为仅传数字 `t.id` 由函数查表取值）；精简 `#miscMasterDrawer` 标题为 `📦 MISC 扩展坞` 并统一各处兜底版本号至 `v1.9.0 (Build 27)`。
+2. **布局排版与高频可达性升级**：
+   - 顶部栏新增 **`⌘` 全局命令面板**（模糊检索全部 26 个折叠模块与快捷动作，持久化最近访问 `cp_recent_mods_v1`）；待办首页 4 个 KPI 卡片升级为可点击快捷入口。
+   - `MISC 扩展坞` 顶部内置搜索框与 5 类筛选芯片（全部 / 效率 / 生活 / 工具 / 系统），不影响模块计数；新增 **`🧰 效率工作台流`** 一键布局预设。
+3. **可玩性与实操体验升级（[GrowthScoreEngine.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/GrowthScoreEngine.kt)、[SecureConfigStore.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/SecureConfigStore.kt)）**：
+   - 新增纯 Kotlin `GrowthScoreEngine`（含 5 项 JUnit 单元测试 [GrowthScoreEngineTest.kt](../android-portal/app/src/test/kotlin/com/codeplant/portal/engine/GrowthScoreEngineTest.kt)），将真实闭环行为（待办 +25 XP、J人通关 +80 XP、知识入库 +12 XP、专注冲刺 +15 XP + 2 XP/分钟）转化为 `Lv.1–20` 称号与连续打卡天数，首页以单行成长条展示。
+   - 内置 **`🍅 专注冲刺计时器`**（SVG 渐变圆环 `5/15/25/45m`），支持收起到后台并在成长条持续倒计时，完成后通过 `focus.record` 持久化；Toolbox 新增第 7 页 **`👆 手势`** 轨迹实验室（`1000×1000` 归一化画板直出 `a11y.swipe` 参数与 3 秒倒计时真实注入测试）；底部输入框新增 **`⚡` 常用指令模板与最近 12 条历史**。
+4. **完整 `apk-hot-update` 交互闭环（[UpdateFlowPolicy.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/UpdateFlowPolicy.kt)、[AppUpdateManager.kt](../android-portal/app/src/main/kotlin/com/codeplant/portal/engine/AppUpdateManager.kt)）**：
+   - 抽离纯 Kotlin `UpdateFlowPolicy`（含 4 项 JUnit 单元测试 [UpdateFlowPolicyTest.kt](../android-portal/app/src/test/kotlin/com/codeplant/portal/engine/UpdateFlowPolicyTest.kt)）；检查发现新版后自动启动多源竞速后台下载，安装器/热更新实际切换至目标版本后首次启动自动弹出更新日志弹窗（点击关闭触发 `update.dismissNotes`）。
+
+---
+
 ## v1.8.0 (Build 26) · 2026-12-09
 
 ### 用户原始核心想法与 Plan Mode 无限步自纠偏 + HTTP 403/知乎长文采集保存 Markdown

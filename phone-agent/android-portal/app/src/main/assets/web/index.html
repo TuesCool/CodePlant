@@ -12,6 +12,8 @@
       --border: rgba(255, 255, 255, 0.08);
       --border-strong: rgba(255, 255, 255, 0.16);
       --ink: #f3f1ec;
+      --text: var(--ink);
+      --text-dim: #b4bccb;
       --muted: #8c95a6;
       --accent: #ff5a26;
       --accent-soft: rgba(255, 90, 38, 0.15);
@@ -154,10 +156,100 @@
     .page.active { display: block; }
     @keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }
-    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; padding: 10px 8px 9px; text-align: center; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 8px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; padding: 10px 8px 9px; text-align: center; transition: transform 140ms var(--spring), border-color 140ms ease, background 140ms ease; }
+    .kpi.clickable { cursor: pointer; }
+    .kpi.clickable:active { transform: scale(0.96); border-color: rgba(88,166,255,0.42); background: var(--surface-2); }
     .kpi-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
     .kpi-num { font-family: var(--mono); font-size: 18px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    /* v1.9.0: Accessibility focus ring, missing .tag pills, command launcher, growth strip, focus dial, MISC filter, swipe pad */
+    button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, .kpi.clickable:focus-visible {
+      outline: 2px solid var(--sky); outline-offset: 2px;
+    }
+    .tag {
+      display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px;
+      font-family: var(--mono); font-size: 10.5px; font-weight: 600; white-space: nowrap;
+      border: 1px solid var(--border-strong); background: rgba(255,255,255,0.06); color: var(--text-dim);
+      margin-left: 4px; vertical-align: middle;
+    }
+    .tag.blue { color: #9ecbff; background: var(--sky-soft); border-color: rgba(88,166,255,0.38); }
+    .tag.green { color: var(--mint); background: var(--mint-soft); border-color: rgba(46,229,157,0.38); }
+    .tag.amber { color: var(--amber); background: var(--amber-soft); border-color: rgba(245,166,35,0.40); }
+    .cmd-launch-btn {
+      display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 999px;
+      font-family: var(--mono); font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+      border: 1px solid rgba(88,166,255,0.36); background: rgba(88,166,255,0.12); color: #b9dcff;
+      transition: transform 140ms var(--spring), background 140ms ease;
+    }
+    .cmd-launch-btn:active { transform: scale(0.94); background: rgba(88,166,255,0.22); }
+    .growth-strip {
+      display: flex; align-items: center; gap: 8px; padding: 7px 10px; margin-bottom: 11px;
+      border-radius: 12px; border: 1px solid var(--border);
+      background: linear-gradient(90deg, rgba(255,90,38,0.07), rgba(19,22,29,0.96) 55%, rgba(46,229,157,0.07));
+      cursor: pointer; transition: border-color 160ms ease, transform 140ms var(--spring);
+    }
+    .growth-strip:active { transform: scale(0.985); border-color: rgba(255,90,38,0.38); }
+    .growth-lv-pill {
+      font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: #ffb397;
+      padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(255,90,38,0.42);
+      background: rgba(255,90,38,0.14); flex-shrink: 0; white-space: nowrap;
+    }
+    .growth-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .growth-meta-line {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      font-size: 11px; color: var(--text-dim); white-space: nowrap; overflow: hidden;
+    }
+    .growth-meta-line > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+    .growth-xp-track { width: 100%; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .growth-xp-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--amber), var(--mint)); transition: width 300ms var(--spring); }
+    .growth-focus-btn {
+      font-family: var(--sans); font-size: 11px; font-weight: 700; flex-shrink: 0; white-space: nowrap;
+      padding: 4px 8px; border-radius: 9px; border: 1px solid rgba(46,229,157,0.36);
+      background: rgba(46,229,157,0.12); color: var(--mint); cursor: pointer;
+    }
+    .growth-focus-btn.running { color: #ffcfbd; border-color: rgba(255,90,38,0.52); background: rgba(255,90,38,0.18); }
+    .focus-ring-wrap { position: relative; width: 156px; height: 156px; margin: 4px auto 12px; display: flex; align-items: center; justify-content: center; }
+    .focus-ring-wrap svg { width: 156px; height: 156px; transform: rotate(-90deg); }
+    .focus-ring-bg { fill: none; stroke: rgba(255,255,255,0.08); stroke-width: 9; }
+    .focus-ring-fg { fill: none; stroke: url(#focusGrad); stroke-width: 9; stroke-linecap: round; transition: stroke-dashoffset 280ms linear; }
+    .focus-time-readout {
+      position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-family: var(--mono); font-size: 28px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums;
+    }
+    .focus-time-sub { font-family: var(--sans); font-size: 11px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+    .misc-filter-bar {
+      margin-bottom: 9px; padding: 8px 9px; border-radius: 12px;
+      border: 1px solid var(--border); background: rgba(11,13,18,0.72);
+    }
+    .misc-filter-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+    .cmd-palette-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 10px; border-radius: 11px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03); margin-bottom: 6px; cursor: pointer;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .cmd-palette-item:active { border-color: var(--sky); background: rgba(88,166,255,0.12); }
+    .cmd-palette-title { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cmd-palette-meta { font-family: var(--mono); font-size: 10px; color: var(--muted); flex-shrink: 0; }
+    .swipe-pad-wrap {
+      display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 9px;
+      border-radius: 13px; border: 1px solid var(--border-strong); background: #0d1017; margin-bottom: 8px;
+    }
+    .swipe-pad-canvas {
+      width: 100%; max-width: 280px; height: 240px; border-radius: 11px;
+      border: 1px solid rgba(88,166,255,0.34); background: #090b10;
+      touch-action: none; cursor: crosshair; display: block;
+    }
+    .prompt-tpl-row {
+      display: flex; align-items: center; gap: 6px; padding: 8px 9px; border-radius: 10px;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.03); margin-bottom: 6px;
+    }
+    .update-notes-hero {
+      padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(46,229,157,0.36);
+      background: linear-gradient(135deg, rgba(46,229,157,0.10), rgba(88,166,255,0.08));
+      margin-bottom: 10px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; color: var(--ink);
+    }
 
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 15px 14px; margin-bottom: 12px; }
     .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 11px; }
@@ -861,10 +953,11 @@
       <div class="topbar-row1">
         <div class="brand">
           <div class="brand-txt">
-            <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.8.0</span></div>
+            <div class="brand-name"><span class="brand-gem"></span>CODEPLANT <span id="topVerTag" class="ver-engraved">v1.9.0</span></div>
           </div>
         </div>
         <div class="status-strip">
+          <button type="button" class="cmd-launch-btn" onclick="openCommandPalette()" title="全局命令面板 · 搜索模块与快捷动作">⌘</button>
           <span class="pill-led update-ready" id="ledUpdate" style="display:none" onclick="switchTab('settings')">可重启更新</span>
           <span class="pill-led warn" id="ledA11y" onclick="switchTab('settings')">无障碍</span>
           <span class="pill-led" id="ledNotify" onclick="switchTab('settings')">通知</span>
@@ -907,10 +1000,21 @@
       <!-- TAB 1: 待办 (动态日期图标 · 全默认折叠 · 四象限组合 · 启动入排期 · 倒计时 · AI加权排期 · 提醒晃动 · 待办可视化) -->
       <section id="page-today" class="page active" data-page-id="today">
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-label">待办事项</div><div class="kpi-num" id="kpiTodo">0</div></div>
-          <div class="kpi"><div class="kpi-label">已完成</div><div class="kpi-num" id="kpiDone" style="color:var(--mint)">0</div></div>
-          <div class="kpi"><div class="kpi-label">今日排期</div><div class="kpi-num" id="kpiSlots" style="color:var(--accent)">0</div></div>
-          <div class="kpi"><div class="kpi-label">缓存命中</div><div class="kpi-num" id="kpiHit" style="color:var(--sky)">0%</div></div>
+          <div class="kpi clickable" role="button" tabindex="0" onclick="onKpiTap('todo')" title="打开并筛选未完成待办"><div class="kpi-label">待办事项</div><div class="kpi-num" id="kpiTodo">0</div></div>
+          <div class="kpi clickable" role="button" tabindex="0" onclick="onKpiTap('done')" title="查看已完成闭环待办"><div class="kpi-label">已完成</div><div class="kpi-num" id="kpiDone" style="color:var(--mint)">0</div></div>
+          <div class="kpi clickable" role="button" tabindex="0" onclick="onKpiTap('plan')" title="直达今日排期模块"><div class="kpi-label">今日排期</div><div class="kpi-num" id="kpiSlots" style="color:var(--accent)">0</div></div>
+          <div class="kpi clickable" role="button" tabindex="0" onclick="onKpiTap('quota')" title="查看当前模型 Token 用量"><div class="kpi-label">缓存命中</div><div class="kpi-num" id="kpiHit" style="color:var(--sky)">0%</div></div>
+        </div>
+        <div id="growthStrip" class="growth-strip" onclick="openGrowthSheet()" title="查看成长等级、XP 与连续打卡详情">
+          <span class="growth-lv-pill" id="growthLvPill">Lv.1</span>
+          <div class="growth-mid">
+            <div class="growth-meta-line">
+              <span id="growthRankTxt">微启动新芽 · 0 XP</span>
+              <span id="growthStreakTxt" style="font-family:var(--mono);font-size:10px;color:var(--amber)">🔥0天</span>
+            </div>
+            <div class="growth-xp-track"><div class="growth-xp-fill" id="growthXpBar" style="width:0%"></div></div>
+          </div>
+          <button type="button" class="growth-focus-btn" id="growthFocusBtn" onclick="event.stopPropagation();openFocusTimerSheet(0)">🍅 专注</button>
         </div>
 
         <!-- Card 1: 待办与破局清单 (默认折叠，支持序号查找/双击复制/编辑/四象限组合/启动入排期/局部&全局导出) -->
@@ -1382,7 +1486,7 @@
             <div style="flex:1;min-width:0">
               <div id="updVersionHitArea" onclick="onVersionAreaTap()" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;cursor:pointer;user-select:none">
                 <strong style="font-size:15px;white-space:nowrap">软件更新</strong>
-                <span class="badge sky" id="updBadge">v1.5.0 · 固定签名</span>
+                <span class="badge sky" id="updBadge">v1.9.0 · 固定签名</span>
               </div>
               <div class="item-sub" id="updSubtitle" style="margin-top:3px">固定签名覆盖更新 · 保留全部权限、API Key 与待办数据</div>
             </div>
@@ -1485,12 +1589,22 @@
         </details>
 
         <!-- 📦 MISC Master Drawer (#2, #4, #19, #23, #24, #26 + v1.6.1 出租房物品台账 + v1.6.2 工艺步骤 + v1.6.3 默认收纳逾期待办与今日排期: 默认折叠，内部逐层展开且全项可跨页/本页移动!) -->
-        <details class="drawer-card" id="miscMasterDrawer" data-mod-id="miscMasterDrawer" data-mod-title="📦 MISC 折叠收纳箱">
+        <details class="drawer-card" id="miscMasterDrawer" data-mod-id="miscMasterDrawer" data-mod-title="📦 MISC 扩展坞">
           <summary>
-            <span class="drawer-title-wrap"><span class="t">📦 MISC（逾期 · 排期 · 复盘 · 安全 · QQ · 出租房 · 工艺 · toolbox · 布局 · J人 · 隐私 · 诊断）</span></span>
+            <span class="drawer-title-wrap"><span class="t">📦 MISC 扩展坞</span></span>
             <span class="badge violet" id="miscMasterBadge">13 项</span>
           </summary>
           <div class="drawer-body" id="miscMasterBody" data-container-id="misc">
+            <div class="misc-filter-bar" id="miscFilterBar">
+              <input id="miscSearchInput" placeholder="搜索 MISC 扩展模块..." oninput="filterMiscDrawers()" style="padding:7px 10px;font-size:12.5px" />
+              <div class="misc-filter-chips" id="miscFilterChips">
+                <span class="src-cat-chip active" data-cat="all" onclick="setMiscFilterCat('all')">全部</span>
+                <span class="src-cat-chip" data-cat="eff" onclick="setMiscFilterCat('eff')">效率</span>
+                <span class="src-cat-chip" data-cat="life" onclick="setMiscFilterCat('life')">生活</span>
+                <span class="src-cat-chip" data-cat="tool" onclick="setMiscFilterCat('tool')">工具</span>
+                <span class="src-cat-chip" data-cat="sys" onclick="setMiscFilterCat('sys')">系统</span>
+              </div>
+            </div>
             <!-- MISC-0A: 逾期待办归因与可行方案 (#3, v1.6.3 默认先置于 MISC 中) -->
             <details class="drawer-sub" id="mod-overdue-card" data-mod-id="mod-overdue-card" data-mod-title="⚠️ 逾期待办归因与可行方案">
               <summary>
@@ -1801,6 +1915,7 @@
                   <button type="button" class="seg-btn" data-val="convert" onclick="setToolboxTab('convert')">📄 格式互转</button>
                   <button type="button" class="seg-btn" data-val="media" onclick="setToolboxTab('media')">🎞️ GIF/PDF</button>
                   <button type="button" class="seg-btn" data-val="outputs" onclick="setToolboxTab('outputs')">📂 产物库</button>
+                  <button type="button" class="seg-btn" data-val="gesture" onclick="setToolboxTab('gesture')">👆 手势</button>
                 </div>
 
                 <!-- Sub 1: Article Link Extractor -->
@@ -1923,6 +2038,41 @@
                   <div class="item-sub" style="margin-bottom:7px">已转换生成的 PDF / Word / Markdown / CSV / GIF 文件均存储在沙盒产物库，支持一键预览、分享或导出至系统 <code>Download/CodePlant/</code>：</div>
                   <div id="tbOutputsList"></div>
                 </div>
+
+                <!-- Sub 7: Swipe Gesture Playground (v1.9.0) -->
+                <div id="tbPanelGesture" style="display:none">
+                  <div class="item-sub" style="margin-bottom:7px">在下方 <code>1000×1000</code> 归一化画板上自由滑动或选择预设，实时生成无障碍 <code>a11y.swipe</code> 参数并支持 3 秒倒计时真实注入测试。</div>
+                  <div class="swipe-pad-wrap">
+                    <canvas id="swipePadCanvas" class="swipe-pad-canvas" width="280" height="240"></canvas>
+                    <div class="mono-meta" id="swipePadStatus" style="font-size:10.5px">手指/鼠标拖拽绘制任意滑动轨迹</div>
+                  </div>
+                  <div class="inv-field-lbl" style="margin-top:0">方向 / 形状预设</div>
+                  <div class="src-cat-chips" style="margin-bottom:6px">
+                    <span class="src-cat-chip" onclick="applySwipePreset('up')">↑ 上滑</span>
+                    <span class="src-cat-chip" onclick="applySwipePreset('down')">↓ 下滑</span>
+                    <span class="src-cat-chip" onclick="applySwipePreset('left')">← 左滑</span>
+                    <span class="src-cat-chip" onclick="applySwipePreset('right')">→ 右滑</span>
+                    <span class="src-cat-chip" onclick="applySwipePreset('z')">⚡ Z字形</span>
+                    <span class="src-cat-chip" onclick="applySwipePreset('clear')">清空轨迹</span>
+                  </div>
+                  <div class="inv-field-lbl">耗时与重复次数</div>
+                  <div class="src-cat-chips" id="swipeDurChips" style="margin-bottom:6px">
+                    <span class="src-cat-chip" data-ms="220" onclick="setSwipeDuration(220)">220ms 快</span>
+                    <span class="src-cat-chip active" data-ms="320" onclick="setSwipeDuration(320)">320ms 标准</span>
+                    <span class="src-cat-chip" data-ms="600" onclick="setSwipeDuration(600)">600ms 稳</span>
+                    <span class="src-cat-chip" data-ms="1000" onclick="setSwipeDuration(1000)">1000ms 慢拖</span>
+                  </div>
+                  <div class="src-cat-chips" id="swipeRepChips" style="margin-bottom:7px">
+                    <span class="src-cat-chip active" data-rep="1" onclick="setSwipeRepeat(1)">1× 单次</span>
+                    <span class="src-cat-chip" data-rep="2" onclick="setSwipeRepeat(2)">2× 连滑</span>
+                    <span class="src-cat-chip" data-rep="3" onclick="setSwipeRepeat(3)">3× 连滑</span>
+                  </div>
+                  <pre id="swipePayloadPreview" class="log-box" style="height:82px;margin-bottom:8px;font-size:10.5px">{}</pre>
+                  <div class="row nowrap" style="gap:6px">
+                    <button type="button" class="btn sm sky" onclick="copySwipePayload()">📋 复制参数</button>
+                    <button type="button" class="btn sm primary" id="swipeTestBtn" style="flex:1" onclick="runSwipeDelayedTest()">⏱️ 3秒后真实注入测试</button>
+                  </div>
+                </div>
               </div>
             </details>
 
@@ -1944,6 +2094,7 @@
                       <button class="btn sm primary" onclick="applyLayoutPreset('极简专注流')">🎯 极简专注流</button>
                       <button class="btn sm sky" onclick="applyLayoutPreset('全能总控流')">🧭 全能总控流</button>
                       <button class="btn sm mint" onclick="applyLayoutPreset('复盘成长流')">📚 复盘成长流</button>
+                      <button class="btn sm amber" onclick="applyLayoutPreset('效率工作台流')">🧰 效率工作台流</button>
                       <button class="btn sm" onclick="applyLayoutPreset('默认均衡流')">↺ 恢复默认</button>
                     </div>
                     <div id="layoutSyncHint" class="item-sub"></div>
@@ -2031,6 +2182,7 @@
           <button class="btn sm danger" onclick="abortRun()">■ 停止</button>
         </div>
         <div class="composer-row">
+          <button type="button" class="btn sm" id="promptTplBtn" style="height:40px;padding:0 9px;flex-shrink:0" onclick="openPromptPalette()" title="常用指令模板与最近历史">⚡</button>
           <button type="button" class="plan-toggle-chip on" id="planModeBtn" onclick="togglePlanMode()" title="切换计划模式（无限步执行 + 遇错自动纠偏）/ 直接执行">🧭 计划</button>
           <textarea id="chatInput" rows="1" placeholder="输入指令（计划模式支持长文抓取、遇错自纠偏，点 ■ 随时终止）..."></textarea>
           <button class="btn primary" id="sendBtn" style="height:40px;padding:0 15px" onclick="sendChat()">▶</button>
@@ -2599,11 +2751,13 @@
       const slots = appState.todayPlan?.slots || [];
       const upd = appState.updateState || {};
 
-      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.8.0";
+      const verDisplay = upd.currentWebVersion || appState.appVersion || "1.9.0";
       document.getElementById("topVerTag").textContent = "v" + verDisplay;
       updateHeaderModelAnimated(appState.modelQuota?.model || appState.models?.primary?.model || "未配模型", appState.modelQuota);
       syncPlanModeBtn();
       if (appState.activePlan?.steps?.length || appState.activePlan?.drafts?.length) renderAiPlanBox(appState.activePlan);
+      renderGrowthStrip();
+      maybeShowJustUpdatedModal(upd);
 
       document.getElementById("ledA11y").className = "pill-led " + (a11yOk ? "on" : "warn");
       document.getElementById("ledNotify").className = "pill-led " + (notifyOk ? "on" : "");
@@ -2778,8 +2932,9 @@
           <div class="todo-actions-row">
             ${t.linkUrl ? `<button class="btn xs sky" onclick="openBingBrowser('${esc(t.linkUrl).replace(/'/g, "\\'")}')">🔗 直达</button>` : `<button class="btn xs" title="添加直达链接" onclick="openTaskLinkModal(${t.id})">🔗</button>`}
             ${!isDone && !isDoing ? `<button class="btn xs mint" onclick="startTaskToPlan(${t.id})">▶ 启动</button>` : ""}
+            ${!isDone ? `<button class="btn xs sky" title="开启专注冲刺计时器" onclick="openFocusTimerSheet(${t.id})">🍅</button>` : ""}
             <button class="btn xs sky" onclick="openEditTaskModal(${t.id})">编辑</button>
-            <button class="btn xs amber" onclick="openBlockerModal(${t.id}, '${esc(t.title)}')">破局</button>
+            <button class="btn xs amber" onclick="openBlockerModal(${t.id})">破局</button>
             <button class="btn xs danger" onclick="delTask(${t.id})">删除</button>
           </div>
           ${projectBlock}
@@ -4040,8 +4195,8 @@
     // ---------- iOS Software Update Flow ----------
     function renderUpdateCard() {
       const upd = appState?.updateState || {};
-      const curVer = upd.currentWebVersion || appState?.appVersion || "1.2.0";
-      const curCode = upd.currentCode || appState?.versionCode || 12;
+      const curVer = upd.currentWebVersion || appState?.appVersion || "1.9.0";
+      const curCode = upd.currentCode || appState?.versionCode || 27;
       const badge = document.getElementById("updBadge"), sub = document.getElementById("updSubtitle");
       const notesBox = document.getElementById("updNotesBox"), track = document.getElementById("updProgressTrack"), pText = document.getElementById("updProgressText");
       const btnCheck = document.getElementById("btnCheckUpd"), btnDown = document.getElementById("btnDownloadUpd"), btnRestart = document.getElementById("btnRestartUpd");
@@ -4087,14 +4242,18 @@
     }
     async function checkAppUpdate() {
       if (updateUiState === "ready_to_restart") return showToast("已保留在后台，随时可点「立即重启生效」");
+      if (updateUiState === "downloading") return showToast("正在后台下载更新包，请稍候...");
       updateUiState = "checking"; renderUpdateCard();
       try {
         const res = await callNative("update.check"); updateMeta = res;
         if (!res.ok) { updateUiState = "idle"; renderUpdateCard(); return showToast(res.error || "检查更新失败", true); }
         updateUiState = res.status || "up_to_date"; renderUpdateCard();
         if (updateUiState === "up_to_date") showToast("✓ 当前已是最新版本");
-        else if (updateUiState === "ready_to_restart") { triggerRestartButtonPulse(); showToast("✨ 更新已就绪"); }
-        else showToast(`发现新版本 v${res.latestVersion}`);
+        else if (updateUiState === "ready_to_restart") { triggerRestartButtonPulse(); showToast("✨ 更新已就绪，点击「立即重启生效」"); }
+        else {
+          showToast(`发现新版 v${res.latestVersion}，正在自动高速下载...`);
+          await downloadAppUpdate();
+        }
       } catch (e) { updateUiState = "idle"; renderUpdateCard(); showToast(e.message, true); }
     }
     async function downloadAppUpdate() {
@@ -4178,11 +4337,13 @@
     }
     async function toggleTask(id, status) { await callNative("task.update", { id, status }); refreshStatus(); }
     async function delTask(id) { await callNative("task.delete", { id }); showToast("已删除待办"); refreshStatus(); }
-    function openBlockerModal(id, title) {
+    function openBlockerModal(id) {
+      const task = (appState?.tasks || []).find((x) => Number(x.id) === Number(id));
+      const title = task?.title || `任务 #${id}`;
       openSheet("✦ 15 分钟破局拆解", `
         <div class="item-sub" style="margin-bottom:8px">当前任务：<strong>${esc(title)}</strong></div>
         <textarea id="blockerInput" rows="3" placeholder="描述眼前的阻碍、报错信息或不知从何下手的原因..." style="margin-bottom:10px"></textarea>
-        <button class="btn primary full" onclick="submitBlocker(${id})">✦ 生成 2-3 个 15 分钟破局第一步</button>
+        <button class="btn primary full" onclick="submitBlocker(${Number(id)})">✦ 生成 2-3 个 15 分钟破局第一步</button>
         <pre id="blockerOut" class="log-box" style="height:150px;margin-top:10px;display:none"></pre>
       `);
     }
@@ -4640,6 +4801,7 @@
 
     async function sendChat() {
       const msg = chatInput.value.trim(); if (!msg) return;
+      saveCmdHistory(msg);
       chatInput.value = ""; chatInput.style.height = "auto"; chatInput.blur();
       try { await callNative("chat.send", { message: msg }); } catch (e) { showToast(e.message, true); }
     }
@@ -8155,9 +8317,20 @@
           if (name === "极简专注流") el.open = (id === "mod-todo-list");
           else if (name === "复盘成长流") el.open = (id === "mod-todo-viz" || id === "mod-local-kb");
           else if (name === "全能总控流") el.open = true;
+          else if (name === "效率工作台流") el.open = (id === "mod-todo-list" || id === "miscToolboxDrawer");
           else el.open = false;
         }
       });
+      if (name === "效率工作台流") {
+        const todayEl = getLayoutContainerEl("today");
+        ["miscToolboxDrawer", "mod-plan-card"].forEach((id) => {
+          const el = document.querySelector(`details[data-mod-id="${id}"]`);
+          if (el && todayEl) {
+            appendModuleToContainer(el, todayEl, "today");
+            el.open = (id === "miscToolboxDrawer");
+          }
+        });
+      }
       updateMiscMasterBadge();
       lastLayoutEditorSig = "";
       await persistCurrentLayout(name);
@@ -8293,11 +8466,12 @@
 
     function setToolboxTab(tab) {
       setSeg("tbModeSeg", tab);
-      ["article", "stocr", "trans", "convert", "media", "outputs"].forEach((k) => {
+      ["article", "stocr", "trans", "convert", "media", "outputs", "gesture"].forEach((k) => {
         const el = document.getElementById("tbPanel" + k.charAt(0).toUpperCase() + k.slice(1));
         if (el) el.style.display = k === tab ? "block" : "none";
       });
       if (tab === "outputs") renderToolboxOutputs(true);
+      if (tab === "gesture") { initSwipePadCanvas(); drawSwipePad(); }
     }
 
     // 1) Article Link Extractor (Text + Outline + Images + Links + LLM Synthesis + In-App Browser DOM Extract)
@@ -8768,6 +8942,567 @@
       lastToolboxOutSig = "";
       showToast("已删除产物文件");
       refreshStatus();
+    }
+
+    // ==================== v1.9.0: Growth Strip, Focus Sprint Timer, Command Palette, MISC Filter, Prompt Library, Swipe Playground & Release Notes ====================
+    let shownJustUpdatedVer = "";
+    function maybeShowJustUpdatedModal(upd) {
+      const ju = upd?.justUpdated;
+      if (!ju || !ju.version || shownJustUpdatedVer === ju.version) return;
+      shownJustUpdatedVer = ju.version;
+      const modeLbl = ju.mode === "web" ? "界面极速热更生效" : "固定签名版本升级完成";
+      openSheet(`🎉 已升级至 v${esc(ju.version)}`, `
+        <div class="badge mint" style="margin-bottom:8px">${modeLbl} · 全部本地数据完整保留</div>
+        <div class="update-notes-hero">${esc(ju.notes || "体验优化与稳定性提升")}</div>
+        <div class="row nowrap" style="gap:6px">
+          <button type="button" class="btn primary full" onclick="dismissJustUpdatedNotes()">知道了，开始使用</button>
+        </div>
+      `);
+    }
+    async function dismissJustUpdatedNotes() {
+      closeSheet();
+      try { await callNative("update.dismissNotes"); } catch (_) {}
+      refreshStatus();
+    }
+
+    function onKpiTap(kind) {
+      if (kind === "quota") { openQuotaDetailSheet(); return; }
+      if (kind === "plan") { jumpToModule("mod-plan-card"); return; }
+      jumpToModule("mod-todo-list");
+      setTodoFilter(kind === "done" ? "done" : "active");
+    }
+
+    // MISC search + category filter bar (does not affect direct details module count!)
+    const MISC_CAT_MAP = {
+      "mod-overdue-card": "eff",
+      "mod-plan-card": "eff",
+      "miscReviewDrawer": "eff",
+      "miscJPlanDrawer": "eff",
+      "miscRoomInvDrawer": "life",
+      "miscCraftDrawer": "life",
+      "miscToolboxDrawer": "tool",
+      "miscQqDrawer": "tool",
+      "voiceStyleDetails": "tool",
+      "miscSafetyDrawer": "sys",
+      "miscLayoutDrawer": "sys",
+      "miscPrivacyDrawer": "sys",
+      "miscDiagDrawer": "sys"
+    };
+    let miscFilterCat = "all";
+    function setMiscFilterCat(cat) {
+      miscFilterCat = cat;
+      document.querySelectorAll("#miscFilterChips .src-cat-chip").forEach((c) => {
+        c.classList.toggle("active", c.dataset.cat === cat);
+      });
+      filterMiscDrawers();
+    }
+    function filterMiscDrawers() {
+      const q = (document.getElementById("miscSearchInput")?.value || "").trim().toLowerCase();
+      document.querySelectorAll("#miscMasterBody > details[data-mod-id]").forEach((el) => {
+        const id = el.dataset.modId || "";
+        const title = (el.dataset.modTitle || el.querySelector("summary")?.textContent || "").toLowerCase();
+        const cat = MISC_CAT_MAP[id] || "sys";
+        const catOk = miscFilterCat === "all" || cat === miscFilterCat;
+        const qOk = !q || title.includes(q) || id.toLowerCase().includes(q);
+        el.style.display = (catOk && qOk) ? "" : "none";
+      });
+    }
+
+    // Growth Score Strip + Detail Sheet
+    function renderGrowthStrip() {
+      const g = appState?.growth || { xp: 0, level: 1, rankTitle: "微启动新芽", progressPct: 0, streakDays: 0, todayFocusMinutes: 0 };
+      const lvEl = document.getElementById("growthLvPill");
+      const rankEl = document.getElementById("growthRankTxt");
+      const stEl = document.getElementById("growthStreakTxt");
+      const barEl = document.getElementById("growthXpBar");
+      if (lvEl) lvEl.textContent = `Lv.${g.level ?? 1}`;
+      if (rankEl) rankEl.textContent = `${g.rankTitle || "微启动新芽"} · ${g.xp ?? 0} XP`;
+      if (stEl) stEl.textContent = `🔥${g.streakDays ?? 0}天`;
+      if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, g.progressPct ?? 0))}%`;
+      syncFocusBtnLabel();
+    }
+    function openGrowthSheet() {
+      const g = appState?.growth || { xp: 0, level: 1, rankTitle: "微启动新芽", currentLevelBaseXp: 0, nextLevelXp: 150, progressPct: 0, streakDays: 0, doneTasks: 0, jPlanCompleted: 0, kbItems: 0, focusMinutes: 0, focusSessions: 0, todayFocusMinutes: 0 };
+      const nextHint = g.level >= 20 ? "已达最高 Lv.20 满级荣誉" : `距 Lv.${g.level + 1} 还差 ${Math.max(0, (g.nextLevelXp || 0) - (g.xp || 0))} XP`;
+      openSheet("🏆 个人成长与闭环勋章", `
+        <div class="banner sky" style="font-size:12.5px;margin-bottom:10px">
+          <strong style="font-size:15px">Lv.${g.level} · ${esc(g.rankTitle)}</strong> &nbsp; <span class="badge amber">🔥 连续 ${g.streakDays} 天</span><br/>
+          累计 <strong>${g.xp} XP</strong> · ${nextHint}
+          <div class="growth-xp-track" style="height:6px;margin-top:8px"><div class="growth-xp-fill" style="width:${g.progressPct}%"></div></div>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:10px">
+          <div class="kpi"><div class="kpi-label">完成待办</div><div class="kpi-num" style="color:var(--mint);font-size:16px">${g.doneTasks}</div></div>
+          <div class="kpi"><div class="kpi-label">J人通关</div><div class="kpi-num" style="color:var(--amber);font-size:16px">${g.jPlanCompleted}</div></div>
+          <div class="kpi"><div class="kpi-label">知识入库</div><div class="kpi-num" style="color:var(--sky);font-size:16px">${g.kbItems}</div></div>
+          <div class="kpi"><div class="kpi-label">专注(分)</div><div class="kpi-num" style="color:var(--accent);font-size:16px">${g.focusMinutes}</div></div>
+        </div>
+        <div class="craft-step-box" style="margin-bottom:10px">
+          <div class="craft-step-title"><span>⚡ XP 计分规则（纯真实行为驱动）</span><span class="mono-meta">今日专注 ${g.todayFocusMinutes} 分钟</span></div>
+          <div class="item-sub" style="line-height:1.6">
+            • 完成待办 <strong>+25 XP</strong> · J人养成通关 <strong>+80 XP</strong><br/>
+            • 收集知识/语录/话术 <strong>+12 XP</strong> · 完成专注冲刺 <strong>+15 XP + 2 XP/分钟</strong><br/>
+            • 共完成 <strong>${g.focusSessions}</strong> 次专注冲刺
+          </div>
+        </div>
+        <div class="row nowrap" style="gap:6px">
+          <button type="button" class="btn primary" style="flex:1" onclick="openFocusTimerSheet(0)">🍅 立即开启专注冲刺</button>
+          <button type="button" class="btn sky" onclick="jumpToModule('miscJPlanDrawer');closeSheet()">🎯 J人养成记</button>
+        </div>
+      `);
+    }
+
+    // Focus Sprint SVG Ring Timer (persists via focus.record)
+    const FOCUS_RING_C = 2 * Math.PI * 54;
+    let focusState = { running: false, totalSec: 1500, remainSec: 1500, targetMin: 25, taskId: 0, taskTitle: "", timerId: null, sheetOpen: false };
+    function fmtFocusMMSS(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    }
+    function syncFocusBtnLabel() {
+      const btn = document.getElementById("growthFocusBtn");
+      if (!btn) return;
+      if (focusState.running) {
+        btn.classList.add("running");
+        btn.textContent = `⏱ ${fmtFocusMMSS(focusState.remainSec)}`;
+      } else {
+        btn.classList.remove("running");
+        btn.textContent = "🍅 专注";
+      }
+    }
+    function renderFocusDial() {
+      const tEl = document.getElementById("focusTimeText");
+      const subEl = document.getElementById("focusSubText");
+      const ringEl = document.getElementById("focusRingFg");
+      const toggleBtn = document.getElementById("focusToggleBtn");
+      const ratio = focusState.totalSec > 0 ? Math.max(0, Math.min(1, focusState.remainSec / focusState.totalSec)) : 0;
+      if (tEl) tEl.textContent = fmtFocusMMSS(focusState.remainSec);
+      if (subEl) subEl.textContent = focusState.running ? "专注进行中" : (focusState.remainSec === 0 ? "本轮完成！" : "已暂停 / 待开始");
+      if (ringEl) ringEl.style.strokeDashoffset = String(FOCUS_RING_C * (1 - ratio));
+      if (toggleBtn) toggleBtn.textContent = focusState.running ? "⏸ 暂停" : (focusState.remainSec < focusState.totalSec && focusState.remainSec > 0 ? "▶ 继续" : "▶ 开始专注");
+      syncFocusBtnLabel();
+    }
+    function startFocusInterval() {
+      if (focusState.timerId) clearInterval(focusState.timerId);
+      focusState.timerId = setInterval(async () => {
+        if (!focusState.running) return;
+        focusState.remainSec--;
+        renderFocusDial();
+        if (focusState.remainSec <= 0) {
+          clearInterval(focusState.timerId);
+          focusState.timerId = null;
+          focusState.running = false;
+          focusState.remainSec = 0;
+          renderFocusDial();
+          const mins = focusState.targetMin;
+          try {
+            const res = await callNative("focus.record", { minutes: mins });
+            if (res?.growth && appState) appState.growth = res.growth;
+            renderGrowthStrip();
+          } catch (_) {}
+          showToast(`🎉 专注 ${mins} 分钟完成！+${mins * 2 + 15} XP`);
+        }
+      }, 1000);
+    }
+    function setFocusPresetMin(m) {
+      if (focusState.running) {
+        clearInterval(focusState.timerId);
+        focusState.timerId = null;
+        focusState.running = false;
+      }
+      focusState.targetMin = m;
+      focusState.totalSec = m * 60;
+      focusState.remainSec = m * 60;
+      document.querySelectorAll("#focusPresetChips .src-cat-chip").forEach((c) => {
+        c.classList.toggle("active", Number(c.dataset.min) === m);
+      });
+      renderFocusDial();
+    }
+    function toggleFocusTimer() {
+      if (focusState.remainSec <= 0) focusState.remainSec = focusState.totalSec;
+      focusState.running = !focusState.running;
+      if (focusState.running) startFocusInterval();
+      else if (focusState.timerId) { clearInterval(focusState.timerId); focusState.timerId = null; }
+      renderFocusDial();
+    }
+    async function finishFocusEarly() {
+      const elapsedMin = Math.floor((focusState.totalSec - focusState.remainSec) / 60);
+      if (focusState.timerId) { clearInterval(focusState.timerId); focusState.timerId = null; }
+      focusState.running = false;
+      focusState.remainSec = focusState.totalSec;
+      renderFocusDial();
+      if (elapsedMin >= 1) {
+        try {
+          const res = await callNative("focus.record", { minutes: elapsedMin });
+          if (res?.growth && appState) appState.growth = res.growth;
+          renderGrowthStrip();
+          showToast(`✓ 已记录专注 ${elapsedMin} 分钟 (+${elapsedMin * 2 + 15} XP)`);
+        } catch (e) { showToast(e.message, true); }
+      } else {
+        showToast("已重置（满 1 分钟才计入专注 XP）");
+      }
+    }
+    function cancelFocusTimer() {
+      if (focusState.timerId) { clearInterval(focusState.timerId); focusState.timerId = null; }
+      focusState.running = false;
+      focusState.remainSec = focusState.totalSec;
+      renderFocusDial();
+      closeSheet();
+    }
+    function openFocusTimerSheet(taskId) {
+      if (taskId) {
+        const t = (appState?.tasks || []).find((x) => Number(x.id) === Number(taskId));
+        focusState.taskId = Number(taskId);
+        focusState.taskTitle = t?.title || "";
+      } else if (!focusState.running) {
+        focusState.taskId = 0;
+        focusState.taskTitle = "";
+      }
+      openSheet("🍅 专注冲刺计时器", `
+        ${focusState.taskTitle ? `<div class="banner sky" style="font-size:12px;margin-bottom:8px">当前冲刺：<strong>${esc(focusState.taskTitle)}</strong></div>` : `<div class="item-sub" style="text-align:center;margin-bottom:6px">切回其他页面时倒计时会在顶部成长条持续显示</div>`}
+        <div class="focus-ring-wrap">
+          <svg viewBox="0 0 130 130">
+            <defs>
+              <linearGradient id="focusGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#ff5a26"/>
+                <stop offset="55%" stop-color="#f5a623"/>
+                <stop offset="100%" stop-color="#2ee59d"/>
+              </linearGradient>
+            </defs>
+            <circle class="focus-ring-bg" cx="65" cy="65" r="54"></circle>
+            <circle class="focus-ring-fg" id="focusRingFg" cx="65" cy="65" r="54" stroke-dasharray="${FOCUS_RING_C.toFixed(2)}" stroke-dashoffset="0"></circle>
+          </svg>
+          <div class="focus-time-readout">
+            <span id="focusTimeText">${fmtFocusMMSS(focusState.remainSec)}</span>
+            <span class="focus-time-sub" id="focusSubText">${focusState.running ? "专注进行中" : "已暂停 / 待开始"}</span>
+          </div>
+        </div>
+        <div class="src-cat-chips" id="focusPresetChips" style="justify-content:center;margin-bottom:11px">
+          ${[5, 15, 25, 45].map((m) => `<span class="src-cat-chip ${focusState.targetMin === m ? "active" : ""}" data-min="${m}" onclick="setFocusPresetMin(${m})">${m} 分钟</span>`).join("")}
+        </div>
+        <div class="row nowrap" style="gap:6px;margin-bottom:8px">
+          <button type="button" class="btn primary" id="focusToggleBtn" style="flex:1" onclick="toggleFocusTimer()">${focusState.running ? "⏸ 暂停" : "▶ 开始专注"}</button>
+          <button type="button" class="btn mint" onclick="finishFocusEarly()">✓ 提前结算</button>
+        </div>
+        <div class="row nowrap" style="gap:6px">
+          <button type="button" class="btn sm" style="flex:1" onclick="closeSheet()">收起到后台继续</button>
+          <button type="button" class="btn sm danger" onclick="cancelFocusTimer()">重置放弃</button>
+        </div>
+      `);
+      renderFocusDial();
+    }
+
+    // Global Command Palette (⌘)
+    const RECENT_MODS_KEY = "cp_recent_mods_v1";
+    function readRecentMods() {
+      try { return JSON.parse(localStorage.getItem(RECENT_MODS_KEY) || "[]") || []; } catch (_) { return []; }
+    }
+    function recordRecentMod(modId) {
+      const list = [modId, ...readRecentMods().filter((x) => x !== modId)].slice(0, 6);
+      try { localStorage.setItem(RECENT_MODS_KEY, JSON.stringify(list)); } catch (_) {}
+    }
+    function jumpToModule(modId) {
+      closeSheet();
+      const el = document.querySelector(`details[data-mod-id="${modId}"]`);
+      if (!el) return showToast("未找到对应模块", true);
+      recordRecentMod(modId);
+      let hostTab = "settings";
+      const pageEl = el.closest(".page");
+      if (pageEl && pageEl.dataset.pageId) hostTab = pageEl.dataset.pageId;
+      switchTab(hostTab);
+      if (el.parentElement && el.parentElement.id === "miscMasterBody") {
+        const mm = document.getElementById("miscMasterDrawer");
+        if (mm) mm.open = true;
+        setMiscFilterCat("all");
+        const sIn = document.getElementById("miscSearchInput");
+        if (sIn) { sIn.value = ""; filterMiscDrawers(); }
+      }
+      el.open = true;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("mod-jump-flash"); void el.offsetWidth; el.classList.add("mod-jump-flash");
+    }
+    function runQuickCmd(action) {
+      closeSheet();
+      if (action === "focus") openFocusTimerSheet(0);
+      else if (action === "growth") openGrowthSheet();
+      else if (action === "quota") openQuotaDetailSheet();
+      else if (action === "gesture") { jumpToModule("miscToolboxDrawer"); setToolboxTab("gesture"); }
+      else if (action === "update") { switchTab("settings"); checkAppUpdate(); }
+      else if (action === "prompts") openPromptPalette();
+    }
+    function openCommandPalette() {
+      openSheet("⌘ 全局命令面板", `
+        <input id="cmdPaletteSearch" placeholder="搜索全部 26 个折叠模块、工具或快捷动作..." oninput="renderCmdPaletteList()" style="margin-bottom:9px" />
+        <div id="cmdPaletteList" style="max-height:54vh;overflow-y:auto"></div>
+      `);
+      renderCmdPaletteList();
+      setTimeout(() => document.getElementById("cmdPaletteSearch")?.focus(), 80);
+    }
+    function renderCmdPaletteList() {
+      const box = document.getElementById("cmdPaletteList");
+      if (!box) return;
+      const q = (document.getElementById("cmdPaletteSearch")?.value || "").trim().toLowerCase();
+      const quick = [
+        { title: "🍅 开启专注冲刺计时器", meta: "快捷动作", act: "focus" },
+        { title: "🏆 查看个人成长等级与 XP", meta: "快捷动作", act: "growth" },
+        { title: "👆 手势轨迹实验室 (Swipe Playground)", meta: "toolbox", act: "gesture" },
+        { title: "⚡ 常用指令模板与历史", meta: "输入器", act: "prompts" },
+        { title: "💳 查看当前模型剩余 Token", meta: "模型", act: "quota" },
+        { title: "↻ 一键检查并下载软件更新", meta: "更新", act: "update" }
+      ];
+      const mods = Array.from(document.querySelectorAll("details[data-mod-id]")).map((el) => {
+        const id = el.dataset.modId;
+        const pName = el.parentElement?.id === "miscMasterBody" ? "MISC" : (el.closest(".page")?.dataset.pageId || "page");
+        return { id, title: el.dataset.modTitle || id, meta: pName };
+      });
+      const recents = readRecentMods();
+      mods.sort((a, b) => {
+        const ia = recents.indexOf(a.id), ib = recents.indexOf(b.id);
+        if (ia >= 0 && ib >= 0) return ia - ib;
+        if (ia >= 0) return -1;
+        if (ib >= 0) return 1;
+        return 0;
+      });
+      const qHits = quick.filter((x) => !q || x.title.toLowerCase().includes(q) || x.meta.toLowerCase().includes(q));
+      const mHits = mods.filter((x) => !q || x.title.toLowerCase().includes(q) || x.id.toLowerCase().includes(q) || x.meta.toLowerCase().includes(q));
+      let html = "";
+      if (qHits.length) {
+        html += `<div class="inv-field-lbl" style="margin-top:0">快捷动作</div>` + qHits.map((x) =>
+          `<div class="cmd-palette-item" onclick="runQuickCmd('${x.act}')"><span class="cmd-palette-title">${esc(x.title)}</span><span class="cmd-palette-meta">${esc(x.meta)}</span></div>`
+        ).join("");
+      }
+      if (mHits.length) {
+        html += `<div class="inv-field-lbl">模块直达（${mHits.length}）</div>` + mHits.map((x) =>
+          `<div class="cmd-palette-item" onclick="jumpToModule('${esc(x.id)}')"><span class="cmd-palette-title">${esc(x.title)}</span><span class="cmd-palette-meta">${esc(x.meta)}${recents.includes(x.id) ? " · 最近" : ""}</span></div>`
+        ).join("");
+      }
+      if (!html) html = `<div class="empty">没有匹配的模块或动作</div>`;
+      box.innerHTML = html;
+    }
+
+    // Composer Prompt Palette (⚡ History + Built-in + Custom Templates)
+    const CMD_HIST_KEY = "cp_cmd_hist_v1";
+    const CMD_TPLS_KEY = "cp_cmd_tpls_v1";
+    const BUILTIN_PROMPTS = [
+      { label: "抓取长文整理为MD", text: "请用计划模式完整抓取这个链接的文章正文、小标题与图片说明，整理成结构化 Markdown 保存到本地：" },
+      { label: "拆解15分钟第一步", text: "破局：" },
+      { label: "虫部落检索", text: "虫部落搜一下：" },
+      { label: "扫描整理QQ文件", text: "扫描QQ文件并汇报" },
+      { label: "快速记录待办", text: "待办：" }
+    ];
+    let lastPaletteItems = [];
+    function readCmdHistory() { try { return JSON.parse(localStorage.getItem(CMD_HIST_KEY) || "[]") || []; } catch (_) { return []; } }
+    function saveCmdHistory(msg) {
+      const next = [msg, ...readCmdHistory().filter((x) => x !== msg)].slice(0, 12);
+      try { localStorage.setItem(CMD_HIST_KEY, JSON.stringify(next)); } catch (_) {}
+    }
+    function readCustomTpls() { try { return JSON.parse(localStorage.getItem(CMD_TPLS_KEY) || "[]") || []; } catch (_) { return []; } }
+    function saveCustomTpls(list) { try { localStorage.setItem(CMD_TPLS_KEY, JSON.stringify(list)); } catch (_) {} }
+    function applyPalettePromptIdx(idx) {
+      const txt = lastPaletteItems[idx];
+      if (!txt) return;
+      chatInput.value = txt;
+      chatInput.dispatchEvent(new Event("input"));
+      closeSheet();
+      chatInput.focus();
+    }
+    function addCustomPromptTpl() {
+      const lbl = (document.getElementById("newTplLabel")?.value || "").trim();
+      const txt = (document.getElementById("newTplText")?.value || "").trim();
+      if (!txt) return showToast("请输入模板指令内容", true);
+      const list = [{ label: lbl || txt.slice(0, 14), text: txt }, ...readCustomTpls()].slice(0, 20);
+      saveCustomTpls(list);
+      openPromptPalette();
+    }
+    function deleteCustomPromptTpl(idx) {
+      const list = readCustomTpls();
+      list.splice(idx, 1);
+      saveCustomTpls(list);
+      openPromptPalette();
+    }
+    function openPromptPalette() {
+      lastPaletteItems = [];
+      const pushItem = (txt) => { lastPaletteItems.push(txt); return lastPaletteItems.length - 1; };
+      const custom = readCustomTpls();
+      const hist = readCmdHistory();
+      const bHtml = BUILTIN_PROMPTS.map((p) => {
+        const idx = pushItem(p.text);
+        return `<div class="cmd-palette-item" onclick="applyPalettePromptIdx(${idx})"><span class="cmd-palette-title">${esc(p.label)}</span><span class="cmd-palette-meta">内置</span></div>`;
+      }).join("");
+      const cHtml = custom.map((p, i) => {
+        const idx = pushItem(p.text);
+        return `<div class="prompt-tpl-row"><div style="flex:1;min-width:0;cursor:pointer" onclick="applyPalettePromptIdx(${idx})"><div class="cmd-palette-title">${esc(p.label)}</div><div class="item-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.text)}</div></div><button type="button" class="btn xs danger" onclick="deleteCustomPromptTpl(${i})">删</button></div>`;
+      }).join("");
+      const hHtml = hist.map((h) => {
+        const idx = pushItem(h);
+        return `<div class="cmd-palette-item" onclick="applyPalettePromptIdx(${idx})"><span class="cmd-palette-title">${esc(h)}</span><span class="cmd-palette-meta">历史</span></div>`;
+      }).join("");
+      openSheet("⚡ 指令模板与最近历史", `
+        <div style="max-height:58vh;overflow-y:auto">
+          <div class="inv-field-lbl" style="margin-top:0">内置高频模板</div>${bHtml}
+          <div class="inv-field-lbl">自定义模板（${custom.length}）</div>
+          ${cHtml || `<div class="item-sub" style="margin-bottom:6px">暂无自定义模板，可在下方保存</div>`}
+          <div class="craft-step-box" style="margin-top:6px">
+            <input id="newTplLabel" placeholder="模板名称（如：整理周报）" style="margin-bottom:6px;padding:7px 9px" />
+            <textarea id="newTplText" rows="2" placeholder="模板指令内容..." style="margin-bottom:6px"></textarea>
+            <button type="button" class="btn sm mint full" onclick="addCustomPromptTpl()">＋ 保存为自定义模板</button>
+          </div>
+          <div class="inv-field-lbl">最近指令历史（${hist.length}）</div>
+          ${hHtml || `<div class="item-sub">发送指令后将自动记录最近 12 条</div>`}
+        </div>
+      `);
+    }
+
+    // Toolbox Tab 7: Swipe Gesture Playground (1000x1000 norm canvas -> a11y.swipe)
+    let swipePadReady = false;
+    let swipeDrawing = false;
+    let swipePts = [{ x: 500, y: 780 }, { x: 500, y: 240 }];
+    let swipeDurMs = 320;
+    let swipeRepeat = 1;
+    let swipeCountdownTimer = null;
+
+    function getSwipePayload() {
+      const pts = swipePts.length >= 2 ? swipePts : [{ x: 500, y: 780 }, { x: 500, y: 240 }];
+      return { coordSpace: "norm", durationMs: swipeDurMs, repeat: swipeRepeat, pauseBetweenMs: 220, points: pts };
+    }
+    function updateSwipePreview() {
+      const pre = document.getElementById("swipePayloadPreview");
+      if (pre) pre.textContent = JSON.stringify(getSwipePayload(), null, 2);
+      const st = document.getElementById("swipePadStatus");
+      if (st) st.textContent = swipePts.length ? `已采样 ${swipePts.length} 个轨迹点 · ${swipeDurMs}ms · ${swipeRepeat}×` : "画板已清空，请拖拽绘制轨迹";
+    }
+    function drawSwipePad() {
+      const cv = document.getElementById("swipePadCanvas");
+      if (!cv) return;
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = "#090b10";
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 5; i++) {
+        ctx.beginPath(); ctx.moveTo((W * i) / 5, 0); ctx.lineTo((W * i) / 5, H); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, (H * i) / 5); ctx.lineTo(W, (H * i) / 5); ctx.stroke();
+      }
+      if (swipePts.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = "#ff5a26";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.shadowColor = "rgba(255,90,38,0.68)";
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        swipePts.forEach((pt, idx) => {
+          const px = (pt.x / 1000) * W, py = (pt.y / 1000) * H;
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.restore();
+        const s = swipePts[0], e = swipePts[swipePts.length - 1];
+        ctx.fillStyle = "#2ee59d";
+        ctx.beginPath(); ctx.arc((s.x / 1000) * W, (s.y / 1000) * H, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#58a6ff";
+        ctx.beginPath(); ctx.arc((e.x / 1000) * W, (e.y / 1000) * H, 6, 0, Math.PI * 2); ctx.fill();
+      }
+      updateSwipePreview();
+    }
+    function sampleCanvasPoint(cv, ev) {
+      const r = cv.getBoundingClientRect();
+      const src = ev.touches?.[0] || ev.changedTouches?.[0] || ev;
+      const nx = Math.round(Math.max(0, Math.min(1000, ((src.clientX - r.left) / r.width) * 1000)));
+      const ny = Math.round(Math.max(0, Math.min(1000, ((src.clientY - r.top) / r.height) * 1000)));
+      return { x: nx, y: ny };
+    }
+    function initSwipePadCanvas() {
+      const cv = document.getElementById("swipePadCanvas");
+      if (!cv || swipePadReady) return;
+      swipePadReady = true;
+      const start = (ev) => {
+        ev.preventDefault();
+        swipeDrawing = true;
+        swipePts = [sampleCanvasPoint(cv, ev)];
+        drawSwipePad();
+      };
+      const move = (ev) => {
+        if (!swipeDrawing) return;
+        ev.preventDefault();
+        const pt = sampleCanvasPoint(cv, ev);
+        const last = swipePts[swipePts.length - 1];
+        if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 35) {
+          if (swipePts.length < 24) swipePts.push(pt);
+          else swipePts[swipePts.length - 1] = pt;
+          drawSwipePad();
+        }
+      };
+      const end = () => {
+        if (!swipeDrawing) return;
+        swipeDrawing = false;
+        drawSwipePad();
+      };
+      if (window.PointerEvent) {
+        cv.addEventListener("pointerdown", start);
+        cv.addEventListener("pointermove", move);
+        cv.addEventListener("pointerup", end);
+        cv.addEventListener("pointercancel", end);
+      } else {
+        cv.addEventListener("touchstart", start, { passive: false });
+        cv.addEventListener("touchmove", move, { passive: false });
+        cv.addEventListener("touchend", end);
+        cv.addEventListener("mousedown", start);
+        cv.addEventListener("mousemove", move);
+        cv.addEventListener("mouseup", end);
+      }
+    }
+    function applySwipePreset(kind) {
+      if (kind === "up") swipePts = [{ x: 500, y: 780 }, { x: 500, y: 220 }];
+      else if (kind === "down") swipePts = [{ x: 500, y: 220 }, { x: 500, y: 780 }];
+      else if (kind === "left") swipePts = [{ x: 820, y: 500 }, { x: 180, y: 500 }];
+      else if (kind === "right") swipePts = [{ x: 180, y: 500 }, { x: 820, y: 500 }];
+      else if (kind === "z") swipePts = [{ x: 220, y: 260 }, { x: 780, y: 260 }, { x: 220, y: 740 }, { x: 780, y: 740 }];
+      else if (kind === "clear") swipePts = [];
+      drawSwipePad();
+    }
+    function setSwipeDuration(ms) {
+      swipeDurMs = ms;
+      document.querySelectorAll("#swipeDurChips .src-cat-chip").forEach((c) => c.classList.toggle("active", Number(c.dataset.ms) === ms));
+      updateSwipePreview();
+    }
+    function setSwipeRepeat(rep) {
+      swipeRepeat = rep;
+      document.querySelectorAll("#swipeRepChips .src-cat-chip").forEach((c) => c.classList.toggle("active", Number(c.dataset.rep) === rep));
+      updateSwipePreview();
+    }
+    async function copySwipePayload() {
+      await callNative("clipboard.copy", { text: JSON.stringify(getSwipePayload()) });
+      showToast("📋 已复制 a11y.swipe 参数 JSON");
+    }
+    function runSwipeDelayedTest() {
+      const btn = document.getElementById("swipeTestBtn");
+      if (swipeCountdownTimer) {
+        clearInterval(swipeCountdownTimer);
+        swipeCountdownTimer = null;
+        if (btn) btn.textContent = "⏱️ 3秒后真实注入测试";
+        return showToast("已取消滑动注入测试");
+      }
+      if (swipePts.length < 2) return showToast("请先在画板上绘制至少 2 个点", true);
+      let left = 3;
+      if (btn) btn.textContent = `⏳ ${left} 秒后注入（点此取消）`;
+      showToast("请切到目标页面，3 秒后注入真实滑动手势");
+      swipeCountdownTimer = setInterval(async () => {
+        left--;
+        if (left > 0) {
+          if (btn) btn.textContent = `⏳ ${left} 秒后注入（点此取消）`;
+          return;
+        }
+        clearInterval(swipeCountdownTimer);
+        swipeCountdownTimer = null;
+        if (btn) btn.textContent = "⏱️ 3秒后真实注入测试";
+        try {
+          const res = await callNative("a11y.swipe", getSwipePayload());
+          showToast(res?.ok ? `✓ 滑动注入成功：${res.summary || "已完成"}` : (res?.error || "注入失败"), !res?.ok);
+        } catch (e) { showToast(e.message, true); }
+      }, 1000);
     }
 
     initModuleMoveButtons();
