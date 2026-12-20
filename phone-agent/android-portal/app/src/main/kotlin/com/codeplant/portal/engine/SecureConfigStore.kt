@@ -35,58 +35,6 @@ data class ModelEndpoint(
         put("supportsImages", supportsImages)
     }
 
-    // ==================== Focus Sprint Persistence (v1.9.0) ====================
-
-    fun recordFocusSprint(
-        minutes: Int,
-        todayIso: String = LocalDate.now().toString(),
-    ): FocusStats {
-        val safeMin = minutes.coerceIn(1, 240)
-        val totalMin = prefs.getInt("focus_total_minutes", 0) + safeMin
-        val totalSes = prefs.getInt("focus_total_sessions", 0) + 1
-        val prevTodayDate = prefs.getString("focus_today_date", "") ?: ""
-        val todayMin = if (prevTodayDate == todayIso) {
-            prefs.getInt("focus_today_minutes", 0) + safeMin
-        } else {
-            safeMin
-        }
-        val dates = readFocusActiveDates().toMutableSet()
-        if (todayIso.isNotBlank()) dates.add(todayIso)
-        val trimmed = dates.sorted().takeLast(60)
-        val arr = JSONArray()
-        trimmed.forEach { arr.put(it) }
-        prefs.edit()
-            .putInt("focus_total_minutes", totalMin)
-            .putInt("focus_total_sessions", totalSes)
-            .putString("focus_today_date", todayIso)
-            .putInt("focus_today_minutes", todayMin)
-            .putString("focus_active_dates_json", arr.toString())
-            .apply()
-        return FocusStats(totalMin, totalSes, todayMin, trimmed)
-    }
-
-    fun getFocusStats(todayIso: String = LocalDate.now().toString()): FocusStats {
-        val prevTodayDate = prefs.getString("focus_today_date", "") ?: ""
-        val todayMin = if (prevTodayDate == todayIso) prefs.getInt("focus_today_minutes", 0) else 0
-        return FocusStats(
-            totalMinutes = prefs.getInt("focus_total_minutes", 0),
-            totalSessions = prefs.getInt("focus_total_sessions", 0),
-            todayMinutes = todayMin,
-            activeDatesIso = readFocusActiveDates(),
-        )
-    }
-
-    private fun readFocusActiveDates(): List<String> {
-        val raw = prefs.getString("focus_active_dates_json", null) ?: return emptyList()
-        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        val out = ArrayList<String>(arr.length())
-        for (i in 0 until arr.length()) {
-            val d = arr.optString(i).trim()
-            if (d.isNotEmpty()) out.add(d)
-        }
-        return out
-    }
-
     companion object {
         fun maskKey(k: String): String {
             if (k.isBlank()) return ""
